@@ -14,6 +14,9 @@ certs/
 # A site's own content packs: never published
 jt-library/
 
+# Investigation case evidence (saved conversations, log messages): never published, survives upgrades
+case-evidence/
+
 # Generated report output
 reports/
 backups/

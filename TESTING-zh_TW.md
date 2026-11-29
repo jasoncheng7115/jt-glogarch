@@ -593,7 +593,7 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
 - [ ] **日文 PDF 報表**（`tests/test_report_ja.py`）：每個報表字串表的每個英文 key 都有日文；
       各輔助函式（時間範圍、筆數、資料不完整警告、時間間隔調整說明）實際回傳日文；
       **`glogarch/report/` 裡任何以 `== "zh-TW"` 分支的函式都必須處理 `"ja"`**（防止新字串
-      無聲地退回英文）；日文報表使用日文字形；報表表單提供日本語，新報表跟隨介面語言。
+      無聲地退回英文）；日文報表使用日文字形；頁首頁尾蓋印在每種語言都只嵌入精簡過的字型（日文 PDF 不可再帶整套 13.7 MB 的 Noto Sans CJK：兩頁要小於 1 MB）；報表表單提供日本語，新報表跟隨介面語言。
 - [ ] 人工：在 log4 產生一份日文報表（封存摘要＋一個重建的儀表板），將頁面轉成 PNG，
       逐一檢查封面、目錄、表格註記、頁首頁尾與浮水印——沒有退回中文、沒有缺字方塊。
 
@@ -1237,6 +1237,60 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
       被切斷時都會在窗格自動開啟（headless 檢查把 `/api/ai/chat` 導向有與沒有 `done` 的串流）；預覽標題列與對話卡片同高；
       我方泡泡為深底白字；建議問題有底色；「顯示更早的對話」每次多 50 個；登入頁說明為提醒框，兩個控制項都是 34 px。
 
+### 智慧問答：長的串流回答（v1.38.2）
+
+- [ ] `tests/test_ai.py::test_a_long_streamed_answer_is_not_cut_by_the_envelope_bytes`：線路上超過 4 MB（每段以實測的 234 位元組包裝）、但文字不多的串流，回答完整取回；用舊的位元組上限會失敗。`test_streamed_text_and_runaway_bytes_are_still_capped`：保留的文字太多，以及伺服器一直送沒有文字的資料，兩者仍會以「LLM response too large」停止。
+- [ ] 真實模型：在已有兩個回答的對話中要求做 HTML 看板；回答有存下、預覽窗格會開啟（不會出現「LLM response too large」）。
+- [ ] `tests/test_ai.py::test_a_queued_request_is_reported_although_the_server_sends_an_empty_chunk`：先收到一段空內容與保持連線訊息、之後沒有動靜，仍會出現等候提示，收到第一段文字時恢復；用舊的「收到任何一段就算」規則會失敗。
+- [ ] 真實模型：另一個用戶端佔著模型伺服器唯一的處理位置時提問；60 秒後進度顯示「排隊等候模型伺服器」，回答開始後恢復原本的步驟。
+- [ ] 智慧問答清單：「新對話」旁的收合按鈕有外框、與「新對話」同高，淺色與深色主題、展開與收合時都一樣。
+- [ ] 智慧問答上方列：模型名稱 `qwen3.8-flash-next-iq3_s` 完整顯示（q、p、_ 下半與 f、l 上緣沒被切掉），淺色與深色主題都一樣；很長的名稱仍以省略號結尾。
+
+### 智慧問答：找出欄位、查無結果的檢查、第二輪介面（v1.38.2）
+
+- [ ] `tests/test_ai_zero_hint.py`（21 項）：模擬 log4 實測行為的 Graylog（message、source 為全文欄位，其餘字串欄位
+      為 keyword，整個值相符且分大小寫，不指定欄位的字會比對所有欄位）。`message:blocked` 查無結果時帶回
+      `action:Blocked` 與筆數；`app:adguardhome` 帶回 `app:AdGuardHome`；不存在的欄位附上名稱相近的欄位；欄位沒有的值
+      附上它實際的值；部分的值附上完整的值；沒問題的條件不會被指為原因；探測次數不超過上限。`find_fields` 列出欄位、
+      狀態類欄位各值的精確筆數，以及某個字在哪個欄位（相等、包含、全文）。
+- [ ] 實測（唯讀，log4 一小時）：`find_fields query=source:dns-01 word=blocked` 指出 `action:Blocked` 與筆數；
+      `source:dns-01 AND message:blocked` 的查無結果檢查給出同一個查詢。
+- [ ] 真實模型：在狀態記在欄位值的站台問「AdGuard 今天擋了哪些網站」，答案要用 find_fields 回傳的欄位與值，
+      不可在 `message:` 查無結果後就說「沒有 blocked 記錄」。
+- [ ] /security 風險排名：每列有「事件」（開啟篩選好的事件清單）與「在 Graylog 開啟」（以 `欄位:"值"` 搜尋其事件
+      期間），事件數可點（`tests/test_security_risk.py`）。
+- [ ] Sigma 已安裝的規則：篩選（搜尋、來源、等級、狀態，含缺少欄位）與每頁 100 條；規則庫來源選單顯示已安裝與總數；
+      加入後留在規則庫；套組列與下載設定卡片。
+- [ ] 從回答建立 Graylog 看板：每個 widget 帶入所選的範圍（`tests/test_ai_137.py`）；在 Graylog 的 widget 編輯畫面
+      顯示該範圍，不是「5 分鐘前」。
+- [ ] 1436 px 與 390 px、兩種主題檢視：/security 狀態區（標題列加三格卡片）、設定、涵蓋狀況、ATT&CK 一次只開一個並
+      往下展開、分組的分析設定、行為稽核兩個分頁版面一致、儀表板硬體規格卡片、智慧問答頂部標籤、AI 設定折疊標題整條變色。
+
+### 資安事件：狀態列與 Sigma 分頁（v1.38.2）
+
+- [ ] `tests/test_security_ui_strip.py`（5）：狀態列有五個有標籤的項目且沒有「·」分隔符號，執行備註會跳脫，時區分開顯示，未處理高等級事件大於 0 時為紅色且可點選；點數字會篩選成未處理、高等級、24 小時；Sigma 規則與 SigmaHQ 規則庫是兩個分頁（tablist、aria-controls、會記住、方向鍵）且從規則庫加入規則會切到規則分頁；沒有文字再說規則卡片在「上方」；「啟用」欄是一行的開關。
+- [ ] /security 約 1436 px 與 390 px、兩種主題、zh-TW、en、ja：狀態列是一排有標籤的項目，動作按鈕在右側（任何一行的開頭都不出現分隔線，約 1150 px 換行時也一樣；手機寬度為兩欄）；點未處理高等級事件的數字會顯示篩選成未處理、高等級、最近 24 小時的事件清單。
+- [ ] /security → Sigma 規則：兩個分頁顯示各自的數量；切換時一次只顯示一張卡片；重新整理後維持原分頁；左右鍵、Home、End 可切換分頁；標題列的按鈕（欄位對應、新增規則、下載設定、立即檢查）照常可用；約 1150 px 與 1436 px 時「啟用」文字與「測試」按鈕都不換行。
+
+### 調查案件：從智慧問答保存的附件（v1.38.2）
+
+- [ ] `tests/test_case_evidence.py`（12）：轉存的對話變成多個附件（對話過程、每個 html 與 mermaid 區塊、查詢、每個成功的查詢一個記錄附件，同一查詢時間範圍重疊的合併成一個、清單）；對話副本中的大區塊改為指向附件；擷取使用已登入使用者的工作階段；未登入時記錄附件標為失敗並寫明原因；同一使用者為這段對話產製的摘要 PDF 會複製並驗證，報告檔案被刪除後仍在；記錄以 `.json.gz` 保存，遵守每個查詢與總量上限（其餘略過），有 sha256，檔案 0600、資料夾 0700，附清單；記錄內容不會出現在資料庫欄位、稽核、備註或系統記錄；查詢失敗不留半個檔案；中斷的附件顯示為已中斷；預覽在沙箱中（CSP 與 SAMEORIGIN）；儲存的檔名不會是路徑；舊資料庫會加上資料表且不會被清除；`case-evidence/` 與 `jt-library/` 在升級的 git 步驟前就被忽略；頁面（node）渲染對話時無法執行（`<script>`、`javascript:` 連結），舊的 AI 備註以 Markdown 渲染；Markdown 報告列出附件。
+- [ ] 對拋棄式環境執行 `GL_URL=… GL_PASS=… GELF_PORT=… PYTHONPATH=<repo> python3 scripts/e2e-case-evidence-test.py`，須印出 RESULT: ALL PASS（每個查詢的檔案筆數等於 Graylog 的筆數、沒有重複、只有符合的記錄、sha256、清單、每個查詢上限精確、有稽核、檔案權限）。
+- [ ] 在 .36 約 1436 px、兩種主題、zh-TW、en、ja：把含看板的對話轉存為調查案件；案件對話框列出附件；每個附件點選後開啟（渲染後的對話、沙箱中的看板、附「在 Graylog 開啟」的查詢、記錄附件的筆數與 SHA-256、下載可用）；記錄保存完成前清單顯示「收集中…」。
+
+
+- [ ] Mermaid 圖（`tests/test_ai_137.py`，無頭 Chromium）：展示影片那張事件含時間的時間軸、標籤含標點未加引號的流程圖都畫得出來並註明已自動修正；正確的圖照原樣繪製、不加註記；修不好的圖不出現「Syntax error in text」錯誤圖，而是以讀者的語言顯示說明、原因與原始碼，旁邊正確的圖照常畫出。`tests/test_ai.py::test_a_diagram_the_preview_cannot_draw_is_sent_back_to_the_model_once`（node）：只接受本頁開的預覽框、只針對最新回答、每張圖一次、即時預覽時不送、不對修正提問的回答再提問。
+- [ ] 顯示比例放大時流程圖標籤換行（`tests/test_ai_137.py::test_a_long_label_wraps_under_display_scaling`，以 `--force-device-scale-factor` 1、1.333、1.5 啟動 Chromium）：每個標籤的文字都在方框內（寬與高）。拿掉 `_MERMAID_STYLE` 的換行規則時，1.333 會失敗（長標籤 563 px 放在 200 px 的框裡）。注意 Playwright 的 `deviceScaleFactor` 模擬重現不了，要用瀏覽器啟動參數。
+  也包含帳號影片中兩個含查詢字串（`event_category:authentication …`）的標籤：沒有 `overflow-wrap:anywhere` 時量出 218 px，放在 217 px 的框裡。
+- [ ] AI 寫的 HTML 看板依頁面主題呈現 jt-glogarch 的外觀（`tests/test_ai_136.py::test_the_dashboard_uses_the_look_of_jt_glogarch` 確認提示詞帶的是網站本身的顏色、圓角與字型）。手動：分別在淺色與深色主題要求看板，與 jt-glogarch 頁面比對：底色相同，白色（深色）卡片、細邊框、10 px 圓角，狀態色以淡色底小標籤呈現，沒有漸層或粗的彩色邊框。
+- [ ] 查無資料的步驟（筆數或列數為 0、找不到指定詞）顯示虛線卡片與「查無資料」標籤（`tests/test_case_evidence_full.py::test_a_step_that_found_nothing_says_so` 以 node 執行頁面本身的判斷）；沒有筆數的舊步驟維持原樣。手動：在兩種主題下展開含這類步驟的回答的查詢清單。
+- [ ] 「在 Graylog 開啟」搜尋的就是該步驟實際的搜尋（`tests/test_case_evidence_full.py`）：`find_fields`、`discover_fields` 連到找到該詞的欄位（沒找到則用該詞本身），串流放在連結的 `streams` 參數（Graylog 會在串流選單選好）並加進案件擷取的查詢，串流名稱在執行前解析成 ID 並顯示在步驟上，只記錄名稱的舊步驟不產生連結並說明原因，套用 mcp_graylog 的 `query_rewritten`，事件類工具與 `read_result` 不產生連結，含 OR 的查詢加條件前先加括號；搜尋全部記錄（`*`、`*:*`）的步驟與這類資安事件以空白查詢開啟 Graylog（Graylog 會把 `*` 標成語法錯誤）；步驟上顯示、複製、匯出的都是這個搜尋，調查案件也擷取同一個搜尋的記錄。手動：在智慧問答打開一個帶詞的 `find_fields` 步驟，確認 Graylog 搜尋含有該詞；再打開一個查詢為 `*` 的步驟，確認 Graylog 搜尋列沒有紅色錯誤標記。
+- [ ] 調查附件超過每個查詢的上限時，依時間順序保存最早與最新各一半、沒有重複，並註明缺少哪一段；**完整保存** 會寫入全部記錄，達到案件大小上限時停止並保留已存部分且註明，取消後不留檔案，重新啟動會刪掉寫到一半的檔案，各種拒絕（超過 1,000,000 筆、案件 2 GB、磁碟空間、已保存過、沒有可補的）都在開始前發生，每台伺服器同時只跑一個，需要先登入（`tests/test_case_evidence_full.py`）。記錄附件會列出這段時間的歸檔，以及是否完整涵蓋。手動在測試用 Graylog：轉存一個符合筆數超過 10,000 的對話，按完整保存，看進度，打開完整版本，與 Graylog 的筆數比對。
+
+### 專案頁面：智慧問答詳解（v1.38.2）
+
+- [ ] `python3 scripts/pages/build.py` 結束碼為 0（智慧問答頁的工具表若有工具在介面 i18n.js 裡沒有 `ai_tn_*` 名稱、或中日文標點與用語檢查不過，就會失敗），接著 `python3 scripts/pages/check_diagrams.py` 沒有任何輸出。
+- [ ] `ai.html`、`index.html`、`how.html` 在約 1436 px 與 390 px、en、zh-TW、ja：沒有橫向捲動、沒有頁面錯誤，每張 `screenshots/ai_*_<en|zhtw|ja>.png` 都載入；選單項目與智慧問答段落的按鈕以該頁的語言開啟 `ai.html`。
 ### 資安事件 AI 分析（v1.22.0）
 
 **自動化**

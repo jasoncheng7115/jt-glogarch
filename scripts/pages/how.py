@@ -12,6 +12,7 @@ def nav():
     for href, k, (en, zh, ja) in items:
         reg(k, en, zh, ja)
         out.append(f'<a href="{href}" data-t="{k}">{en}</a>')
+    out.append('<a href="ai.html" id="ai-link" data-t="nav_ai_page">AI chat guide</a>')
     return "".join(out)
 
 
@@ -298,7 +299,8 @@ def ai():
     ])
     return section("ai", t("AI chat", "智慧問答", "AI チャット"),
                    t("A loop between your question, the model and read-only tools, sized to the model you run.", "在您的問題、模型與唯讀工具之間往返，依您使用的模型調整用量。",
-                     "質問・モデル・読み取り専用ツールの間の往復で、お使いのモデルに合わせて量を調整します。"), st + f'<div class="reccard">{lim}</div>', alt=True)
+                     "質問・モデル・読み取り専用ツールの間の往復で、お使いのモデルに合わせて量を調整します。"), st + f'<div class="reccard">{lim}</div>'
+                   + f'<div class="btns more-btns"><a class="btn primary" href="ai.html" id="ai-more">{tk("ai_more")}</a></div>', alt=True)
 
 
 def upgrade():

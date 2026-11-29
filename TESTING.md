@@ -760,7 +760,8 @@ failure.
 - [ ] **Japanese PDF reports** (`tests/test_report_ja.py`): every report string
       table has Japanese for every English key; the helpers (time spans, row
       counts, incomplete warning, interval-coarsening note) really return
-      Japanese; **any function in `glogarch/report/` that branches on
+      Japanese; the header/footer stamping embeds a SUBSET font in every language (a
+      Japanese PDF must not carry the whole 13.7 MB Noto Sans CJK face again: < 1 MB for two pages); **any function in `glogarch/report/` that branches on
       `== "zh-TW"` must also handle `"ja"`** (the gate that stops a new string
       from silently falling back to English); a Japanese report is set in a JP
       font face; the report form offers 日本語 and a new report follows the UI
@@ -1610,6 +1611,62 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       header is as tall as the conversation's; your bubble is dark with white text; the suggestions are tinted;
       "Show older conversations" adds 50; login page: the note is a reminder box and both controls are 34 px.
 
+### AI chat: long streamed answers (v1.38.2)
+
+- [ ] `tests/test_ai.py::test_a_long_streamed_answer_is_not_cut_by_the_envelope_bytes`: a stream bigger than 4 MB on the wire (the measured 234-byte envelope per chunk) whose text is small comes back whole; it fails with the old byte limit. `test_streamed_text_and_runaway_bytes_are_still_capped`: too much kept text, and a server sending chunks with no text, both still stop with "LLM response too large".
+- [ ] Real model: ask for an HTML dashboard in a conversation that already holds two answers; the answer is stored and the preview opens (no "LLM response too large").
+- [ ] `tests/test_ai.py::test_a_queued_request_is_reported_although_the_server_sends_an_empty_chunk`: an empty first chunk plus keep-alive lines, then silence, still shows the waiting notice and clears it at the first text; it fails with the old "any chunk" rule.
+- [ ] Real model: while another client holds the model server's only slot, ask a question; after 60 s the progress line reads "Waiting in line for the model server", and turns back to the step once the answer starts.
+- [ ] AI chat list: the fold button beside New chat has a border, the same height as New chat, in both themes, unfolded and folded.
+- [ ] AI chat bar: the model name chip shows `qwen3.8-flash-next-iq3_s` whole (q, p, _ tails and f, l tops not cut) in both themes; a long name still ends in an ellipsis.
+
+### AI chat: finding fields, empty results, second UI pass (v1.38.2)
+
+- [ ] `tests/test_ai_zero_hint.py` (21): a fake Graylog that behaves as measured on log4 (message/source analysed, every
+      other string field a keyword matched whole and case included, a bare word looked up in every field). An empty
+      `message:blocked` comes back with `action:Blocked` and its count; `app:adguardhome` with `app:AdGuardHome`; an
+      unknown field with similar names; a value the field never holds with its real values; part of a value with the
+      whole values; an innocent condition is not blamed; probes stay within the budget. `find_fields` lists the fields,
+      exact value counts of state-like fields, and where a word is (equal / contains / text).
+- [ ] Live, read-only, one hour on log4: `find_fields query=source:dns-01 word=blocked` names `action:Blocked` with
+      its count; the zero-result check of `source:dns-01 AND message:blocked` gives the same try query.
+- [ ] Real model: ask "AdGuard 今天擋了哪些網站" on a site where the state is a field value; the answer uses the
+      field and value find_fields returned, never "no blocked records" after an empty `message:` query.
+- [ ] /security risk ranking: each row has Incidents (opens the incident list filtered to it) and Open in Graylog
+      (`field:"value"` over the span of its incidents); the incident count is a link (`tests/test_security_risk.py`).
+- [ ] Sigma installed rules: filters (search, source, level, state incl. fields missing) and pages of 100; the library's
+      source menu shows installed/total; adding stays on the library; the package bar and download-settings cards.
+- [ ] Graylog dashboard from an answer: every widget carries the chosen range (`tests/test_ai_137.py`); in Graylog the
+      widget editor shows that range, not "5 minutes ago".
+- [ ] Look at 1436 px and 390 px, both themes: /security status card (header line + three tiles), Settings /
+      Coverage / ATT&CK open one at a time with a drop-down, grouped analysis settings, Operation Audit tabs share one
+      layout, dashboard sizing tiles, AI chat bar chips, AI settings fold strips light up whole.
+
+### Security Incidents: status strip and Sigma tabs (v1.38.2)
+
+- [ ] `tests/test_security_ui_strip.py` (5): the strip has five labelled items and no "·" separator, the run note is escaped, the time zone is set apart, open high > 0 is red and clickable; the number filters the list to open / high / 24 h; Sigma rules and the SigmaHQ library are two tabs (tablist, aria-controls, remembered, arrow keys) and adding library rules switches to the rules tab; no text says the rules card is "above"; the Enabled cell is a one-line switch.
+- [ ] /security at about 1436 px and 390 px, both themes, zh-TW / en / ja: the status strip reads as one row of labelled items with the actions at the right (no divider at the start of any line, also when the strip wraps at about 1150 px; two columns at phone width); clicking the open-high number shows the incident list filtered to open, high, last 24 hours.
+- [ ] /security → Sigma rules: the two tabs show their counts; switching shows one card at a time; reload keeps the tab; Left/Right/Home/End move between tabs; the header buttons (Field map, Add rule, Download settings, Check now) still work; at about 1150 px and 1436 px no Enabled label or Test button wraps.
+
+### Investigations: evidence saved from AI chat (v1.38.2)
+
+- [ ] `tests/test_case_evidence.py` (12): a saved conversation becomes items (conversation, each html / mermaid block, queries, one log item per query that worked, runs of one query whose ranges overlap joined into one, a manifest); the conversation copy points to big blocks instead of holding them; collection uses the signed-in user's session; not signed in = log items failed with the reason; summary PDFs of that conversation (by that user) are copied and verified, and survive the report file's deletion; messages saved as `.json.gz` with the per-query cap and the total cap (rest skipped), sha256, 0600 files in a 0700 folder, manifest; log text never in the DB rows, audit, notes or logs; a failing query leaves no half file; interrupted items read as interrupted; preview sandboxed (CSP + SAMEORIGIN); a stored file name is never a path; the table is added to an old database and never pruned; `case-evidence/` and `jt-library/` are git-ignored before upgrade git steps; the page (node) renders the conversation inert (`<script>`, `javascript:` links) and an old AI note as Markdown; the Markdown report lists the evidence.
+- [ ] `GL_URL=… GL_PASS=… GELF_PORT=… PYTHONPATH=<repo> python3 scripts/e2e-case-evidence-test.py` against a throwaway stack prints RESULT: ALL PASS (each query's file = Graylog's count, no duplicates, only matching messages, sha256, manifest, per-query cap exact, audited, file modes).
+- [ ] On .36 at about 1436 px, both themes, zh-TW / en / ja: save a conversation with a dashboard as an investigation; the case dialog lists the evidence; each item opens on click (rendered conversation, sandboxed dashboard, queries with 在 Graylog 開啟, log item with counts and SHA-256, download works); the list shows Collecting… until the messages are saved.
+
+
+- [ ] Mermaid diagrams (`tests/test_ai_137.py`, headless Chromium): the demo's real timeline with times inside events and a flowchart with unquoted punctuation are drawn and marked repaired; a correct diagram is drawn as written with no note; an unrepairable one shows no "Syntax error in text" picture but the failure box in the reader's language with the reason and the source, and a good diagram beside it still draws. `tests/test_ai.py::test_a_diagram_the_preview_cannot_draw_is_sent_back_to_the_model_once` (node): only from the page's own preview frame, newest answer only, once per diagram, not while live, never for the answer to a fix request.
+- [ ] Flowchart labels wrap under display scaling (`tests/test_ai_137.py::test_a_long_label_wraps_under_display_scaling`, Chromium launched with `--force-device-scale-factor` 1, 1.333 and 1.5): every label's text fits its box (width and height). Without the wrap rule in `_MERMAID_STYLE` it fails at 1.333 (a 563 px label in a 200 px box). Playwright's `deviceScaleFactor` emulation does not reproduce it; the launch flag does.
+  Includes the accounts video's two labels with a query token (`event_category:authentication …`): without `overflow-wrap:anywhere` they measure 218 px in a 217 px box.
+- [ ] An HTML dashboard the AI writes looks like jt-glogarch in the page's theme (`tests/test_ai_136.py::test_the_dashboard_uses_the_look_of_jt_glogarch` pins the UI's own colours, radius and font in the prompt). By hand: ask for a dashboard in light and in dark and compare it with a jt-glogarch page: same background, white (dark) cards with a hairline border and 10 px corners, state colours as tinted pills, no gradients or thick coloured borders.
+- [ ] A step that found nothing (count or rows 0, word not found) has a dashed card and a "No data" tag (`tests/test_case_evidence_full.py::test_a_step_that_found_nothing_says_so` runs the page's own rule in node); an older step without a count looks as before. By hand: open the queries of an answer with such a step, both themes.
+- [ ] "Open in Graylog" searches what the step searched (`tests/test_case_evidence_full.py`): `find_fields` / `discover_fields` link the fields the word was found in (or the word itself), streams go in the link's `streams` parameter (Graylog selects them in its picker) and into the case fetch's query, stream names are resolved to ids before the call and shown on the step, an old record with names only gets no link with a note, mcp_graylog's `query_rewritten` is applied, event tools and `read_result` get none, an OR query is bracketed before a condition is added, a step that searched everything (`*`, `*:*`) and an incident with such a query open an empty Graylog search (Graylog marks `*` as a parse error); the step shows, copies and exports that search, and a case fetches the messages of the same search. By hand: in AI chat, open a `find_fields` step that has a word and check the Graylog search holds it; open a step whose query is `*` and check Graylog shows no red mark in the search bar.
+- [ ] Case evidence over the per-query limit keeps the oldest and the newest half in time order without a duplicate and says which span is missing; **Save every message** writes every message, stops at the case size (kept, says so), Cancel leaves no file, a restart drops the half file, refusals (over 1,000,000, case 2 GB, free disk, already saved, nothing to save) come before anything starts, one per server, sign-in needed (`tests/test_case_evidence_full.py`). The logs item names the archives of its time range and whether they cover it without a gap. By hand on a throwaway Graylog: save a conversation whose query matches more than 10,000, press Save every message, watch the progress, open the full item and compare its count with Graylog.
+
+### Project pages: AI chat guide (v1.38.2)
+
+- [ ] `python3 scripts/pages/build.py` exits 0 (it fails when a tool in the AI page's table has no `ai_tn_*` label in the UI's i18n.js, and on zh/ja punctuation or term lint), then `python3 scripts/pages/check_diagrams.py` prints nothing.
+- [ ] `ai.html`, `index.html` and `how.html` at about 1436 px and 390 px in en / zh-TW / ja: no horizontal overflow, no page error, every screenshot `screenshots/ai_*_<en|zhtw|ja>.png` loads; the menu item and the AI-section button reach `ai.html` in the page's language.
 ### AI analysis of security incidents (v1.22.0)
 
 **Automated**

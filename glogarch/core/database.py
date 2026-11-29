@@ -288,6 +288,29 @@ CREATE TABLE IF NOT EXISTS sec_case_notes (
     body       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sec_case_notes ON sec_case_notes (case_id, id);
+-- Case evidence (owner 2026-11-28: "用到的看板 流程圖 參考資料 記錄 等等 要獨立可以點選檢視",
+-- "當時相關找到符合的 log 內容 也要存成 .json 並壓縮 附進來"). The case's OWN copy of what a conversation
+-- produced: a conversation can be deleted, a case cannot. Text kinds live in `content`; log files,
+-- PDFs and the manifest are files under <db dir>/case-evidence/case-<id>/ (sha256 kept here).
+-- Never pruned: cases are never deleted.
+CREATE TABLE IF NOT EXISTS sec_case_artifacts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id         INTEGER NOT NULL,
+    kind            TEXT NOT NULL,
+    title           TEXT NOT NULL DEFAULT '',
+    content         TEXT,
+    meta            TEXT NOT NULL DEFAULT '{}',
+    state           TEXT NOT NULL DEFAULT 'done',
+    file_name       TEXT,
+    sha256          TEXT,
+    size_bytes      INTEGER,
+    conversation_id INTEGER,
+    message_id      INTEGER,
+    created_by      TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sec_case_art ON sec_case_artifacts (case_id, id);
 
 -- Assets (added 1.25): what matters at this site, for risk scores and context.
 CREATE TABLE IF NOT EXISTS sec_assets (
@@ -2383,6 +2406,74 @@ class ArchiveDB:
             except Exception:
                 self._rollback_safely()
                 raise
+
+    # --- case evidence: written here only ----------------------------------
+
+    CASE_ART_COLS = ("id", "case_id", "kind", "title", "meta", "state", "file_name", "sha256", "size_bytes",
+                     "conversation_id", "message_id", "created_by", "created_at", "updated_at")
+    CASE_ART_UPDATE = ("title", "meta", "state", "file_name", "sha256", "size_bytes")
+
+    def add_case_artifacts(self, case_id: int, items: list[dict], username: str, event: str = "") -> list[int] | None:
+        """Adds evidence items to a case in one transaction, with one timeline event (`event`,
+        a short JSON body). None = no such case."""
+        import json as _json
+        now = _dt_to_str(datetime.utcnow())
+        with self._lock:
+            try:
+                if not self.conn.execute("SELECT 1 FROM sec_cases WHERE id = ?", (case_id,)).fetchone():
+                    return None
+                ids = []
+                for it in items:
+                    cur = self.conn.execute(
+                        """INSERT INTO sec_case_artifacts (case_id, kind, title, content, meta, state, file_name, sha256,
+                           size_bytes, conversation_id, message_id, created_by, created_at, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (case_id, str(it["kind"])[:40], str(it.get("title") or "")[:300], it.get("content"),
+                         _json.dumps(it.get("meta") or {}, ensure_ascii=False), it.get("state") or "done",
+                         it.get("file_name"), it.get("sha256"), it.get("size_bytes"), it.get("conversation_id"),
+                         it.get("message_id"), username, now, now))
+                    ids.append(cur.lastrowid)
+                if event:
+                    self._case_event(case_id, username, "evidence_added", event, now)
+                self.conn.execute("UPDATE sec_cases SET updated_at = ? WHERE id = ?", (now, case_id))
+                self.conn.commit()
+                return ids
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def update_case_artifact(self, artifact_id: int, **changes) -> None:
+        import json as _json
+        sets, vals = [], []
+        for k in self.CASE_ART_UPDATE:
+            if k in changes:
+                v = changes[k]
+                sets.append(f"{k} = ?")
+                vals.append(_json.dumps(v, ensure_ascii=False) if k == "meta" else v)
+        if not sets:
+            return
+        with self._lock:
+            try:
+                self.conn.execute(f"UPDATE sec_case_artifacts SET {', '.join(sets)}, updated_at = ? WHERE id = ?",  # nosec B608 - names from CASE_ART_UPDATE
+                                  (*vals, _dt_to_str(datetime.utcnow()), artifact_id))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def list_case_artifacts(self, case_id: int) -> list[dict]:
+        import json as _json
+        rows = self.conn.execute(
+            f"SELECT {', '.join(self.CASE_ART_COLS)} FROM sec_case_artifacts WHERE case_id = ? ORDER BY id",  # nosec B608 - fixed column list
+            (case_id,)).fetchall()
+        return [{**dict(r), "meta": _json.loads(r["meta"] or "{}")} for r in rows]
+
+    def get_case_artifact(self, case_id: int, artifact_id: int) -> dict | None:
+        import json as _json
+        r = self.conn.execute(
+            f"SELECT {', '.join(self.CASE_ART_COLS)}, content FROM sec_case_artifacts WHERE case_id = ? AND id = ?",  # nosec B608 - fixed column list
+            (case_id, artifact_id)).fetchone()
+        return {**dict(r), "meta": _json.loads(r["meta"] or "{}")} if r else None
 
     def list_security_cases(self, status: str | None = None, limit: int = 200) -> list[dict]:
         w, args = ("WHERE c.status = ?", [status]) if status else ("", [])

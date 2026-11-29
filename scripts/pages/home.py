@@ -8,7 +8,6 @@ def nav():
              ("#flow", "nav_flow", ("Archive flow", "歸檔流程", "アーカイブの流れ")),
              ("#modes", "nav_modes", ("Deployment", "部署方式", "構成")),
              ("#security", "nav_sec", ("Security", "資安中心", "セキュリティ")),
-             ("#ai", "nav_ai", ("AI chat", "智慧問答", "AI チャット")),
              ("#audit", "nav_audit", ("Audit", "行為稽核", "操作監査")),
              ("#reports", "nav_reports", ("Reports", "統計報表", "レポート")),
              ("#packs", "nav_packs", ("Content packs", "內容套件", "コンテンツパック")),
@@ -21,6 +20,7 @@ def nav():
         reg(k, en, zh, ja)
         c = ' class="opt"' if k in opt else ""
         out.append(f'<a href="{href}"{c} data-t="{k}">{en}</a>')
+    out.append('<a href="ai.html" id="ai-link" data-t="nav_ai_page">AI chat guide</a>')
     out.append(f'<a href="how.html" id="how-link" data-t="nav_how">How it works</a>')
     return "".join(out)
 
@@ -422,7 +422,8 @@ def ai():
     ])
     shots = f'<div class="shots two-shots">{shot("11_ai_chat", t("Breakdowns computed by Graylog, with the query under the answer", "分組統計由 Graylog 計算，答案下方附上查詢", "内訳は Graylog が計算し、回答の下にクエリ"))}' \
             f'{shot("12_ai_preview", t("A dashboard the model wrote, previewed beside the chat", "模型寫的看板在旁邊預覽", "モデルが書いたダッシュボードを横でプレビュー"))}</div>'
-    body = fig + f'<div class="two top"><div>{left}</div><div>{shots}</div></div>'
+    more = f'<div class="btns more-btns"><a class="btn primary" href="ai.html" id="ai-more">{tk("ai_more")}</a></div>'
+    body = fig + f'<div class="two top"><div>{left}{more}</div><div>{shots}</div></div>'
     return section("ai", t("Ask Graylog in plain language", "用自然語言問 Graylog", "Graylog に自然な言葉で聞く"),
                    t("The model queries Graylog through read-only tools as the signed-in user; every tool call is audited. Off by default.",
                      "模型以登入者自己的 Graylog 帳號、透過唯讀工具查詢，每次工具呼叫都記入稽核。預設關閉。",

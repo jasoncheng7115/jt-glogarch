@@ -141,6 +141,17 @@ def _cleanup_stale_jobs(db):
             log.info("Cleaned up stale running jobs", count=count)
     except Exception as e:
         log.warning("Stale-job crash recovery failed — interrupted jobs may stay 'running'", error=str(e))
+    # Case evidence still "collecting" was cut by the restart (nothing runs yet in this process): say so
+    # now, not only when someone opens the case, and drop the half-written files.
+    try:
+        from glogarch.security import case_evidence as CE
+        rows = db.conn.execute("SELECT DISTINCT case_id FROM sec_case_artifacts WHERE state = 'collecting'").fetchall()
+        for (case_id,) in rows:
+            CE.settle_interrupted(db, db.list_case_artifacts(case_id))
+        if rows:
+            log.info("Marked interrupted case evidence", cases=len(rows))
+    except Exception as e:
+        log.warning("Interrupted case evidence could not be marked", error=str(e))
     # An import killed mid-flight (e.g. a service restart during an upgrade)
     # leaves its archive row stuck IMPORTING, which the per-archive lock then
     # makes permanently un-importable. Recover them on startup too.

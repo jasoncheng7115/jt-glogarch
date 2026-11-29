@@ -154,7 +154,8 @@ cd "$INSTALL_DIR"
 # first makes stash/clean skip them. Idempotent; the pull later brings the
 # committed .gitignore too.
 for _pat in "config.yaml" "config.yaml.bak*" "*.db" "*.db-wal" "*.db-shm" \
-            ".session_secret" "certs/" ".playwright/" "reports/" "backups/"; do
+            ".session_secret" "certs/" ".playwright/" "reports/" "backups/" \
+            "jt-library/" "case-evidence/"; do
     grep -qxF "$_pat" "$INSTALL_DIR/.gitignore" 2>/dev/null || echo "$_pat" >> "$INSTALL_DIR/.gitignore"
 done
 # `set -e` would abort on a bare `git pull` failure (local edits to tracked

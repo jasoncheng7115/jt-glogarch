@@ -1,5 +1,5 @@
 # Diagram check for the project pages: a label on a line or a box, or a text wider than its box, in any
-# diagram of index.html / how.html in all three languages. Prints nothing when clean.
+# diagram of index.html / how.html / ai.html in all three languages. Prints nothing when clean.
 #   python3 scripts/pages/check_diagrams.py
 import asyncio, sys
 from playwright.async_api import async_playwright
@@ -39,7 +39,7 @@ JS = r"""
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for page in ("index", "how"):
+        for page in ("index", "how", "ai"):
             for lang in ("en", "zh-TW", "ja"):
                 pg = await b.new_page(viewport={"width": 1436, "height": 900})
                 await pg.goto(f"file:///opt/jt-glogarch/github/docs/{page}.html?lang={lang}"); await pg.wait_for_timeout(700)

@@ -2227,7 +2227,6 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .sec-actions { white-space: nowrap; }
 .sec-actions .btn-sm { margin-left: 4px; }
 .sec-cov-bad { color: var(--danger); font-weight: 500; }
-#sec-status .sep { color: var(--text-muted); margin: 0 2px; }
 .sec-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 16px; margin: 10px 0 16px; align-items: end; }
 .sec-form label { display: block; margin-bottom: 4px; color: var(--text-label); font-size: 0.9em; }
 .sec-form input, .sec-form select, .sec-det-table input[type="number"], .sec-det-table input[type="text"] {
@@ -2369,9 +2368,16 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .ai-chip svg { flex-shrink: 0; color: var(--text-muted); }
 .ai-chip-model { max-width: 240px; }
 .ai-chip-text { overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace; font-size: 0.95em; }
-.ai-chip-on { color: var(--success); }
-.ai-chip-int, .ai-chip-int svg { color: var(--success); }
-.ai-chip-ext, .ai-chip-ext svg { color: var(--danger); font-weight: 600; }
+/* one quiet palette for the bar (owner 2026-11-28: "這區配色不好看"): filled tints, no outlines; only the
+   state pill and a warning carry colour, the rest reads as plain labels */
+.ai-bar-card .ai-chip, .ai-chip { border-color: transparent; background: var(--bg-subtle); }
+.ai-chip-on { color: var(--success-text); background: var(--tint-success); font-weight: 600; }
+.ai-chip-on .ai-dot { background: currentColor; }
+.ai-chip-model { color: var(--text); }
+.ai-chip-int { color: var(--text-muted); background: transparent; padding: 0 4px; }
+.ai-chip-int svg { color: var(--text-muted); }
+.ai-chip-ext, .ai-chip-ext svg { color: var(--danger-text); }
+.ai-chip-ext { background: var(--tint-danger); font-weight: 600; }
 .ai-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
 .ai-dot-off { background: var(--text-muted); }
 .ai-gl { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88em; }
@@ -2592,6 +2598,14 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-call-open { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
 .ai-call-q { display: block; padding: 6px 8px; border-radius: 4px; background: var(--card-bg); border: 1px solid var(--border); white-space: pre-wrap; word-break: break-all; }
 .ai-call-args { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace; font-size: 0.92em; }
+.ai-call-word { margin-top: 4px; display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 0.92em; }
+.ai-call-word-h { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ai-call-loc { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-left: 18px; }
+.ai-call-loc .ai-call-open { margin-left: auto; }
+.case-full-run { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; font-size: 0.9em; }
+.case-full-bar { flex: 1 1 220px; height: 8px; accent-color: var(--accent); }
+.case-full-offer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.case-arch-h { display: flex; align-items: center; gap: 6px; margin: 14px 0 4px; font-size: 0.95em; }
 .ai-call-arg { word-break: break-all; }
 
 /* AI chat, plain look (owner 2026-11-23: "這頁不夠好看", no accent bars):
@@ -2735,13 +2749,18 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-layout .ai-calls { background: var(--card-bg); border-color: var(--ai-line); }
 .ai-layout .ai-call { background: var(--ai-well); border-color: var(--ai-line); }
 .ai-layout .ai-call-err { border-color: var(--danger); }
+/* a step that found nothing: dashed and quiet, with a tag, so nobody opens it to find out (owner 2026-11-29) */
+.ai-call-empty, .ai-layout .ai-call-empty { border-style: dashed; border-color: var(--border-strong); background: transparent; }
+.ai-call-empty .ai-call-res { color: var(--text-muted); }
+.ai-call-empty-tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+    background: var(--tint-warning); color: var(--warning); font-size: 0.82em; font-weight: 600; white-space: nowrap; }
+.ai-call-empty-tag svg { flex: none; }
 .ai-layout .ai-call-q, .ai-layout .ai-call-n { background: var(--ai-inner); border-color: var(--ai-line); }
 .ai-layout .ai-fu { border-color: var(--ai-line); }
 .ai-layout .ai-fu:hover, .ai-layout .ai-fu:focus-visible { border-color: var(--accent); background: var(--ai-well); }
 .ai-layout .ai-msg-bot .ai-foot .ai-time + .ai-meta > .ai-meta-item,
 .ai-layout .ai-msg-bot .ai-foot .ai-meta-item + .ai-meta-item,
 .ai-layout .ai-msg-bot .ai-foot .ai-calls-toggle { border-left-color: var(--ai-line); }
-.ai-bar-card .ai-chip { border-color: var(--ai-line); }
 
 /* AI settings (owner 2026-11-25: "配色太差了", "右邊幾乎看起來整片灰白"): the panel is a
    tinted well and each part (connection, MCP, mcp_graylog) a framed white section on it;
@@ -2770,7 +2789,9 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 /* ---- AI chat 1.36 (owner 2026-11-26): folding list, group headers, pins, preview pane, LLM servers ---- */
 .ai-side-top { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .ai-side-top .ai-new { flex: 1; width: auto; margin-bottom: 0; }
-.ai-side-fold { flex: none; width: 30px; height: 30px; }
+.ai-side-fold { flex: none; width: var(--h-control-sm); height: var(--h-control-sm); border-color: var(--border-strong); background: var(--card-bg); border-radius: 6px; }
+.ai-side-fold:hover, .ai-side-fold:focus-visible { border-color: var(--accent); background: var(--card-bg); }
+.ai-layout.ai-side-collapsed .ai-side-fold { width: 34px; height: 34px; }
 .ai-layout.ai-side-collapsed { grid-template-columns: 52px minmax(0, 1fr); }
 .ai-layout.ai-side-collapsed .ai-side { padding: 10px 8px; align-items: center; }
 .ai-layout.ai-side-collapsed .ai-side-top { flex-direction: column-reverse; gap: 8px; margin: 0; }
@@ -2882,13 +2903,17 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sz-head { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 0.9em; margin-bottom: 12px; }
 .sz-head.ok { color: var(--success-text); background: var(--tint-success); }
 .sz-head.bad { color: var(--danger-text); background: var(--tint-danger); }
-.sz-rows { display: grid; grid-template-columns: max-content 1fr; }
-.sz-row { display: contents; }
-.sz-k, .sz-v { padding: 8px 0; border-top: 1px solid var(--line); }
-.sz-row:first-child .sz-k, .sz-row:first-child .sz-v { border-top: 0; }
-.sz-k { color: var(--text-muted); padding-right: 20px; }
-.sz-v { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 4px; min-width: 0; }
-.sz-val { font-weight: 600; color: var(--text); }
+/* Resources as tiles across the card (owner 2026-11-28: the list left the right half empty);
+   the archive disk tile takes two tracks when the card is wide enough. */
+#sizing-info { container-type: inline-size; }
+.sz-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.sz-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card-bg); }
+.sz-k { color: var(--text-muted); font-size: 0.86em; }
+.sz-v { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 4px; min-width: 0; }
+.sz-val { font-weight: 600; color: var(--text); font-size: 1.15em; }
+@container (min-width: 640px) { .sz-row.sz-wide { grid-column: span 2; } }
+.sz-row.sz-text .sz-val { font-size: 0.95em; font-weight: 500; line-height: 1.5; }
 .sz-rec { color: var(--text-muted); }
 .sz-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 0.85em; font-weight: 600; padding: 1px 8px; border-radius: 999px; align-self: center; }
 .sz-tag svg { flex: none; }
@@ -2896,7 +2921,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sz-tag.bad { color: var(--danger-text); background: var(--tint-danger); }
 .sz-sub { flex-basis: 100%; color: var(--text-muted); font-size: 0.88em; }
 .sz-barwrap { flex-basis: 100%; margin-top: 2px; }
-.sz-bar { width: 100%; max-width: 360px; height: 6px; border-radius: 3px; overflow: hidden; display: block; }
+.sz-bar { width: 100%; height: 6px; border-radius: 3px; overflow: hidden; display: block; }
 .sz-bar-bg { fill: var(--line); }
 .sz-bar-fg.ok { fill: var(--success); }
 .sz-bar-fg.bad { fill: var(--danger); }
@@ -3059,8 +3084,8 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 /* the panels opened from the security bar: a header with Collapse; the bar button shows pressed */
 .sec-panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .sec-panel-head h3 { margin: 0; flex: 1 1 auto; }
-.al-bar-right .btn-secondary.is-on { background: var(--tint-accent); border-color: var(--accent); color: var(--accent-text); }
-.al-bar-right .btn-secondary.is-on svg { color: var(--accent-text); }
+.al-bar-right .btn-secondary.is-on, .sec-strip-acts .btn-secondary.is-on { background: var(--tint-accent); border-color: var(--accent); color: var(--accent-text); }
+.al-bar-right .btn-secondary.is-on svg, .sec-strip-acts .btn-secondary.is-on svg { color: var(--accent-text); }
 
 /* AI chat 1.37: Graylog dashboard / summary PDF dialogs, timeline from a table */
 .aix-card { width: min(780px, calc(100vw - 32px)); }
@@ -3071,10 +3096,20 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .aix-custom { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 10px; align-items: center; }
 .aix-custom label { margin: 0; }
 .aix-h { margin: 14px 0 6px; font-size: 0.92em; }
-.aix-charts { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; padding-right: 2px; }
-.aix-chart { display: grid; grid-template-columns: auto minmax(0, 1fr) 150px; gap: 10px; align-items: center;
-    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.aix-pick { margin: 0; }
+/* chart rows (owner 2026-11-28: "排列不整齊"): the list keeps a 2px inset so no row border is clipped, every row
+   has the same columns, the title box and the chart-type box share one height and line up across rows */
+.aix-charts { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px; margin: 0 -2px;
+    scrollbar-gutter: stable; }
+.aix-chart { display: grid; grid-template-columns: 22px minmax(0, 1fr) 168px; column-gap: 12px; align-items: center;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg); }
+.aix-chart:has(input[type="checkbox"]:not(:checked)) { opacity: 0.6; }
+.aix-pick { margin: 0; display: flex; align-items: center; justify-content: center; }
+.aix-chart .aix-title { height: 36px; }
+.aix-chart > .custom-select, .aix-chart > select { width: 100%; align-self: start; }
+.aix-chart > .custom-select .custom-select-trigger { height: 36px; min-height: 36px; }
+.aix-chart-main { grid-column: 2; }
+.aix-charts + p { margin-top: 12px; }
+.aix-charts + p + p { margin-top: 2px; }
 .aix-chart-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .aix-chart-meta { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 0.8em; }
 .aix-kind { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--hover-bg); color: var(--text-muted); }
@@ -3118,14 +3153,156 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .aix-logo { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 6px; }
 .aix-logo img { height: 22px; width: auto; display: block; }
 .aix-wm { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8em; color: var(--text-muted); }
+/* Security status card (owner 2026-11-28: "這區不夠好看 請改善", then "有改善 但還不夠好"):
+   a header line (state + Graylog, buttons on the right), then three equal tiles across the card */
+.sec-sc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 14px; }
+.sec-sc-id { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; min-width: 0; }
+.sec-sc-srv { display: inline-flex; align-items: baseline; gap: 8px; }
+.sec-strip-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.sec-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sec-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px; border-radius: 10px;
+    background: var(--bg-subtle); border: 1px solid var(--line); }
+.sec-stat-l { font-size: 0.8em; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+.sec-tile-v { display: flex; align-items: baseline; gap: 6px; min-height: 30px; font-size: 1.08em; font-weight: 600; color: var(--text);
+    white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sec-tile-sub { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sec-tz { margin-left: 2px; font-size: 0.78em; font-weight: 400; color: var(--text-muted); }
+.sec-stat-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85em; color: var(--text-muted); }
+.sec-pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; font-size: 0.92em; font-weight: 600; }
+.sec-pill.is-on { color: var(--success-text); background: var(--tint-success); }
+.sec-pill.is-off { color: var(--text-muted); background: var(--bg-subtle); }
+.sec-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.sec-run-badge { padding: 2px 8px; border-radius: 6px; font-size: 0.82em; font-weight: 600; color: var(--text-muted); background: var(--hover-bg); }
+.sec-run-ok { color: var(--success-text); background: var(--tint-success); }
+.sec-run-partial, .sec-run-skipped, .sec-run-running { color: var(--warning); background: var(--tint-warning); }
+.sec-run-error { color: var(--danger-text); background: var(--tint-danger); }
+:root .sec-stat-btn { height: auto; margin: 0; font: inherit; text-align: left; cursor: pointer; align-items: stretch; color: inherit; }
+:root .sec-stat-btn:hover { border-color: var(--accent); }
+:root .sec-stat-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:root .sec-stat-btn.is-alert { background: var(--tint-danger); border-color: transparent; }
+:root .sec-stat-btn.is-alert:hover { border-color: var(--danger); }
+.sec-stat-big { font-size: 1.75em; font-weight: 700; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+.sec-stat-btn.is-alert .sec-stat-big { color: var(--danger-text); }
+.sec-tile-go { margin-left: auto; align-self: center; display: inline-flex; color: var(--text-muted); }
+.sec-stat-btn.is-alert .sec-tile-go { color: var(--danger-text); }
+/* messages under the status card and in the library keep their distance (owner 2026-11-28: "文字區 跟上面貼在一起了") */
+#sec-status-card > .pk-message { margin: 14px 0 0; padding: 9px 12px; border-radius: 8px; }
+#sl-message { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; }
+.sigma-miss { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; color: var(--danger-text); }
+.sigma-miss svg { flex: none; }
+/* a panel opened from the status card drops down into place (owner 2026-11-28: "要有顯示往下展開出來的效果") */
+@keyframes sec-drop { from { opacity: 0; transform: translateY(-14px); clip-path: inset(0 0 100% 0); }
+                      to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+#sec-settings:not(.hidden), #sec-coverage:not(.hidden), #sec-attack:not(.hidden) { animation: sec-drop 0.32s cubic-bezier(.2, .7, .2, 1); transform-origin: top; }
+@media (prefers-reduced-motion: reduce) { #sec-settings, #sec-coverage, #sec-attack { animation: none !important; } }
+/* Security settings, grouped (owner 2026-11-28: "設定區 做得不好看", "欄位標題換行 不好看") */
+.sec-set { display: flex; flex-direction: column; margin-top: 6px; }
+.sec-set-g { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; border-top: 1px solid var(--line); }
+.sec-set-g:first-child { border-top: 0; padding-top: 8px; }
+.sec-set-h h4 { margin: 0 0 6px; font-size: 0.98em; font-weight: 600; color: var(--text); }
+.sec-set-h p { margin: 0; font-size: 0.84em; line-height: 1.55; color: var(--text-muted); }
+.sec-set-b { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sec-set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px 18px; align-items: start; }
+.sec-set-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sec-set-f > label { color: var(--text-label); font-size: 0.88em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-set-f input:not([type="checkbox"]), .sec-set-f select { width: 100%; height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--input-bg); color: var(--text); font-size: 0.92em; box-sizing: border-box; }
+.sec-set-wide { grid-column: 1 / -1; }
+.sec-set-checks { display: flex; flex-wrap: wrap; gap: 8px 20px; min-height: 36px; align-items: center; }
+.sec-set-btns { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding-top: 22px; }
+.sec-set-note { font-size: 0.82em; color: var(--text-muted); }
+.sec-set .tgl-switch.sec-set-sw { font-size: 0.94em; color: var(--text); gap: 10px; white-space: normal; }
+.sec-set .sec-dg-preview { margin-top: 0; }
+.sec-set-save { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 12px 20px; border-top: 1px solid var(--line);
+    background: var(--card-bg); border-radius: 0 0 10px 10px; }
+@media (max-width: 900px) { .sec-set-g { grid-template-columns: 1fr; gap: 10px; } }
+@media (max-width: 768px) { .sec-set-save { margin: 0 -14px; padding: 12px 14px; } }
+@media (max-width: 900px) { .sec-tiles { grid-template-columns: 1fr 1fr; } .sec-tiles > .sec-stat-btn { grid-column: span 2; } }
+@media (max-width: 768px) {
+    .sec-tiles { grid-template-columns: 1fr; } .sec-tiles > .sec-stat-btn { grid-column: auto; }
+    .sec-tile-v { white-space: normal; flex-wrap: wrap; }
+    .sec-strip-acts { margin-left: 0; }
+}
+
+/* Sigma rules / SigmaHQ library: one switch, one card at a time */
+.sub-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
+:root .sub-tab { display: inline-flex; align-items: center; gap: 8px; height: auto; padding: 7px 14px; margin: 0; border: 1px solid transparent;
+    border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 0.92em; font-weight: 500; cursor: pointer; white-space: nowrap; }
+:root .sub-tab:hover { color: var(--text); background: var(--hover-bg); }
+:root .sub-tab.active, :root .sub-tab.active:hover { background: var(--card-bg); border-color: var(--border); color: var(--accent-text); font-weight: 600; box-shadow: var(--shadow-sm); }
+:root .sub-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sub-tab > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.sub-tab svg { width: 16px; height: 16px; }
+.sub-tab-n { min-width: 22px; padding: 1px 7px; border-radius: 999px; font-size: 0.8em; font-weight: 600; text-align: center;
+    color: var(--text-muted); background: var(--card-bg); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.sub-tab-n:empty { display: none; }
+.sub-tab.active .sub-tab-n { color: var(--accent-text); background: var(--tint-accent); border-color: transparent; }
+/* each tab says what it holds (owner 2026-11-28: which are installed, which can be installed) */
+.sub-tab > span.sub-tab-t { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.sub-tab-name { display: inline-flex; align-items: center; gap: 8px; }
+.sub-tab-name > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.sub-tab-d { padding-left: 22px; font-size: 0.78em; font-weight: 400; color: var(--text-muted); }
+/* the enable switch keeps its label on one line (owner 2026-11-28: "已啟用被換行 不好看") */
+.sigma-en { white-space: nowrap; }
+.tgl-switch input:disabled + .tgl-track { opacity: 0.45; }
+.tgl-switch:has(input:disabled) { cursor: not-allowed; }
+
+/* Case evidence: each saved item on its own line, opened below the list */
+.case-art-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+:root .case-art { display: flex; align-items: center; gap: 12px; width: 100%; height: auto; margin: 0; padding: 9px 12px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+:root .case-art:hover { border-color: var(--border-strong); background: var(--hover-solid); }
+:root .case-art.is-open { border-color: var(--accent); background: var(--tint-accent); }
+:root .case-art:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.case-art-ic { display: inline-flex; flex: none; width: 30px; height: 30px; align-items: center; justify-content: center;
+    border-radius: 7px; color: var(--accent-text); background: var(--tint-accent); }
+.case-art-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.case-art-t { font-weight: 600; font-size: 0.92em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.case-art-k { font-size: 0.78em; color: var(--text-muted); }
+.case-art-st { flex: none; font-size: 0.8em; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.case-art-st.is-bad { color: var(--danger-text); }
+.case-art-st.is-warn { color: var(--warning); }
+.case-art-st.is-busy { color: var(--accent-text); }
+.case-art-view { margin: 4px 0 16px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
+.case-art-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+.case-art-head .case-art-k { font-size: 0.82em; }
+.case-art-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.case-art-acts a.btn-sm { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+.case-art-frame { display: block; width: 100%; height: 420px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg); }
+.case-art-frame.is-tall { height: 640px; }
+.case-art-kvs { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 0.88em; }
+.case-art-kv { display: contents; }
+.case-art-kv > span:first-child { color: var(--text-muted); white-space: nowrap; }
+.case-art-kv code, .case-q { overflow-wrap: anywhere; white-space: pre-wrap; }
+.case-sha { font-size: 0.85em; }
+.case-art-note { display: flex; align-items: center; gap: 6px; color: var(--warning); font-size: 0.86em; }
+.case-art-note > svg { flex: none; }
+.case-art-note.is-ok { color: var(--success); }
+.case-arch-none { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.case-conv { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow: auto; padding-right: 4px; }
+.case-conv .ai-msg-user { display: flex; justify-content: flex-end; }
+.case-conv-calls { display: flex; align-items: center; gap: 4px; margin: 4px 2px 0; }
+.case-md { overflow-wrap: anywhere; }
+.case-q-table td { vertical-align: top; }
+@media (max-width: 768px) { .case-art-frame, .case-art-frame.is-tall { height: 360px; } .case-art-kvs { grid-template-columns: 1fr; } }
+
 /* AI settings: every card folds from its title */
-.ai-set-fold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; margin: 0; background: none; border: 0;
-    cursor: pointer; text-align: left; color: var(--text); }
+.ai-set-fold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; margin: 0; background: none; border: 0; cursor: pointer; text-align: left; }
 .ai-set-fold .ai-sub { margin: 0; font-size: 1em; font-weight: 600; color: var(--text); }
 .ai-set-chev { display: inline-flex; color: var(--text-muted); transition: transform 0.15s; }
 .ai-set-folded .ai-set-chev { transform: rotate(-90deg); }
 .ai-set-body { margin-top: 12px; }
 .ai-set-folded .ai-set-body { display: none; }
+/* the whole header strip is the click target and lights up as one (owner 2026-11-28: "光棒 只有顯示文字列
+   不是整個卡片標題", "hover 顏色也很糟糕"): the section has no padding, the header and body carry it */
+.ai-set-sec[data-fold] { padding: 0; overflow: hidden; }
+:root .ai-set-sec > .ai-set-fold { height: auto; min-height: 50px; padding: 14px 18px; border-radius: 0; color: var(--text);
+    background: transparent; box-shadow: none; transition: background 0.12s; }
+:root .ai-set-sec > .ai-set-fold:hover { background: var(--hover-bg); color: var(--text); }
+:root .ai-set-sec > .ai-set-fold:hover .ai-set-chev { color: var(--text); }
+:root .ai-set-sec > .ai-set-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ai-set-sec[data-fold]:not(.ai-set-folded) > .ai-set-fold { border-bottom: 1px solid var(--ai-line-soft, var(--line)); }
+.ai-set-sec[data-fold] > .ai-set-body { margin: 0; padding: 14px 18px 16px; }
 
 /* Chip / label text centred on its icon by the glyphs themselves (owner 2026-11-27, Mac: "label 的文字 沒有跟icon
    垂直置中 沒改好"). A measured shift cannot fit every label: mixed Latin + CJK ink differs per text. text-box trims
@@ -3136,6 +3313,10 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
         /* measured (Noto Sans CJK, 12 px): the trimmed text still sat 0.5-1 px above the icons' ink */
         transform: translateY(0.05em); text-box: trim-both cap alphabetic;
     }
+    /* the model name clips (overflow: hidden for its ellipsis) at the trimmed box, which cut the tails of q, p, _
+       and the tops of f, l (owner's screenshot 2026-11-28 read "awen3.8-tlash"): room inside the clip,
+       given back outside it so nothing moves */
+    .ai-chip-text { padding-block: 0.35em; margin-block: -0.35em; }
 }
 .pk-v-head.modal-head-x { display: flex; align-items: center; gap: 8px; }
 .pk-v-head.modal-head-x > .modal-x { margin-left: auto; }
@@ -3152,3 +3333,41 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 /* report history: the fingerprint, then a real Verify button beside it (owner 2026-11-27) */
 td .fp-verify { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 .ai-tool-done .ai-tool-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* op-audit: the Graylog tab's listener state and switch sit in its filter card, like the other tab's note */
+.audit-listener-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.audit-listener-row > .u046 { margin-bottom: 0; }
+.audit-filters > #audit-toggle-btn { margin-left: auto; }
+.audit-listener-row:not(:has(> :not(:empty))) { display: none; }
+#audit-graylog-pane > .card > .audit-filters { margin-bottom: 0; flex-wrap: wrap; }
+/* risk ranking: the incident count opens the incident list; the row's buttons stay on one line */
+:root .link-btn { height: auto; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; color: var(--accent-text);
+    font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+:root .link-btn:hover { background: none; color: var(--accent); }
+.risk-acts { white-space: nowrap; }
+.risk-acts > * + * { margin-left: 6px; }
+/* SigmaHQ library: the package in use, then the download settings panel (owner 2026-11-28: "下載設定 不夠顯眼") */
+.sl-pkg-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: center; margin: 4px 0 14px;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-subtle); }
+.sl-pkg-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.sl-pkg-k { font-size: 0.82em; color: var(--text-muted); }
+.sl-pkg-name { font-size: 1.15em; font-weight: 700; color: var(--accent-text); }
+.sl-pkg-desc { font-size: 0.88em; color: var(--text-muted); }
+.sl-pkg-bar > .sl-status-row { grid-column: 1 / -1; margin: 0; }
+.sl-form-box { display: flex; flex-direction: column; gap: 14px; margin: 0 0 16px; padding: 18px 20px; border: 1px solid var(--accent);
+    border-radius: 10px; background: var(--card-bg); box-shadow: var(--shadow-sm); animation: sec-drop 0.28s cubic-bezier(.2, .7, .2, 1); }
+.sl-form-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1em; font-weight: 600; color: var(--text); }
+.sl-form-box .tgl-switch.sec-set-sw { font-size: 0.94em; color: var(--text); gap: 10px; white-space: normal; }
+.sl-form-l { margin-bottom: 8px; font-size: 0.88em; font-weight: 500; color: var(--text-label); }
+.sl-pkgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.sl-pkg-opt { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 12px 38px; border: 1px solid var(--border);
+    border-radius: 8px; cursor: pointer; background: var(--card-bg); transition: border-color 0.12s, background 0.12s; }
+.sl-pkg-opt:hover { border-color: var(--accent); }
+.sl-pkg-opt input { position: absolute; left: 14px; top: 14px; margin: 0; accent-color: var(--accent); }
+.sl-pkg-opt:has(input:checked) { border-color: var(--accent); background: var(--tint-accent); }
+.sl-pkg-opt-t { font-weight: 600; color: var(--text); }
+.sl-pkg-opt-d { font-size: 0.84em; line-height: 1.45; color: var(--text-muted); }
+.sl-form-note { margin: 0; }
+.sl-form-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+.sl-form-sp { flex: 1 1 auto; }
+@media (max-width: 768px) { .sl-pkg-bar { grid-template-columns: 1fr; } }

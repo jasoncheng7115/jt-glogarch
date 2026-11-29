@@ -28,8 +28,13 @@ async function slLoad() {
     const has = Number(m.count || 0) > 0;
     document.getElementById('sl-browse').classList.toggle('hidden', !has);
     if (!has) return;
+    // rebuilt on every load so the installed counts follow an add; the chosen source is kept
+    const prodEl = document.getElementById('sl-product');
+    const prodVal = prodEl ? prodEl.value : '';
+    _slSelectOpts('sl-product', [['', t('sl_all_sources')], ...d.products.map(([k, n, i]) =>
+        [k, i == null ? `${k} (${formatNumber(n)})`
+            : t('sl_prod_opt').replace('{k}', k).replace('{i}', formatNumber(i)).replace('{n}', formatNumber(n))])], prodVal);
     if (first) {
-        _slSelectOpts('sl-product', [['', t('sl_all_sources')], ...d.products.map(([k, n]) => [k, `${k} (${formatNumber(n)})`])], '');
         _slSelectOpts('sl-level', [['', t('sl_all_levels')], ...['critical', 'high', 'medium', 'low', 'informational'].map(l => [l, l])], '');
         _slSelectOpts('sl-state', ['all', 'convertible', 'fields_ok', 'not_added', 'added'].map(s => [s, t('sl_st_' + s)]), 'all');
         if (typeof initCustomSelects === 'function') initCustomSelects();
@@ -40,14 +45,21 @@ async function slLoad() {
 function slRenderStatus() {
     const d = _sl.data, m = d.meta || {}, s = d.settings || {};
     const total = document.getElementById('sl-total');
+    const tn = document.getElementById('sigma-tab-n-library');
+    if (tn) tn.textContent = m.count ? formatNumber(Number(m.count)) : '';
     total.textContent = m.count ? t('sl_counts').replace('{n}', formatNumber(Number(m.count))).replace('{c}', formatNumber(Number(m.converted || 0))) : '';
     const parts = [];
     if (!s.enabled) parts.push(`<span class="text-muted">${esc(t('sl_off'))}</span>`);
     else if (!m.count && !m.error) parts.push(`<span class="text-muted">${esc(t('sl_never'))}</span>`);
-    if (m.tag) parts.push(`<span class="ai-chip">${icon('download', 14)} ${esc(t('sl_release').replace('{t}', m.tag))} · ${esc(m.package || '')}</span>`);
+    if (m.tag) parts.push(`<span class="ai-chip">${icon('download', 14)} ${esc(t('sl_release').replace('{t}', m.tag))}</span>`);
     if (m.graylog_field_count != null) parts.push(`<span class="ai-chip">${icon('db', 14)} ${esc(t('sl_fields').replace('{n}', formatNumber(m.graylog_field_count)).replace('{s}', m.fields_server || ''))}</span>`);
     if (m.checked_at) parts.push(`<span class="text-muted fs-08">${esc(t('sl_checked').replace('{d}', secUtc(m.checked_at)))}</span>`);
-    let html = `<div class="sl-status-row">${parts.join('')}</div>`;
+    // the package in use, large, with the way to change it right next to it
+    const [pname, pabout] = _slPkgParts(s.package || m.package || 'core');
+    let html = `<div class="sl-pkg-bar"><div class="sl-pkg-main"><span class="sl-pkg-k">${esc(t('sl_f_package'))}</span>
+            <span class="sl-pkg-name">${esc(pname)}</span>${pabout ? `<span class="sl-pkg-desc">${esc(pabout)}</span>` : ''}</div>
+        <button type="button" class="btn-secondary btn-sm" data-act="slSettingsForm">${icon('settings', 14)} ${esc(t('sl_btn_change'))}</button>
+        <div class="sl-status-row">${parts.join('')}</div></div>`;
     if (m.error) html += `<p class="pk-err fs-085">${esc(t('sl_error').replace('{m}', jobNote(m.error)))}</p>`;
     if (m.fields_error) html += `<p class="pk-err fs-085">${esc(t('sl_fields_err').replace('{m}', jobNote(m.fields_error)))}</p>`;
     document.getElementById('sl-status').innerHTML = html;
@@ -201,9 +213,17 @@ async function _slAddIds(ids) {
     _sl.selAll = false;
     let msg = t('sl_add_done').replace('{n}', formatNumber(added));
     if (skipped) msg += ' ' + t('sl_add_skipped').replace('{n}', formatNumber(skipped));
-    if (err) secMsg(`${msg} ${err}`, 'err');
-    else secMsg(msg, added ? 'ok' : 'err');
+    // the result shows above the library table, where the user is (the page-top message is off screen)
+    const box = document.getElementById('sl-message');
+    const show = (text, level) => {
+        if (!box) { secMsg(text, level); return; }
+        box.className = 'pk-message ' + (level === 'err' ? 'pk-err' : 'pk-ok');
+        box.textContent = text;
+    };
+    if (err) show(`${msg} ${err}`, 'err');
+    else show(msg, added ? 'ok' : 'err');
     if (typeof sigmaLoad === 'function') sigmaLoad();
+    // stay on the library and show the rows as added (owner 2026-11-28: "應該留在原頁更新顯示")
     slLoad();
 }
 
@@ -231,22 +251,40 @@ async function slCheck(force) {
     slLoad();
 }
 
+// "Core: stable and test rules" -> ["Core", "stable and test rules"]
+function _slPkgParts(id) {
+    const txt = t('sl_pkg_' + id);
+    const m = txt.match(/^([^:：]+)[:：]\s*(.*)$/);
+    return m ? [m[1], m[2]] : [txt, ''];
+}
+
+// the download settings as a panel (owner 2026-11-28: "下載設定 不夠顯眼", "展開的內容也排的不好"):
+// switches, then each package as a card to pick, then the actions
 function slSettingsForm() {
     const d = _sl.data || {settings: {}, packages: []};
     const s = d.settings;
     const el = document.getElementById('sl-form');
-    el.innerHTML = `<div class="sec-form">
-            <label class="sec-enable"><input type="checkbox" id="sl-f-enabled" ${s.enabled ? 'checked' : ''}> ${esc(t('sl_f_enable'))}</label>
-            <div class="sec-wide"><label>${esc(t('sl_f_package'))}</label><select id="sl-f-package">${d.packages.map(p =>
-                `<option value="${esc(p.id)}" ${p.id === s.package ? 'selected' : ''}>${esc(t('sl_pkg_' + p.id))}</option>`).join('')}</select></div>
-            <label class="sec-enable"><input type="checkbox" id="sl-f-auto" ${s.auto_update ? 'checked' : ''}> ${esc(t('sl_f_auto'))}</label>
-            <p class="sec-wide text-muted fs-08">${esc(t('sl_f_note'))}</p>
-        </div>
-        <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="slFormClose">${icon('close', 16)} ${esc(t('btn_cancel'))}</button>
-            <button class="btn-secondary" data-act="slRedownload" ${s.enabled ? '' : 'disabled'}>${icon('download', 16)} ${esc(t('sl_btn_redownload'))}</button>
-            <button class="btn-primary" data-act="slSettingsSave">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`;
+    const sw = (id, on, label) => `<label class="tgl-switch sec-set-sw"><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}>`
+        + `<span class="tgl-track" aria-hidden="true"></span><span class="tgl-label">${esc(label)}</span></label>`;
+    const pkgs = d.packages.map(p => {
+        const [name, about] = _slPkgParts(p.id);
+        return `<label class="sl-pkg-opt"><input type="radio" name="sl-f-package" value="${esc(p.id)}" ${p.id === s.package ? 'checked' : ''}>
+            <span class="sl-pkg-opt-t">${esc(name)}</span>${about ? `<span class="sl-pkg-opt-d">${esc(about)}</span>` : ''}</label>`;
+    }).join('');
+    el.innerHTML = `<div class="sl-form-box">
+            <h4 class="sl-form-h">${icon('settings', 15)} ${esc(t('sl_btn_settings'))}</h4>
+            ${sw('sl-f-enabled', s.enabled, t('sl_f_enable'))}
+            <div class="sl-form-f"><div class="sl-form-l">${esc(t('sl_f_package'))}</div>
+                <div class="sl-pkgs" role="radiogroup" aria-label="${esc(t('sl_f_package'))}">${pkgs}</div></div>
+            ${sw('sl-f-auto', s.auto_update, t('sl_f_auto'))}
+            <p class="text-muted fs-08 sl-form-note">${esc(t('sl_f_note'))}</p>
+            <div class="sl-form-btns"><button class="btn-secondary" data-act="slFormClose">${icon('close', 16)} ${esc(t('btn_cancel'))}</button>
+                <span class="sl-form-sp"></span>
+                <button class="btn-secondary" data-act="slRedownload" ${s.enabled ? '' : 'disabled'}>${icon('download', 16)} ${esc(t('sl_btn_redownload'))}</button>
+                <button class="btn-primary" data-act="slSettingsSave">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>
+        </div>`;
     el.classList.remove('hidden');
-    if (typeof initCustomSelects === 'function') initCustomSelects();
+    el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
 }
 
 function slFormClose() {
@@ -258,7 +296,7 @@ function slFormClose() {
 async function slSettingsSave() {
     const d = await fetchJSON(`${API}/security/sigma-library/settings`, {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({enabled: document.getElementById('sl-f-enabled').checked,
-                              package: document.getElementById('sl-f-package').value,
+                              package: (document.querySelector('input[name="sl-f-package"]:checked') || {}).value || '',
                               auto_update: document.getElementById('sl-f-auto').checked})});
     if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
     secMsg(t('sl_saved'), 'ok');

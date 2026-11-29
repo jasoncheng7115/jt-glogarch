@@ -377,3 +377,28 @@ ol.flow li code { overflow-wrap: anywhere; word-break: break-all; }
   .steps-pair > div > h3 { margin: 0 0 0; align-self: end; }
   .steps-pair > div > ol.flow { grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ai.html: whole screenshots, two side by side, tool table, example questions, FAQ (2026-11-29) */
+.bigshot { margin: 22px 0 0; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+.bigshot img { width: 100%; height: auto; display: block; border-bottom: 1px solid var(--border); }
+.bigshot > figcaption { margin: 0; padding: 10px 14px; font-size: 14px; color: var(--muted); }
+.bigpair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
+.outrow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 30px; align-items: center; padding: 18px 0; border-top: 1px solid var(--border); }
+.outrow:first-child { border-top: 0; }
+.outrow h3 { margin: 0 0 8px; font-size: 19px; }
+.outrow .bigshot { margin: 0; }
+.outrow.wide { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.outrow.wide p { max-width: 900px; }
+.tblwrap { overflow-x: auto; margin-top: 18px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); }
+table.tooltbl td:first-child { white-space: nowrap; }
+table.tooltbl td code { color: var(--muted); font-size: 12.5px; }
+table.tooltbl tr.grp td { background: #f3f2ff; font-weight: 600; color: #4338ca; border-top: 1px solid var(--border); }
+.srcb { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.srcb.own { background: #ede9fe; color: #5b21b6; } .srcb.mcpg { background: #e0f2fe; color: #075985; }
+ul.qlist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+ul.qlist li { background: #fff; border: 1px solid var(--border); border-left: 3px solid #6c63ff; border-radius: 8px; padding: 8px 12px; font-size: 15px; }
+details.faq { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; margin: 0 0 10px; }
+details.faq summary { cursor: pointer; font-weight: 600; }
+details.faq p { margin: 10px 0 0; }
+.more-btns { margin-top: 18px; }
+@media (max-width: 860px) { .bigpair, .outrow { grid-template-columns: minmax(0, 1fr); } table.tooltbl td:first-child { white-space: normal; } }
