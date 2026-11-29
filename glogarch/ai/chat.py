@@ -25,21 +25,43 @@ from glogarch.utils.logging import get_logger
 log = get_logger("ai.chat")
 
 MAX_CALLS_PER_ROUND = 6
-# Per reply. 2048 cut a 34-row table mid-row (owner, 2026-11-20): a reasoning model
+# Per reply. 2048 cut a 34-row table mid-row: a reasoning model
 # spends part of it thinking. The server's own context was 262,144 (llama.cpp /props).
 ANSWER_TOKENS = 8192
-# The reply may use a quarter of the context the model server reports (owner
-# 2026-11-27: a whole HTML dashboard ran past a fixed 8192 and needed two continuations
-# on a 262k llama.cpp; "上限你不是有問 llm server 嗎"). An unknown context (32k
+# The reply may use a quarter of the context the model server reports (a whole HTML
+# dashboard ran past a fixed 8192 and needed two continuations on a 262k llama.cpp,
+# although the server says how much it takes). An unknown context (32k
 # assumed) still gets ANSWER_TOKENS; the ceiling is Claude's own output limit.
 ANSWER_TOKENS_MAX = 65536
 # An answer that still stops at the limit is asked to go on this many times.
 MAX_CONTINUATIONS = 2
 CONTINUE = ("Your answer was cut off by the length limit. Continue exactly where it stopped, "
             "without repeating anything and without any preface.")
-LANG_NAMES = {"en": "English", "zh-TW": "Traditional Chinese as used in Taiwan (繁體中文，台灣用語：記錄而非日誌、"
-                                         "身分而非身份、資訊而非信息、伺服器而非服務器、預設而非默認)",
+LANG_NAMES = {"en": "English", "zh-TW": "Traditional Chinese as used in Taiwan (台灣繁體中文)",
               "ja": "Japanese (日本語、です/ます調)"}
+
+# zh-TW answers must read as Taiwan usage: Traditional characters, Taiwan terms, no mainland China terms.
+# Added ONCE at the end of every prompt that writes for a reader (chat, summary PDF, incident analysis) through
+# language_rule(); LANG_NAMES stays short because prompts repeat it.
+ZH_TW_RULE = """語言規則（必須遵守）：只用台灣的繁體中文書寫，用台灣在地的用語與術語；不可用簡體字，也不可用中國大陸用語。\
+標點用全形（，。：；？！（）「」），斜線用半形 /。常見對照（左為台灣用法，括號內是不可使用的寫法）：\
+記錄（日誌）、訊息、資訊（信息）、資料（數據）、資料庫（數據庫）、伺服器（服務器）、網路（網絡）、網際網路（互聯網）、\
+軟體（軟件）、硬體（硬件）、程式（程序，指 program）、指令碼（腳本）、處理程序（進程）、執行緒（線程）、\
+記憶體（內存）、磁碟（磁盤、盤）、硬碟（硬盤）、舊磁碟（舊盤）、更換磁碟（換盤）、快取（緩存）、\
+連接埠（端口）、位址（地址，指 IP）、通訊協定（協議，指 protocol）、介面（接口）、預設（默認、缺省）、\
+設定（配置）、執行（運行）、呼叫（調用）、支援（支持，指 support）、實作（實現，指 implement）、最佳化（優化）、\
+品質（質量）、螢幕（屏幕）、連結（鏈接）、欄位（字段）、字串（字符串）、字元（字符）、文字（文本）、選單（菜單）、\
+檔案（文件，指 file）、影片（視頻）、使用者（用戶）、帳號（賬號）、登入（登錄）、身分（身份）、啟用（激活）、\
+解除安裝（卸載）、重新整理（刷新）、篩選（過濾）、重複資料刪除（去重）、並行（併發）、叢集（集群）、\
+非同步（異步）、映像檔（鏡像）、頻寬（帶寬）、模組（模塊）、物件（對象，指 object）、專案（項目，指 project）、\
+除錯（調試）、原始碼（源碼）、訊號（信號）、醒目提示（高亮）、前置碼（前綴）、優先順序（優先級）、負載保護（背壓）、\
+停止送出記錄（靜默）、沒有回應（無響應）。\
+記錄原文、欄位名稱、查詢語法與工具傳回的值照原樣引用，不要改寫；只有您自己寫的文字要遵守這些規則。"""
+
+
+def language_rule(lang: str) -> str:
+    """The rule a prompt ends with for this language ("" when none): zh-TW = Taiwan usage only."""
+    return ZH_TW_RULE if lang == "zh-TW" else ""
 
 SYSTEM = """You are the security analyst assistant inside jt-glogarch, a security center for Graylog Open. \
 You answer questions about the logs in the Graylog server "{server}" and about the security incidents \
@@ -108,9 +130,9 @@ def data_block(payload) -> str:
     return "<data>\n" + text + "\n</data>"
 
 
-# Suggested next questions (owner, 2026-11-24: "對話結果 順便給出往下問的提議文字 可以點了就帶進去往下問").
-# They come in the same reply after a marker line (no second request: the owner's model
-# is a reasoning model, another round would cost minutes); the page never shows the
+# Suggested next questions under an answer; one click asks them.
+# They come in the same reply after a marker line (no second request: with a reasoning
+# model another round would cost minutes); the page never shows the
 # marker or what follows it, and a reply without one simply has no suggestions.
 FOLLOWUP_TAG = "[[follow-up]]"
 _FOLLOWUP_LINE = re.compile(r"^[ \t>#*_]*\[\[\s*follow[\s_-]*ups?\s*\]\][ \t*_:：]*$", re.I | re.M)
@@ -148,9 +170,9 @@ def visible_answer(text: str) -> str:
     return text
 
 
-# A dashboard the model writes follows the theme the user's page is in (owner
-# 2026-11-27: a dark dashboard in the light theme looked wrong).
-# Owner 2026-11-29 on a dashboard in a demo video: "讓看板風格要跟我們 jt-glogarch 風格與樣式一樣".
+# A dashboard the model writes follows the theme the user's page is in (a dark
+# dashboard in the light theme looked wrong) and jt-glogarch's own look, so it reads
+# as part of the product.
 # The values are the UI's own (style.css tokens, refine.css "jt-waf-mgr look" for light).
 _LOOK = ("jt-glogarch's own look: font-family -apple-system, 'Segoe UI', 'PingFang TC', 'Noto Sans TC', "
          "'Microsoft JhengHei', sans-serif at 14.5px; page background {bg}; cards {card} with a 1px {border} "
@@ -192,7 +214,7 @@ def system_prompt(server: str, lang: str, now: datetime | None = None, theme: st
     return SYSTEM.format(server=server, now=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                          language=LANG_NAMES.get(lang, LANG_NAMES["en"]), theme=theme,
                          theme_colours=THEME_COLOURS[theme],
-                         tz=local_tz_label()) + "\n\n" + GUIDE
+                         tz=local_tz_label()) + "\n\n" + GUIDE + (("\n\n" + language_rule(lang)) if language_rule(lang) else "")
 
 
 def _args(raw) -> tuple[dict | None, str]:
@@ -339,8 +361,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         await emit(ev)
 
     async def silent(waiting: bool):
-        """The model server has sent nothing for llm.SILENT_SEC (owner 2026-11-24: the
-        page said "thinking" for 9 minutes while the server worked for someone else)."""
+        """The model server has sent nothing for llm.SILENT_SEC (the
+        page once said "thinking" for 9 minutes while the server worked for someone else)."""
         if waiting:
             await emit({"phase": "waiting_model", "after": llm.SILENT_SEC})
         elif phase["ev"]:
@@ -424,7 +446,7 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
             rec = call_record(c["name"], args, res, ms, scope)
             if len(calls_made) < MAX_RECORDED_CALLS:
                 calls_made.append(rec)
-            # how long that lookup took (owner 2026-11-26: show it while it runs and when it is done)
+            # how long that lookup took: shown while it runs and when it is done
             await emit({"phase": "tool_done", "name": c["name"], "ms": ms, "ok": bool(res.get("ok")),
                         "count": rec.get("count"), "rows": rec.get("rows")})
             _audit_tool(ctx, c["name"], args, res, ip)
@@ -518,7 +540,7 @@ _ARG_CHARS = 300
 
 def call_record(name: str, args, res: dict, ms: int, scope: dict | None = None) -> dict:
     """What one tool call asked Graylog, kept with the answer so the reader can
-    check it (the owner's model drops query conditions now and then): the tool,
+    check it (a small model drops query conditions now and then): the tool,
     its arguments, the query and the absolute range it really ran with, and for a
     count the number. No log text: a result's rows are not stored."""
     rec: dict = {"name": name, "ok": bool(res.get("ok")), "ms": ms, "args": {}}
@@ -554,8 +576,8 @@ def call_record(name: str, args, res: dict, ms: int, scope: dict | None = None) 
         elif isinstance(out.get("rows"), list):
             rec["rows"] = len(out["rows"])
         # find_fields / mcp_graylog's discover_fields read the fields of `query`; the word is only LOOKED
-        # FOR in them. The queries that find it are kept, so the page links to THOSE (owner 2026-11-29:
-        # "word=oom ... 點進去時 graylog 條件並沒有 oom")
+        # FOR in them. The queries that find it are kept, so the page links to THOSE (a link built
+        # from `query` alone opened Graylog without the word in its search)
         found = out.get("word_found")
         base = (scope or {}).get("query") if isinstance((scope or {}).get("query"), str) else rec.get("query")
         if not isinstance(found, list) and isinstance(out.get("keyword"), dict):

@@ -85,7 +85,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         elif "cache-control" not in response.headers:
             # revalidate every time (a 304 via the ETag): the ?v= in the page changes only with
             # the version, and a browser's heuristic cache kept serving the previous file after
-            # a redeploy of the same version (owner 2026-11-25 still saw a fixed scroll bar)
+            # a redeploy of the same version (a fixed scroll bar was still shown)
             response.headers["Cache-Control"] = "no-cache"
         if request.url.scheme == "https":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

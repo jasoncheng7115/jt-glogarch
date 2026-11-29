@@ -378,7 +378,7 @@ function _caseEvidencePoll() {
     }, 3000);
 }
 
-// owner 2026-11-29: every message of a query whose file holds only part of them, saved in the background
+// every message of a query whose file holds only part of them, saved in the background
 async function caseFullSave(id) {
     const box = document.getElementById('case-full-msg-' + id);
     const btn = document.querySelector(`[data-act="caseFullSave"][data-arg="${CSS.escape(String(id))}"]`);

@@ -1,5 +1,5 @@
-// The app's own date / date-time picker, used instead of the browser's (owner 2026-11-27: the
-// browser's picker "不好看", make it like jt-waf-mgr's). Like the select skin: the real
+// The app's own date / date-time picker, used instead of the browser's and styled like
+// jt-waf-mgr's. Like the select skin: the real
 // <input type="datetime-local|date"> stays (hidden) and keeps its value format
 // ("YYYY-MM-DDTHH:MM" / "YYYY-MM-DD"), so every caller that reads or sets .value is unchanged;
 // a field-looking button shows the value and opens a calendar.

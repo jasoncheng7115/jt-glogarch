@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Markdown the model wrote, as a page for the sandboxed preview pane.
 
-Owner 2026-11-27: "如果內容是 markdown 原始格式 ... 也會有預覽可以用嗎". A small,
+Markdown in an answer gets a preview, like HTML and diagrams. A small,
 escape-first renderer (no dependency): everything is HTML-escaped BEFORE any
 formatting, links only for http(s), images are not loaded (the preview has no
 network) but shown as their text. ```mermaid inside it becomes a diagram.

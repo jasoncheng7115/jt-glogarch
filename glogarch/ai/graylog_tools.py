@@ -58,7 +58,7 @@ log = get_logger("ai.tools")
 # mcp_graylog tools offered by default. Left out: its two [Debug] tools,
 # search_messages_export (bulk export, the heaviest pull), and the content-pack
 # detail tools - a pack can carry notification addresses and credentials, which
-# the owner's rule keeps from leaving without a decision.
+# must not leave without a decision.
 MCPG_DEFAULT = (
     "analyze_time_patterns", "analyze_source_distribution", "analyze_field_distribution",
     "get_log_sample", "search_logs_paginated", "get_streams", "get_system_info",
@@ -69,7 +69,7 @@ MCPG_DEFAULT = (
     "list_system_notifications", "find_silent_sources",
     # 1.11/1.12: event definitions and triggered events (alerts), read-only.
     # Notifications come back with which settings are set, never recipients,
-    # URLs, tokens or headers (owner's rule; checked on log4 2026-11-22).
+    # URLs, tokens or headers (checked on log4 2026-11-22).
     "list_event_definitions", "get_event_definition", "search_events",
     "get_event_source_messages", "list_event_notifications",
 )
@@ -306,7 +306,7 @@ def call_search(c: dict, with_streams: bool = True) -> str | None:
     word: the places it was found when the tool found it (field-scoped, so a Graylog with more than
     2048 fields can run it), else the word itself. None when no message search shows the same thing
     (event tools, stream NAMES, no range). "Open in Graylog" and the messages a case keeps both read
-    it (owner 2026-11-29: the link of a `word=oom` step had no oom in it, "這是嚴重bug")."""
+    it (a link built from the query alone once left a find_fields step's word out of the search)."""
     from glogarch.ai.zero_hint import _quote, and_
     if not isinstance(c, dict) or not c.get("ok") or c.get("name") not in MESSAGE_SEARCH_TOOLS:
         return None
@@ -551,8 +551,8 @@ async def _sample(args: dict, ctx: Ctx):
 
 
 # --- statistics and summaries computed here, not by the model (1.36) ------------
-# Owner 2026-11-26: "有沒有先我們程式處理完可以先統計 篩選 處理 之類再給 llm 處理"; and
-# "撈資料時 要留意 graylog opensearch 的 timeout 與筆數上限".
+# Counting, filtering and summarising happen here before the model sees anything, and
+# every read stays within Graylog's and OpenSearch's timeouts and result limits.
 # Measured on Graylog 7.2.2 (/api/search/aggregate): up to 3 groupings with any of
 # count/card/min/max/sum/avg/latest/percentile/stddev; a grouping takes ONE of
 # limit / timeunit; "timestamp" with a timeunit = time buckets; no grouping = 400;
@@ -1068,7 +1068,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
                                           "aggregate"}
     resolved = None
     if _arg_list(args.get("streams")):
-        # owner 2026-11-29 ("stream 裡的查詢 用graylog開啟時也會帶stream過去吧"): names become ids here, as
+        # a query inside streams opens in Graylog with those streams selected: names become ids here, as
         # mcp_graylog would resolve them, so the record names the exact streams and the link can select them
         try:
             args, resolved = await _resolve_streams(args, ctx)
@@ -1083,7 +1083,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
             out["streams"] = resolved
         return out
     if name in ZERO_HINT_TOOLS and isinstance(result, dict):
-        # an empty result is checked before the model can read it as "there are none" (owner 2026-11-28)
+        # an empty result is checked before the model can read it as "there are none"
         from glogarch.ai import zero_hint
         hints = await zero_hint.for_result(name, args, result, ctx)
         if hints:

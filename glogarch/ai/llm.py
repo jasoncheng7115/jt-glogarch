@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """OpenAI-compatible chat client for the AI chat.
 
-Measured against the owner's llama.cpp server (2026-11-19): native `tool_calls`
+Measured against a llama.cpp server (2026-11-19): native `tool_calls`
 come back with finish_reason "tool_calls"; 343 prompt tokens + one tool call took
 10 s. Lessons carried over from jt-waf-mgr / jt-ipam: strip <think> blocks
 (reasoning models), accept a tool call written as text (`<tool_call>{...}`), one
@@ -27,7 +27,7 @@ from glogarch.utils.netguard import ssrf_block_reason
 log = get_logger("ai.llm")
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
-# A streamed reply is mostly envelope: measured on the owner's server 2026-11-28, 234 bytes per chunk
+# A streamed reply is mostly envelope: measured on a llama.cpp server 2026-11-28, 234 bytes per chunk
 # for about 2 characters (113 bytes per character), so the 4 MB above stopped an HTML dashboard after
 # about 37,000 characters of reasoning + answer and lost the whole answer. A streamed reply is limited
 # by the TEXT it keeps (MAX_RESPONSE_BYTES characters); the bytes read only stop a runaway server.
@@ -228,8 +228,8 @@ def live_reasoning(text: str) -> str:
 
 REASONING_EVERY_SEC = 0.15   # at most this often to the page; the last piece is always sent
 # No streamed chunk at all for this long = the server has not started on this request
-# (owner 2026-11-24, "卡很久": the one-slot llama.cpp sat 9 minutes on another
-# client's 84K-token prompt and the page said "thinking" the whole time).
+# (a one-slot llama.cpp sat 9 minutes on another client's 84K-token prompt and
+# the page said "thinking" the whole time).
 SILENT_SEC = 60
 
 
@@ -243,9 +243,9 @@ async def chat_stream(cfg, messages: list[dict], tools: list[dict] | None = None
                       no_tools: bool = False, response_format: dict | None = None) -> Reply:
     """chat() with the reply streamed: on_text(text) is awaited with the text so far
     (live_text) as it grows, on_reasoning(text) with the model's reasoning so far
-    (reasoning_content / reasoning, or an unfinished <think> block) - owner
-    2026-11-23: text the model writes must show at once, its thinking too. Falls back to chat() when the server refuses a
-    streamed request (HTTP 400) or does not stream; measured on the owner's
+    (reasoning_content / reasoning, or an unfinished <think> block): text the
+    model writes shows at once, its thinking too. Falls back to chat() when the server refuses a
+    streamed request (HTTP 400) or does not stream; measured on
     llama.cpp (2026-11-21): tool-call deltas by index, reasoning_content apart,
     usage in the last chunk with stream_options.include_usage.
     on_silent(True) is awaited when SILENT_SEC pass with no streamed chunk (the
@@ -293,10 +293,10 @@ async def chat_stream(cfg, messages: list[dict], tools: list[dict] | None = None
 
 def _chunk_carries(obj) -> bool:
     """True when a streamed chunk shows the model has started: text, reasoning, a tool call,
-    a finish, usage or an error. Measured 2026-11-28 on the owner's model server with its one
+    a finish, usage or an error. Measured 2026-11-28 on a llama.cpp server with its one
     slot busy: a queued request gets an EMPTY chunk at once ({"delta": {"role": "assistant",
     "content": ""}}) and then ": keep-alive" every 10 s, so counting any chunk kept the page on
-    "thinking" while it waited in line (owner: "如果是在排隊 狀態也要呈現")."""
+    "thinking" while it waited in line; a queued request must say it is queued."""
     if not isinstance(obj, dict):
         return False
     if obj.get("usage") or obj.get("error"):

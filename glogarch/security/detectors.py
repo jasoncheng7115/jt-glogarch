@@ -106,7 +106,7 @@ NEW_SOURCE_MEMORY_DAYS = 30
 
 # source_silent (added 1.26): a host that sent at least min_count messages in the
 # BASELINE_HOURS before the last SILENT_HOURS and nothing since. Logging that stops
-# is how an attacker hides (ATT&CK T1562) and how a broken forwarder looks.
+# is how an attacker hides (ATT&CK T1685, T1562 before v19) and how a broken forwarder looks.
 SILENT_HOURS = 2
 BASELINE_HOURS = 24
 
@@ -150,7 +150,7 @@ DETECTORS: tuple[Detector, ...] = (
              severity=({"max_sev": 1, "sev": "high"},
                        {"max_sev": 2, "count": 100, "sev": "low"})),
     # One peer scanning many paths through the WAF.
-    # Owner, 2026-11-23: "如果是被擋下的就不用爆了 除非很大量 但也要爆被擋了".
+    # A scan the WAF blocked entirely alerts only when it is very large, and then says it was blocked.
     Detector("waf_scanner", "waf_peer", min_count=20, min_card=("uri", 20),
              severity=({"external": True, "card": 100, "sev": "high"},
                        {"sev": "medium"}), blocked_min_count=1000),

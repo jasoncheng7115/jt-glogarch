@@ -3,7 +3,7 @@
 """The SOP that travels with a downloaded pack, in the language of the page.
 
 One Markdown file with the three procedures a customer needs: a new install, an upgrade from
-an earlier version, and an uninstall (owner, 2026-11-06). Everything specific in it is read
+an earlier version, and an uninstall. Everything specific in it is read
 from the pack that is leaving, after the sensitive-value decision and any version conversion,
 so it cannot describe a different pack. The steps are what was measured (graylog/packs.py): a
 stream comes out of an install paused, a pipeline runs only for the streams it is connected to,

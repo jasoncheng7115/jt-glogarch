@@ -14,7 +14,7 @@ function ovTile(label, value, sub, act) {
 
 /* Stacked bars: one per local day, high at the bottom (the eye starts at the baseline).
  * Drawn at the box's real width, so one SVG unit is one pixel and the axis text stays the
- * page's own size (owner 2026-11-27: a fixed viewBox scaled the chart and its labels up to
+ * page's own size (a fixed viewBox scaled the chart and its labels up to
  * fill a wide window). A 1px surface stroke separates the segments; <title> gives the numbers. */
 const OV_CHART_H = 210, OV_BAR_MAX = 34;
 function ovChart(days, perDay, width) {

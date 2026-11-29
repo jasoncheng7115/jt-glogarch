@@ -254,8 +254,8 @@ def incidents_csv(request: Request, status: str = "", severity: str = "", detect
 @router.get("/security/incidents/export")
 def incidents_export(request: Request, format: str = "csv", status: str = "", severity: str = "",
                      detector: str = "", q: str = "", days: str = ""):
-    """The incidents the list shows (its filters), as CSV, Excel, OpenDocument, JSON or Markdown (owner 2026-11-27:
-    "多支援幾種匯出格式"). Log-derived text is never a formula: CSV cells are prefixed, the Excel
+    """The incidents the list shows (its filters), as CSV, Excel, OpenDocument, JSON or Markdown.
+    Log-derived text is never a formula: CSV cells are prefixed, the Excel
     cells are inline strings."""
     import csv
     import io
@@ -493,8 +493,8 @@ def list_sigma(request: Request):
     # a rule taken from the SigmaHQ library links back to its source (DRL 1.1 credit)
     from glogarch.security.sigma_library import SOURCE_URL
     lib = {e["sigma_id"]: e for e in db.list_sigma_library()} if any(r.get("origin") == "library" for r in rules) else {}
-    # the source and the fields Graylog has never seen, read from the library entry (owner 2026-11-28:
-    # filter the installed rules like the library; "會因為欄位跟我 graylog 不一樣 判斷不出來嗎")
+    # the source and the fields Graylog has never seen, read from the library entry, so the installed
+    # rules filter like the library and a rule whose fields this Graylog lacks says so
     gl_fields = None
     if lib:
         import json as _json
@@ -553,7 +553,7 @@ async def add_sigma(request: Request):
 
 @router.post("/security/sigma-bulk")
 async def bulk_sigma(request: Request):
-    """Enable or disable many rules at once (owner 2026-11-27, with select-all). Enabling stops at
+    """Enable or disable many rules at once (with select-all). Enabling stops at
     `sigma_max_rules`: the rest are reported, never silently left off."""
     body = await request.json() or {}
     if not isinstance(body.get("enabled"), bool):
@@ -752,8 +752,8 @@ def sigma_library(request: Request, q: str = "", product: str = "", level: str =
 
     hits = [e for e in entries if keep(e)]
     if ids_only:
-        # "select every rule this filter matches" (owner 2026-11-27): the ids that can still be added
-        # and say what was left out, so 56 of "64" does not read as a miss (owner 2026-11-27)
+        # "select every rule this filter matches": the ids that can still be added
+        # and say what was left out, so 56 of "64" does not read as a miss
         return {"ids": [e["sigma_id"] for e in hits if e.get("query") and e["sigma_id"] not in added],
                 "total": len(hits),
                 "already_added": sum(1 for e in hits if e["sigma_id"] in added),
@@ -766,7 +766,7 @@ def sigma_library(request: Request, q: str = "", product: str = "", level: str =
                          "auto_update": cfg.sigma_library_auto_update},
             "packages": [{"id": k, "about": v["about"]} for k, v in PACKAGES.items()],
             "license": LICENSE, "license_url": LICENSE_URL,
-            # [source, rules, installed] (owner 2026-11-28: the menu also says how many are installed)
+            # [source, rules, installed]: the menu also says how many are installed
             "products": [[k, n, installed.get(k, 0)] for k, n in sorted(products.items(), key=lambda x: (-x[1], x[0]))],
             "total": len(hits), "offset": offset,
             "items": [_library_view(e, gl_fields, added) for e in hits[offset:offset + limit]]}
@@ -938,7 +938,7 @@ def risk(request: Request, days: int = 7):
     incs = db.security_incidents_since(datetime.utcnow() - timedelta(days=days))
     ranked = score_entities(incs, db.list_security_assets(), db.latest_security_verdicts([i["id"] for i in incs]),
                             ti=matcher_for(_settings(request), db))
-    # each row links to its logs in Graylog (owner 2026-11-28: "要怎麼點去看對應 log"): the entity's own field
+    # each row links to its logs in Graylog: the entity's own field
     # and value over the span of its incidents, on the server most of them came from
     by_id = {i["id"]: i for i in incs}
     settings = _settings(request)
@@ -1134,7 +1134,7 @@ def _session_server(request: Request, name: str):
 
 @router.post("/security/cases/{case_id}/artifacts/{aid}/full")
 async def case_artifact_full(request: Request, case_id: int, aid: int):
-    """Owner 2026-11-29: save EVERY message of a query whose saved file holds only part of them. Runs in
+    """Save EVERY message of a query whose saved file holds only part of them. Runs in
     the background with the API export's backpressure guard and pacing; one per Graylog server."""
     from glogarch.graylog.client import GraylogClient
     from glogarch.graylog.search import GraylogSearch

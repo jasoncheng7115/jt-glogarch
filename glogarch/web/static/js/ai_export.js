@@ -193,10 +193,10 @@ async function aiSummaryDialog() {
     if (!d || d.error) { box.innerHTML = `<p class="pk-err">${esc(d && d.error || '')}</p>`; return; }
     _aix.charts = d.charts || [];
     _aix.server = d.server || '';
-    // the look of an existing report (owner 2026-11-27: logo, watermark ... "參考統計報表那邊的設定")
+    // the look of an existing report (logo, watermark ..., as set on the Reports page)
     _aix.styles = ((rp && rp.items) || []).map(r => ({name: r.name, cfg: r.config || {}}));
     let pick = '';
-    // the AI look unless the user picked another one before (owner 2026-11-27); a new key, because
+    // the AI look unless the user picked another one before; a new key, because
     // older versions stored whatever was showing when the dialog opened, which nobody chose
     try { pick = localStorage.getItem('jt-ai-sum-style-picked') || ''; } catch (e) { pick = ''; }
     // the look set in the AI settings comes first and is the default
@@ -310,7 +310,7 @@ async function _aixPoll() {
         ${dl ? `<a class="btn-primary" href="${esc(dl)}">${icon('download', 16)} ${esc(t('ai_summary_download'))}</a>` : ''}`;
 }
 
-// ---- a table whose cells are times -> a timeline (owner 2026-11-27) ---------------
+// ---- a table whose cells are times -> a timeline ---------------
 // Drawn here from the table's own cells: no model round trip, the same values.
 
 const AIX_TL_MAX = 60;
@@ -354,7 +354,7 @@ function aixTimelineRows(table) {
                 startText: r[a], endText: b !== undefined ? r[b] : ''};
     }).filter(r => r.start !== null);
     if (rows.length < 2) return null;
-    // the picture that fits (owner 2026-11-27: start-only rows as dots read as a scatter plot):
+    // the picture that fits (start-only rows as dots would read as a scatter plot):
     // from-to rows are bars, a number per time is columns, named events are a real timeline
     let kind = rows.some(r => r.end !== null) ? 'span' : 'events';
     if (kind === 'events') {
@@ -514,7 +514,7 @@ function aiTimelineDecorate(el) {
 }
 
 
-// ---- the conversation as an investigation case (owner 2026-11-27) ---------------------
+// ---- the conversation as an investigation case ---------------------
 
 function aiCaseDialog() {
     const conv = _ai.conv;

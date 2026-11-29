@@ -288,8 +288,8 @@ CREATE TABLE IF NOT EXISTS sec_case_notes (
     body       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sec_case_notes ON sec_case_notes (case_id, id);
--- Case evidence (owner 2026-11-28: "用到的看板 流程圖 參考資料 記錄 等等 要獨立可以點選檢視",
--- "當時相關找到符合的 log 內容 也要存成 .json 並壓縮 附進來"). The case's OWN copy of what a conversation
+-- Case evidence: each dashboard, diagram, reference and record on its own and viewable, the matching
+-- log messages saved as compressed .json. The case's OWN copy of what a conversation
 -- produced: a conversation can be deleted, a case cannot. Text kinds live in `content`; log files,
 -- PDFs and the manifest are files under <db dir>/case-evidence/case-<id>/ (sha256 kept here).
 -- Never pruned: cases are never deleted.
@@ -534,7 +534,7 @@ def _str_to_dt(s: str | None) -> datetime | None:
     return dt
 
 
-AI_MAX_PINNED = 5   # pinned AI conversations per user (owner 2026-11-26)
+AI_MAX_PINNED = 5   # pinned AI conversations per user
 
 
 class ArchiveDB:
@@ -3176,8 +3176,8 @@ class ArchiveDB:
                            "%_saved", "%toggle%", "%restore%")
 
     def get_app_audit_stats(self, hours: int = 24) -> dict:
-        """The four tiles above jt-glogarch's own operations (owner 2026-11-27: the Graylog tab had
-        them, this one did not): actions, users, failed logins, important changes, each with an
+        """The four tiles above jt-glogarch's own operations (the same tiles the Graylog
+        tab has): actions, users, failed logins, important changes, each with an
         hourly trend over the last 24 hours."""
         imp = " OR ".join(["action LIKE ?"] * len(self.APP_AUDIT_IMPORTANT))
         now = datetime.utcnow()

@@ -2,9 +2,9 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """Evidence a case keeps from an AI chat conversation.
 
-Owner 2026-11-28, on a case made with 「轉存調查」: "看起來只有存對話過程 這不夠啊 用到的看板 流程圖
-參考資料 記錄 等等 要獨立可以點選檢視 對話過程也要渲染 不要是原始 markdown 呀", then "當時相關找到符合的
-log 內容 也要存成 .json 並壓縮 附進來".
+A conversation saved as a case keeps more than its text: each dashboard, diagram,
+reference and record on its own and viewable, the conversation rendered (not raw
+Markdown), and the matching log messages as compressed .json.
 
 The case keeps its OWN copy (a conversation can be deleted, a case cannot):
 - the conversation (questions, answers, the queries behind each answer), rendered on the page;
@@ -40,7 +40,7 @@ LOG_QUERIES_MAX = 30             # queries whose messages are fetched
 LOG_PER_QUERY = 10_000           # messages per query file
 LOG_TOTAL = 50_000               # messages per save
 LOG_TOTAL_BYTES = 50 * 1024 * 1024   # compressed bytes per save
-# Owner 2026-11-29 ("10 萬筆 ... 要怎麼處理"): a query with more matches than its share keeps the OLDEST half
+# A query with more matches than its share (100,000, say) keeps the OLDEST half
 # and the NEWEST half (it used to keep the oldest 10,000 only, and the end of an incident is often what matters).
 # The rest can be saved in full on request (start_full_collection), paced like the API export.
 FULL_MAX_MESSAGES = 1_000_000         # one full save; more = read the archives / an export
@@ -470,7 +470,7 @@ def settle_interrupted(db, artifacts: list[dict]) -> list[dict]:
 # --- the archives that hold a logs item's time range --------------------------------------------
 
 def archives_for(db, server: str, rng: dict, limit: int = 12) -> dict:
-    """Owner 2026-11-29: a case says where the complete messages of a saved query's time range are
+    """A case says where the complete messages of a saved query's time range are
     archived. Completed archives of that Graylog server overlapping the range (an archive holds EVERY
     message of its stream or index set, not only the ones the query matched)."""
     from glogarch.core.database import _dt_to_str

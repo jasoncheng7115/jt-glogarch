@@ -16,7 +16,7 @@ What Graylog actually does (measured on 7.1.9, 2026-11-01):
 * Install takes {"entity": {...}, "share_request": null} on 7 and a flat body on 6.
 
 The library has two sources. The directory inside this package is what GitHub and every
-customer gets, and it ships EMPTY; a pack gets there only when its owner publishes it. The
+customer gets, and it ships EMPTY; a pack gets there only once its publication is agreed. The
 local directory holds the rest and is never published, see local_library_dir().
 """
 
@@ -350,7 +350,7 @@ def _plain_numbers(x: Any) -> Any:
 # --------------------------------------------------------------------------- #
 # What must not travel with a pack                                            #
 # --------------------------------------------------------------------------- #
-# The owner once handed a customer a pack with their own e-mail address in a notification.
+# A pack once reached a customer with the sender's own e-mail address in a notification.
 # A pack exports whatever the notification holds, and nothing in Graylog warns about it.
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")

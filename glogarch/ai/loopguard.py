@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
-"""Is the model going round in circles? (owner 2026-11-26: "如果遇到 loop 思考怎麼辦")
+"""Is the model going round in circles?
 
 Three shapes, all cheap to check while a reply streams in:
 

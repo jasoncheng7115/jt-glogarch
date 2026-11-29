@@ -4,15 +4,16 @@ from lib import D, GH, card, card_list, dialogs, footer, header, page, reg, sect
 
 def nav():
     items = [("#arch", "hn_arch", ("Architecture", "架構", "構成")), ("#export", "hn_export", ("Export", "匯出", "エクスポート")),
-             ("#guard", "hn_guard", ("Backpressure", "背壓保護", "負荷制御")), ("#import", "hn_import", ("Import", "匯入", "インポート")),
+             ("#guard", "hn_guard", ("Backpressure", "負載保護", "負荷制御")), ("#import", "hn_import", ("Import", "匯入", "インポート")),
              ("#integrity", "hn_integrity", ("Integrity", "完整性", "完全性")), ("#datanode", "hn_dn", ("Data Node", "Data Node", "Data Node")),
              ("#security", "hn_sec", ("Security", "資安分析", "セキュリティ")), ("#ai", "hn_ai", ("AI chat", "智慧問答", "AI チャット")),
              ("#upgrade", "hn_up", ("Upgrades", "升級", "アップグレード")), ("#bounds", "hn_bounds", ("Boundaries", "邊界", "境界"))]
+    top = {"#arch", "#export", "#import", "#integrity", "#security", "#upgrade"}   # a short top bar
     out = []
     for href, k, (en, zh, ja) in items:
         reg(k, en, zh, ja)
-        out.append(f'<a href="{href}" data-t="{k}">{en}</a>')
-    out.append('<a href="ai.html" id="ai-link" data-t="nav_ai_page">AI chat guide</a>')
+        if href in top:
+            out.append(f'<a href="{href}" data-t="{k}">{en}</a>')
     return "".join(out)
 
 
@@ -57,13 +58,13 @@ def arch():
     # row C: helpers
     for i, (title, sub) in enumerate([
         (L("Health guard", "健康防護", "ヘルスガード"), L("pace, pause, stop once", "放慢、暫停、停止一次", "減速・一時停止・1 回停止")),
-        (L("PDF reports", "PDF 報表", "PDF レポート"), L("headless Chromium", "無頭 Chromium", "ヘッドレス Chromium")),
+        (L("PDF reports", "PDF 報表", "PDF レポート"), L("headless Chromium", "以 Chromium 背景產生", "ヘッドレス Chromium")),
         (L("Data Node certificate", "Data Node 憑證", "Data Node 証明書"), L("issue, renew, probe", "申請、更新、探測", "発行・更新・確認")),
         (L("Threat intel and SigmaHQ", "威脅情資與 SigmaHQ", "脅威情報と SigmaHQ"), L("opt-in downloads", "選用下載", "任意のダウンロード")),
-        (L("Notifier", "通知", "通知"), L("7 channels, 3 languages", "7 種管道、3 種語言", "7 チャネル・3 言語"))]):
+        (L("Notifier", "通知", "通知"), L("8 channels, 3 languages", "8 種管道、3 種語言", "8 チャネル・3 言語"))]):
         d.box(40 + i * 170, 400, 150, 58, "svc", title, sub)
     # files
-    d.box(40, 618, 260, 60, "file", L("SQLite database", "SQLite 資料庫", "SQLite データベース"), mono="jt-glogarch.db (WAL)")
+    d.box(40, 618, 260, 60, "file", L("Database and case evidence", "資料庫與調查證據", "データベースと調査証拠"), mono="jt-glogarch.db · case-evidence/")
     d.box(330, 618, 260, 60, "file", L("Archive files", "歸檔檔案", "アーカイブファイル"), mono="/data/graylog-archives/*.json.gz")
     d.box(620, 618, 260, 60, "file", L("Settings and certificates", "設定與憑證", "設定と証明書"), mono="config.yaml · certs/")
     # outside
@@ -176,7 +177,7 @@ def guard():
         (t("Stop once", "停止一次", "1 回停止"), t("If it never drains, the run stops once, keeps what it archived, and retries after 60 minutes.", "若一直沒有回落，這次執行停止一次，保留已歸檔的部分，60 分鐘後再試。", "下がらなければ実行を 1 回だけ止め、アーカイブ済みは残し、60 分後に再試行します。")),
     ])
     body = st + f'<p class="note">{t("Why: on busy or HDD-backed storage a heavy export loads the same OpenSearch cluster Graylog indexes into, and can wedge Graylog until it is restarted. Every fast path — OpenSearch Direct export and Bulk import included — is throttled the same way; Bulk watches OpenSearch heap and this host’s free memory.", "原因：在忙碌或使用 HDD 的儲存上，大量匯出會壓到 Graylog 正在寫入的同一個 OpenSearch 叢集，可能讓 Graylog 卡到必須重啟。所有快速路徑（含 OpenSearch Direct 匯出與 Bulk 匯入）都一樣會調速；Bulk 會留意 OpenSearch heap 與本機剩餘記憶體。", "理由：忙しい、または HDD のストレージでは、大量のエクスポートが Graylog の書き込み先と同じ OpenSearch に負荷をかけ、再起動まで Graylog を詰まらせることがあります。OpenSearch Direct エクスポートと Bulk インポートを含むすべての高速経路を同じように制御し、Bulk は OpenSearch のヒープとこのホストの空きメモリを見ます。")}</p>'
-    return section("guard", t("Backpressure: keep Graylog responsive", "背壓保護：不讓 Graylog 卡住", "負荷制御：Graylog を詰まらせない"),
+    return section("guard", t("Backpressure: keep Graylog responsive", "負載保護：不讓 Graylog 卡住", "負荷制御：Graylog を詰まらせない"),
                    t("An export is a guest on Graylog's cluster. It watches the host and gives way.", "匯出是 Graylog 叢集的客人：留意主人的狀況，必要時讓路。",
                      "エクスポートは Graylog クラスタの客です。様子を見て、道を譲ります。"), body)
 
@@ -193,7 +194,7 @@ def importer():
     modes = (f'<div class="grid two-cards">'
              + card("⇄", t("GELF (TCP 32202)", "GELF（TCP 32202）", "GELF（TCP 32202）"),
                     t("Every message goes through Graylog's input, pipelines, extractors and stream routing again. TCP gives backpressure, so nothing is dropped silently; a reconnect during the send means the result is not called “verified”.",
-                      "每筆訊息重新經過 Graylog 的 input、管線、extractor 與串流路由。TCP 有背壓，不會無聲丟失；傳送中若曾重新連線，結果不會標成「已驗證」。",
+                      "每筆訊息重新經過 Graylog 的 input、管線、extractor 與串流路由。TCP 有流量控制，不會無聲丟失；傳送中若曾重新連線，結果不會標成「已驗證」。",
                       "各メッセージが Graylog の入力・パイプライン・extractor・ストリームの振り分けを再び通ります。TCP には背圧があり黙って落ちません。送信中に再接続があれば「検証済み」とはしません。"))
              + card("⇶", t("OpenSearch Bulk", "OpenSearch Bulk", "OpenSearch Bulk"),
                     t("Writes through the index set's deflector alias so Graylog finds the data at once, with <code>gl2_message_id</code> as the document ID (no duplicates) and a marker field. The response is checked document by document.",
@@ -337,31 +338,32 @@ def upgrade():
 
 
 def bounds():
+    # each line short enough for one row, so both cards read alike
     writes = ticks([
-        t("Import: messages, plus the index set, stream, field mappings and one deflector cycle the preflight needs",
-          "匯入：訊息本身，以及預檢需要的索引集、串流、欄位 mapping 與一次 deflector 輪替",
-          "インポート：メッセージと、事前チェックに必要なインデックスセット・ストリーム・フィールドマッピング・deflector の切り替え 1 回"),
-        t("Alerting: the notifications of event definitions you picked, as you, after a preview, with undo",
-          "告警：您選定的事件定義的通知，以您的身分、先預覽、可復原",
-          "アラート：選んだイベント定義の通知を、あなたとして、プレビュー後に、取り消し可能な形で"),
-        t("Content packs you install, upload or uninstall, and Graylog dashboards you create from an AI answer",
-          "您安裝、上傳或解除安裝的內容套件，以及您從 AI 答案建立的 Graylog 看板",
-          "インストール・アップロード・アンインストールするコンテンツパックと、AI の回答から作る Graylog ダッシュボード"),
-        t("Clearing an import target's index set: only when you type its prefix to confirm; aborts if the write index cannot be identified",
-          "清空匯入目標的索引集：必須輸入前置碼確認才執行；無法辨識寫入索引時中止",
-          "インポート先のインデックスセットの消去：プレフィックスを入力して確認したときだけ。書き込みインデックスを特定できなければ中止"),
+        t("Import: messages and the index set, stream, fields it needs",
+          "匯入：訊息與預檢需要的索引集、串流、欄位設定、輪替",
+          "インポート：メッセージと、事前チェックの設定と切り替え"),
+        t("Alerting: your chosen notifications, previewed, undoable",
+          "告警：您選定的事件通知；以您的身分、先預覽、可復原",
+          "アラート：選んだ通知を、あなたとして変更（取り消し可）"),
+        t("Packs you install or remove; dashboards from an AI answer",
+          "您安裝或移除的內容套件，及從 AI 答案建立的看板",
+          "導入・削除したパックと、回答から作ったダッシュボード"),
+        t("Clearing an import target: only after you type its prefix",
+          "清空匯入目標索引集：須輸入前置碼，不刪寫入索引",
+          "インポート先の消去：プレフィックス入力後のみ"),
         t("A Data Node client certificate, when you click Connect", "按下「連接」時申請的 Data Node 用戶端憑證",
           "「接続」を押したときの Data Node クライアント証明書"),
     ])
     never = ticks([
-        t("No telemetry: nothing is sent anywhere except the systems listed on the home page", "沒有遙測：除了首頁列出的系統，不會送資料到任何地方",
-          "テレメトリーなし。ホームに挙げたシステム以外にはどこにも送りません"),
-        t("Archives are deleted only by the retention you set, or when you delete them", "歸檔只會依您設定的保留期，或由您手動刪除",
-          "アーカイブは設定した保持期間か、手動削除でしか消えません"),
+        t("No telemetry: only the systems on the home page get data", "沒有遙測：除了首頁列出的系統，不會送資料到任何地方",
+          "テレメトリーなし。送り先はホームに挙げたシステムだけ"),
+        t("Archives are deleted only by your retention, or by you", "歸檔只會依您設定的保留期，或由您手動刪除",
+          "アーカイブは保持期間か手動削除でしか消えません"),
         t("The AI cannot write: there are no write tools", "AI 無法寫入：沒有任何寫入工具", "AI は書き込めません。書き込みツールがありません"),
         t("Security analysis reads counts and never message bodies", "資安分析只讀計數，不讀訊息內容", "セキュリティ分析は件数だけを読み、本文は読みません"),
-        t("Graylog's internal event index sets are never offered for clearing", "Graylog 內部的事件索引集不會出現在可清空清單中",
-          "Graylog 内部のイベント用インデックスセットは消去の候補に出しません"),
+        t("Graylog's internal event index sets cannot be cleared", "Graylog 內部的事件索引集不會出現在可清空清單中",
+          "Graylog 内部のイベント用セットは消去候補に出しません"),
     ], "ticks no")
     body = (f'<div class="two top"><div class="reccard"><h3>{t("It writes to Graylog only when you ask", "只有在您要求時才寫入 Graylog", "Graylog に書くのは頼まれたときだけ")}</h3>{writes}</div>'
             f'<div class="reccard"><h3>{t("What it does not do", "不會做的事", "しないこと")}</h3>{never}</div></div>')
@@ -374,7 +376,7 @@ def build():
     PREFIX["p"] = "w"
     title = reg("title_how", "How jt-glogarch works", "jt-glogarch 運作架構", "jt-glogarch の仕組み")
     desc = reg("desc_how", "Architecture, export and import paths, backpressure, integrity, Data Node certificates, security analysis, AI chat, upgrade safety and boundaries.",
-               "系統架構、匯出與匯入路徑、背壓保護、完整性、Data Node 憑證、資安分析、智慧問答、升級安全與邊界。",
+               "系統架構、匯出與匯入路徑、負載保護、完整性、Data Node 憑證、資安分析、智慧問答、升級安全與邊界。",
                "システム構成、エクスポートとインポートの経路、負荷制御、完全性、Data Node 証明書、セキュリティ分析、AI チャット、アップグレードの安全性と境界。")
     body = (header(nav(), home_link=True) + hero() + arch() + export() + guard() + importer() + integrity() + datanode() + security() + ai()
             + upgrade() + bounds() + dialogs() + footer())

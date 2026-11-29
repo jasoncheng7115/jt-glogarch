@@ -9,7 +9,7 @@ function sigmaLevelChip(level) {
     return `<span class="sigma-lv">${secSevBadge(sev)}<span>${esc(level)}</span></span>`;
 }
 
-// rules and library behind one switch (owner 2026-11-28: "這兩張也做成可以切換 不然上下要捲很長")
+// rules and library behind one switch, so the page does not scroll through both
 const SIGMA_TABS = {rules: 'sigma-rules-card', library: 'sl-card'};
 
 function sigmaSubTab(which, focus) {
@@ -66,7 +66,7 @@ async function sigmaLoad() {
     sigmaRender();
 }
 
-// filters for the installed rules, like the library's (owner 2026-11-28: "規則庫頁可以篩選 這頁也要可以吧")
+// filters for the installed rules, like the library's
 const SIGMA_STATES = ['all', 'enabled', 'disabled', 'matched', 'fields_missing', 'not_convertible', 'library', 'pasted'];
 
 function _sigmaFilterOpts() {
@@ -142,7 +142,7 @@ function sigmaRender() {
     _sigmaBulkBar();
 }
 
-// select-all + enable / disable the selection (owner 2026-11-27); at most max_rules run per analysis
+// select-all + enable / disable the selection; at most max_rules run per analysis
 function _sigmaBulkBar() {
     const bar = document.getElementById('sigma-bulk');
     const all = document.getElementById('sigma-chk-all');

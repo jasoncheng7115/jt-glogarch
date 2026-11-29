@@ -1,6 +1,6 @@
 /* jt-glogarch: draws every ```mermaid block of a preview page (AI chat, live preview, case evidence, summary PDF).
  *
- * Owner 2026-11-29: "不要讓使用者使用時 想看預期的圖卻出錯". A diagram the model wrote is drawn as written;
+ * A reader who asked for a diagram should get the diagram, not an error. A diagram the model wrote is drawn as written;
  * only when that fails are the mistakes models make repaired here and the diagram drawn again (marked as
  * repaired). When nothing helps, the page says so in the reader's language, with the reason and the source,
  * and tells the chat page (postMessage) so it can ask the model once to fix the diagram.

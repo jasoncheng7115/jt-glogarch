@@ -91,11 +91,11 @@ function aiMarkdown(src) {
 
 // ---- Page -------------------------------------------------------------------------
 
-// The chat fills the window down to a small margin (owner 2026-11-23: a fixed
+// The chat fills the window down to a small margin (a fixed
 // calc(100vh - 250px) left an empty band at the bottom once the bar was one row).
 // What sits below the chat is the page's own bottom padding (style.css sets it to
 // 24 px on this page) plus the chat's margin: subtract what is really there, or the
-// page is that much taller than the window and shows a scroll bar (owner 2026-11-25:
+// page is that much taller than the window and shows a scroll bar (it was
 // 23 px over at every window size, a fixed 24 px gap under a 48 px padding).
 const AI_MIN_HEIGHT = 420;   // below this the page scrolls instead (a 700 px window fits)
 function _aiFitHeight() {
@@ -171,7 +171,7 @@ async function aiLoadStatus() {
             ? `<span class="ai-chip" title="${esc(t('ai_gl_user'))}">${icon('user', 14)}<span class="glyph-centre">${esc(d.graylog_user)}</span></span>`
             : `<button class="btn-secondary btn-sm" data-act="aiShowSignin">${icon('login', 14)} ${esc(t('ai_signin_btn'))}</button>`];
     // one row: what answers | whose Graylog it reads; token use sits under the conversation
-    // list (owner 2026-11-23: on a 1436 px window it wrapped to a second line of the bar)
+    // list (on a 1436 px window it wrapped to a second line of the bar)
     document.getElementById('ai-status').innerHTML =
         `<div class="ai-status-group">${left.join('')}</div><span class="ai-sep" aria-hidden="true"></span>`
         + `<div class="ai-status-group">${who.join('')}</div>`;
@@ -559,8 +559,8 @@ function _aiMeta(m, i) {
     return bits.length ? `<span class="ai-meta">${bits.join('')}</span>` : '';
 }
 
-// A step that found nothing reads as such without opening it (owner 2026-11-29: "沒資料的卡片 要有不同顏色或顯示
-// 讓人知道這個沒資料 不用點進去看"). Only what the record says: a count or row total of 0, or a word not found.
+// A step that found nothing reads as such without opening it: it looks different, so nobody has to
+// open it to find out. Only what the record says: a count or row total of 0, or a word not found.
 function _aiCallEmpty(x, word) {
     if (!x || !x.ok) return false;
     if (x.count === 0 || x.rows === 0) return true;
@@ -616,7 +616,7 @@ function _aiCalls(i, m) {
 }
 
 // find_fields reads the fields of its query and looks for the word in them: the step's search (and its link) is
-// the query AND the word; where the word was found (field + query + count) gets a link each (owner 2026-11-29).
+// the query AND the word; where the word was found (field + query + count) gets a link each.
 function _aiCallWord(x, word) {
     const loc = (x.located || []).filter(l => l && l.query);
     const rows = loc.map(l => `<div class="ai-call-loc"><code class="ai-call-q">${esc(l.query)}</code>${typeof l.count === 'number'
@@ -646,7 +646,7 @@ function aiToggleCalls(e) {
 }
 
 // Opened the query list: bring its button to the top of the thread so the list
-// reads downward from there (owner 2026-11-25: "捲到 18次查詢 剛好在畫面可視最上面").
+// reads downward from there.
 // Near the end of the thread it stops where the thread ends.
 const AI_SCROLL_MARGIN = 8;
 function _aiScrollToTop(el) {
@@ -708,7 +708,7 @@ function aiRenderThread() {
             <p class="ai-disclaimer">${esc(t('ai_disclaimer'))}</p></div>`;
         return;
     }
-    // a question the user stopped and that never got an answer (owner 2026-11-27)
+    // a question the user stopped and that never got an answer
     const stopped = i => msgs[i].stopped_at && !(msgs[i + 1] && msgs[i + 1].role === 'assistant');
     el.innerHTML = msgs.map((m, i) => m.role === 'user'
         ? `<div class="ai-msg ai-msg-user"><div class="ai-bubble ai-user">${esc(m.content).replace(/\n/g, '<br>')}</div>
@@ -727,7 +727,7 @@ function aiRenderThread() {
 
 // Code blocks and tables in the answers: a copy button; code blocks also get a bar with
 // what they are, Preview (a page, diagram or SVG; needs the stored id) and fold / unfold.
-// A long block starts folded (owner 2026-11-27: "不一定要全顯示"); the reader's choice is kept.
+// A long block starts folded; the reader's choice is kept.
 const AI_CODE_FOLD_LINES = 15;
 function _aiDecorateBlocks(el) {
     el.querySelectorAll('.ai-bot pre.ai-code, .ai-bot .table-wrap').forEach(blk => {
@@ -855,7 +855,7 @@ function _aiSetPartial(text) {
     _aiScheduleDraw();
 }
 
-// the model's reasoning as it is written (owner 2026-11-23: text the model writes shows at once;
+// the model's reasoning as it is written (text the model writes shows at once;
 // a reasoning model can think for minutes before the first word of the answer)
 function _aiSetReasoning(text) {
     _ai.reasoning = text || '';
@@ -904,7 +904,7 @@ function _aiDrawPartial() {
 }
 
 // A page / diagram being written opens in the preview pane on its own and follows the
-// text (owner 2026-11-27: "已經可以預覽時就開始打開預覽 內容如有更新也要即時更新").
+// text as soon as something can be shown, and refreshes as the text grows.
 // A page shows as far as it got; a diagram or SVG only once its block is closed (half
 // a diagram is a syntax error). Closing the pane stops it for this answer.
 const AI_PV_OPEN = /```[ \t]*(html|mermaid|svg|markdown|md)[ \t]*\n/gi;
@@ -993,7 +993,7 @@ function _aiToolElapsed() {
 }
 
 // a tool by a name people read, the tool's own name and where it gets its data in the tooltip
-// (owner 2026-11-27 asked whether these were Graylog API calls or our own tools)
+// (so the reader can tell Graylog API calls from our own tools)
 const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking"]);
 function aiToolName(name) {
     const k = 'ai_tn_' + name, label = t(k) !== k ? t(k) : name;
@@ -1174,7 +1174,7 @@ async function _aiReadStream(resp) {
 // it was showing, becomes the stored one), unless the reader closed the pane meanwhile
 // The answer being watched has landed: the stream's done event, the poll that follows a
 // run (the page was left and came back), or reading the conversation again after a
-// stream a proxy cut (owner 2026-11-27: a finished dashboard did not open by itself).
+// stream a proxy cut (or a finished dashboard does not open by itself).
 function _aiLanded() {
     const c = _ai.conv;
     if (!c || !c.id || _ai.pvWatch !== c.id) return;
@@ -1216,7 +1216,7 @@ function _aiEnterHint() {
 
 // ---- preview pane (1.36): a page / Mermaid diagram / SVG the model wrote ----------
 // The server serves it with a sandboxing CSP (no cookies, no network, no access to
-// this page); the frame is sandboxed again here. Owner 2026-11-26.
+// this page); the frame is sandboxed again here.
 
 // Markdown and Mermaid follow the page's theme (an HTML page keeps its own colours)
 function _aiPreviewUrl(p) {
@@ -1228,7 +1228,7 @@ function _aiPreviewUrl(p) {
 }
 
 // A diagram that the preview could not draw even after its own repairs (ai/assets/mermaid_run.js) is sent
-// back to the model once, as a visible question (owner 2026-11-29: "不要讓使用者使用時 想看預期的圖卻出錯").
+// back to the model once, as a visible question, so the reader still gets the diagram they asked for.
 // Only from the preview frame this page opened, only for the newest stored answer, once per diagram, never
 // while an answer runs, and never for the answer to such a request (no loop).
 function _aiMermaidFailed(ev) {
@@ -1278,7 +1278,7 @@ function aiOpenPreview(mid, n, kind, live) {
     requestAnimationFrame(_aiPlaceSplit);
 }
 
-// Drag the left edge of the pane to share the width with the chat (owner 2026-11-27);
+// Drag the left edge of the pane to share the width with the chat;
 // double-click goes back to the default. The width is kept for next time.
 const AI_PV_MIN = 320, AI_CHAT_MIN = 360;
 function _aiApplyPreviewWidth(w) {
@@ -1290,8 +1290,8 @@ function _aiApplyPreviewWidth(w) {
     lay.style.setProperty('--ai-pv-w', `${Math.max(AI_PV_MIN, Math.min(want, max))}px`);
 }
 
-// The handle lives in the gap between the chat card and the pane (owner 2026-11-27: "要在兩個卡片
-// 中間"), placed from the pane's own box and moved whenever the layout changes size.
+// The handle lives in the gap between the chat card and the pane, placed from the pane's own box
+// and moved whenever the layout changes size.
 function _aiSplitEl() {
     const lay = document.getElementById('ai-layout');
     if (!lay) return null;
@@ -1374,8 +1374,7 @@ function aiToggleSettings() {
     const el = document.getElementById('ai-settings');
     el.classList.toggle('hidden');
     const open = !el.classList.contains('hidden');
-    // the panel opens inside the status card, under this button (owner 2026-11-23:
-    // a separate card did not read as something that had opened)
+    // the panel opens inside the status card, under this button (a separate card did not read as something that had opened)
     const btn = document.getElementById('ai-settings-btn');
     if (btn) { btn.classList.toggle('is-open', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
     if (open) { _ai.llmEdit = null; aiRenderSettings(); }
@@ -1520,10 +1519,10 @@ function aiRenderSettings(keepEdit) {
     });
 }
 
-// Each settings card folds from its title (owner 2026-11-27: "每一區卡片要可以收折"); which ones
+// Each settings card folds from its title; which ones
 // are folded is kept per browser. Folded fields stay in the page, so Save still sends them.
-// The summary PDF's own look: the report editor's cover / logo / watermark fields (owner 2026-11-27:
-// "要設定 報告的 logo 或文字"), the same logo controls (reportLogoPick / reportLogoClear by prefix).
+// The summary PDF's own look: the report editor's cover / logo / watermark fields, the same logo
+// controls (reportLogoPick / reportLogoClear by prefix).
 function _aiReportStyleForm(st) {
     const opt = (v, cur, key) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(t(key))}</option>`;
     const ap = st.watermark_append || [];

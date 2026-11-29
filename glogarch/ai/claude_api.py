@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
-"""The Claude API as an LLM server (1.36, owner 2026-11-26: "也要能支援 claude api").
+"""The Claude API as an LLM server (1.36).
 
 Official `anthropic` SDK, imported only when a Claude server is used: a site
 without the package keeps every other LLM working and gets a plain message.

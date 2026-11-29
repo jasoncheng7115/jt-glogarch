@@ -338,10 +338,10 @@ ANTHROPIC_URL = "https://api.anthropic.com"
 
 
 class LLMServerConfig(BaseModel):
-    """One LLM server (1.36, owner 2026-11-26: several servers, pick one, no
+    """One LLM server (1.36: several servers, pick one, no
     re-entering everything to switch). `openai` = any OpenAI-compatible server
     (llama.cpp, vLLM, LM Studio, Ollama's /v1); `anthropic` = the Claude API
-    through the official SDK. External hosts need `allow_external` (owner's rule)."""
+    through the official SDK. External hosts need `allow_external`."""
     name: str
     kind: str = "openai"
     url: str = ""                    # openai: http://10.0.0.5:8080/v1; anthropic: https://api.anthropic.com
@@ -363,7 +363,7 @@ class AiConfig(BaseModel):
     `timeout_seconds` / `allow_external` / `temperature` are the single server of
     1.21-1.35: a config that has only them gets that server as `llm_servers[0]`
     on load, and a save writes the default OpenAI-compatible server back into them,
-    so going back to an older version keeps working. Owner's rule: a
+    so going back to an older version keeps working. A
     private-network server by default; an external one only after
     `allow_external` is set (audited, and the page keeps warning)."""
     enabled: bool = False
@@ -385,7 +385,7 @@ class AiConfig(BaseModel):
     mcp_enabled: bool = False        # /mcp for external AI clients (Graylog token auth)
     mcp_graylog_tools: list[str] = Field(default_factory=list)  # empty = the default set
     analysis_enabled: bool = False   # AI analysis of security incidents (added 1.22)
-    summary_cover_llm: bool = True   # summary PDF cover names the LLM server and model (1.37, owner)
+    summary_cover_llm: bool = True   # summary PDF cover names the LLM server and model (1.37)
     summary_style: dict = Field(default_factory=dict)   # summary PDF look: logos, kicker, author, colour, watermark (1.37)
 
     def model_post_init(self, __context: Any) -> None:

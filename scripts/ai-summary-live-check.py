@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Real AI summary PDF from a real conversation, for the release check (owner 2026-11-27:
-"以後你也要做這個測試").
+"""Real AI summary PDF from a real conversation, for every release check.
 
 Run ON the jt-glogarch host, as the service user, while the service keeps running:
 

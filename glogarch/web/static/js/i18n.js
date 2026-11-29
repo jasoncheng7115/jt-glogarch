@@ -1383,7 +1383,8 @@ const I18N = {
         atk_TA0001: 'Initial Access',
         atk_TA0003: 'Persistence',
         atk_TA0004: 'Privilege Escalation',
-        atk_TA0005: 'Defense Evasion',
+        atk_TA0005: 'Stealth',
+        atk_TA0112: 'Defense Impairment',
         atk_TA0006: 'Credential Access',
         atk_TA0008: 'Lateral Movement',
         atk_TA0011: 'Command and Control',
@@ -1399,6 +1400,7 @@ const I18N = {
         atk_T1071: 'Application Layer Protocol',
         atk_T1498: 'Network Denial of Service',
         atk_T1562: 'Impair Defenses',
+        atk_T1685: 'Disable or Modify Tools',
         sec_attack_tr_note: 'Names are MITRE’s official English names.',
         sec_attack_help: 'Techniques the detections are evidence of (ATT&CK {v}). Watched = the detection is on and this site’s logs carried the field it needs in the last 24 hours. IDS signatures only = seen only if the IDS has a signature for it (mapped by keywords in the signature).',
         sec_attack_tactic: 'Tactic',
@@ -3142,7 +3144,7 @@ const I18N = {
         export_days: '天',
         sched_indices_unit: '份 Index',
         sched_running_since: '執行中（自 {since}，已 {elapsed}）',
-        sched_running_hint: '此排程的匯出仍在執行；在它完成前，每天的排程觸發都會被跳過。首次的大量歷史回補可能很久，且可能被背壓防護暫停。',
+        sched_running_hint: '此排程的匯出仍在執行；在它完成前，每天的排程觸發都會被跳過。首次的大量歷史回補可能很久，且可能被負載保護暫停。',
         sched_all_indices: '所有 Index',
         archive_timeline: '歸檔時間軸',
         tl_archives: '份歸檔',
@@ -3961,7 +3963,8 @@ const I18N = {
         atk_TA0001: '初始存取',
         atk_TA0003: '持續存取',
         atk_TA0004: '權限提升',
-        atk_TA0005: '防禦規避',
+        atk_TA0005: '隱匿行蹤',
+        atk_TA0112: '削弱防禦',
         atk_TA0006: '憑證存取',
         atk_TA0008: '橫向移動',
         atk_TA0011: '命令與控制',
@@ -3977,6 +3980,7 @@ const I18N = {
         atk_T1071: '應用層協定',
         atk_T1498: '網路阻斷服務',
         atk_T1562: '削弱防禦',
+        atk_T1685: '停用或修改防護工具',
         sec_attack_tr_note: '中文名稱為本工具的翻譯，以 MITRE 英文原名為準。',
         sec_attack_help: '各項偵測可作為哪些技術的證據（ATT&CK {v}）。「監看中」表示偵測已開啟，且最近 24 小時內此站台的記錄有它需要的欄位。「僅 IDS 簽章」表示只有在 IDS 剛好有對應簽章時才看得到（依簽章中的關鍵字對應）。',
         sec_attack_tactic: '戰術',
@@ -6539,7 +6543,8 @@ const I18N = {
         atk_TA0001: '初期アクセス',
         atk_TA0003: '永続化',
         atk_TA0004: '権限昇格',
-        atk_TA0005: '防御回避',
+        atk_TA0005: 'ステルス',
+        atk_TA0112: '防御の妨害',
         atk_TA0006: '認証情報アクセス',
         atk_TA0008: '水平展開',
         atk_TA0011: 'コマンド＆コントロール',
@@ -6555,6 +6560,7 @@ const I18N = {
         atk_T1071: 'アプリケーション層プロトコル',
         atk_T1498: 'ネットワークのサービス拒否',
         atk_T1562: '防御の妨害',
+        atk_T1685: 'ツールの無効化・改変',
         sec_attack_tr_note: '日本語の名称は本ツールによる翻訳です。正式名称は MITRE の英語名です。',
         sec_attack_help: '各検出がどの手法の証拠になるかを示します（ATT&CK {v}）。「監視中」は、検出が有効で、過去 24 時間にこのサイトのレコードに必要なフィールドがあったことを示します。「IDS シグネチャのみ」は、IDS に該当するシグネチャがある場合にのみ検知できることを示します（シグネチャのキーワードで対応付け）。',
         sec_attack_tactic: '戦術',
@@ -7975,11 +7981,11 @@ document.addEventListener('langchange', applyTheme);
 // Small labels beside an icon or a switch: centre the GLYPHS, not the text box. Line height
 // follows the first font (SF / Segoe / Noto) while Chinese and Japanese glyphs may come from
 // another (PingFang, JhengHei), so how far the ink sits from the box centre depends on the
-// platform (owner 2026-11-27 on a Mac: "文字沒有垂直置中"). Measured here with canvas for the
+// platform (on a Mac the text sat off-centre). Measured here with canvas for the
 // page's own font and language, written to --glyph-shift (em), used by .glyph-centre rules.
 function measureGlyphShift() {
     // How far the ink of this language's text sits from the middle of its line box, measured on the
-    // page's own layout (1.37, owner on a Mac: chip text "沒有跟icon 垂直置中"). The first version took
+    // page's own layout (1.37; on a Mac chip text was not centred on its icon). The first version took
     // the box from canvas fontBoundingBox, which reads a different set of font metrics than the page's
     // layout uses (Noto Sans CJK / PingFang carry two), and on Linux it pushed text the wrong way.
     // Now: the baseline and the line box come from a hidden line of real text, only the ink extents
@@ -8111,7 +8117,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // The page's own text is English in the HTML; until it is translated, style.css keeps it hidden
-// (owner 2026-11-27: every page flashed English before the menu turned Chinese). This script is
+// (otherwise every page flashes English before the menu turns Chinese). This script is
 // loaded at the end of <body>, so the elements above it exist: translate them now instead of
 // waiting for every other script, then let them show. DOMContentLoaded runs it again for
 // anything a later script adds. If this file never loads, CSS shows the text after 1.2 s.

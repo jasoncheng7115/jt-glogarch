@@ -156,7 +156,7 @@ SUMMARY_LOGO_MAX = 1_500_000      # characters of one data URI
 
 
 def _clean_summary_style(v) -> tuple[dict, str]:
-    """The summary PDF's own look (owner 2026-11-27: "要設定 報告的 logo 或文字"): the same fields a
+    """The summary PDF's own look (logo and text, as a report sets them): the same fields a
     report has for its cover and watermark, nothing else."""
     if not isinstance(v, dict):
         return {}, "summary_style must be an object"
@@ -354,8 +354,8 @@ CONV_MAX = 1000
 @router.get("/ai/conversations")
 def ai_conversations(request: Request, q: str = "", limit: int = CONV_PAGE):
     """The newest `limit` conversations (pinned ones on top, not counted); `more`
-    says older ones exist, and the page asks again with a larger limit (owner
-    2026-11-27: "超過的是不是不顯示 ... 顯示更多")."""
+    says older ones exist, and the page asks again with a larger limit ("Show more"),
+    so older conversations are never just hidden."""
     user = _user(request)
     limit = max(1, min(int(limit or CONV_PAGE), CONV_MAX))
     items = _db(request).ai_list_conversations(user, limit=limit + 1, q=q)
@@ -468,7 +468,7 @@ async def ai_delete_conversation(request: Request, cid: int):
 
 
 # Questions being answered, by conversation id. An answer goes on when the browser
-# leaves the page (owner, 2026-11-20: "我如果離開頁面再回來 可以點回此對話與進度嗎?"):
+# leaves the page, so a user who comes back finds the conversation and its progress:
 # only Stop or deleting the conversation cancels it. A finished entry stays a while
 # so a page that comes back can still read an error. This process only.
 _RUNNING: dict[int, dict] = {}
@@ -643,7 +643,7 @@ async def ai_chat(request: Request):
 
 
 # --- preview of an HTML page / Mermaid diagram / SVG in an answer (1.36) ----------
-# Owner 2026-11-26: "如果我們在對話中請模型產看板 (例如 html 的) 我們可以長出一個預覽窗格"
+# A dashboard (HTML) the model writes in a conversation opens in a preview pane,
 # and the same for Mermaid. What the model writes can be steered by text inside the
 # logs it read, so the page runs in a sandbox: CSP `sandbox allow-scripts` (an opaque
 # origin: no cookies, no jt-glogarch API, no parent page), no network at all
@@ -697,7 +697,7 @@ def _script(js: str) -> str:
 
 
 # A diagram the model wrote with a syntax error showed Mermaid's own bomb picture ("Syntax error in text")
-# for as long as it stayed on screen (23 s of a demo video, owner 2026-11-29: "重錄"). Each diagram is
+# for as long as it stayed on screen. Each diagram is
 # drawn on its own now, Mermaid's error picture is off, and a failed one says so in the reader's
 # language with the reason and its source. Contract kept for the summary PDF (ai/diagrams.py): a drawn
 # diagram is `pre.mermaid svg`, a failed one has `pre.err` holding the reason.
@@ -720,7 +720,7 @@ _MERMAID_STYLE = ("<style>.mermaid-bad{border:1px solid #e5484d55;border-left:4p
                   # Mermaid 11 wraps a node label only when it measures EXACTLY its max width (200 px); under
                   # browser/OS display scaling (Windows 125/150 %, measured with --force-device-scale-factor=1.333)
                   # a long label measures 199.99 px, stays on one line and is cut off at the box edge. Wrapping at
-                  # the max width whatever the measurement makes the box grow to fit (the 2026-11-29 demo video).
+                  # the max width whatever the measurement makes the box grow to fit.
                   "foreignObject>div[style*=\"max-width\"]{display:table!important;white-space:break-spaces!important;"
                   # a token with no space (event_category:authentication) still ran ~1 px past the box
                   "overflow-wrap:anywhere}"
@@ -757,7 +757,7 @@ def preview_document(kind: str, src: str, theme: str = "light", lang: str = "en"
             doc = re.sub(r"<head[^>]*>", lambda m: m.group(0) + lib, doc, count=1, flags=re.I) \
                 if re.search(r"<head[^>]*>", doc, re.I) else lib + doc
         if theme == "light":
-            # the light theme shows a light dashboard (owner 2026-11-27): one written for the dark theme
+            # the light theme shows a light dashboard: one written for the dark theme
             # is turned light once it has drawn, the same conversion the summary PDF uses
             from glogarch.ai.diagrams import LIGHTEN_JS
             fix = "<script>window.addEventListener('load', () => setTimeout(() => { try { (" + LIGHTEN_JS + ")(); } catch (e) {} }, 60));</script>"
@@ -796,9 +796,8 @@ def ai_preview(request: Request, mid: int, n: int, download: int = 0, theme: str
 
 @router.get("/ai/conversations/{cid}/live-preview/{n}")
 def ai_live_preview(request: Request, cid: int, n: int, theme: str = "light", lang: str = "en"):
-    """The page / diagram the model is writing right now, as far as it got (owner
-    2026-11-27: open the preview as soon as it can show something and keep it up to
-    date). Same sandbox as a stored answer's preview; 404 once the answer is done."""
+    """The page / diagram the model is writing right now, as far as it got: the
+    preview opens as soon as it can show something and keeps up to date. Same sandbox as a stored answer's preview; 404 once the answer is done."""
     r = _RUNNING.get(int(cid))
     if not r or r["user"] != _user(request) or r.get("done_at"):
         return JSONResponse({"error": "Nothing is being written"}, status_code=404)
@@ -887,7 +886,7 @@ async def mcp_post(request: Request):
 
 
 # --- 1.37: charts of an answer -> Graylog dashboard / summary PDF ----------------
-# Owner 2026-11-27. Both read glogarch.ai.charts, so their charts agree. The page
+# Both read glogarch.ai.charts, so their charts agree. The page
 # lists the specs, the user picks; Graylog is asked again as the signed-in user.
 
 def _specs_for_message(m: dict) -> list[dict]:
@@ -1080,7 +1079,7 @@ async def ai_summary_pdf(request: Request, cid: int):
 
 
 def summary_filename(title: str, conv_id: int, when) -> str:
-    """'<title>_<YYYYMMDD-HHMM>.pdf' (owner 2026-11-27: "檔名要含標題"); characters a file system
+    """'<title>_<YYYYMMDD-HHMM>.pdf' (the file name carries the title); characters a file system
     refuses become '-', at most 60 characters of title, 'ai-summary-<id>' without one."""
     t_ = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', "-", title or "").strip(" .-")
     t_ = re.sub(r"\s+", " ", t_)[:60].strip(" .-") or f"ai-summary-{conv_id}"
@@ -1179,7 +1178,7 @@ def ai_summary_job(request: Request, job_id: str):
             "progress": (job.progress_pct if job else 0) or 0}
 
 
-# --- 1.37: a conversation saved as an investigation case (owner 2026-11-27) ----------
+# --- 1.37: a conversation saved as an investigation case ----------
 
 CASE_NOTE_MAX = 60000        # characters of the conversation note
 CASE_BLOCK_MAX = 4000        # a code block longer than this (a whole dashboard page) is left out
@@ -1223,7 +1222,7 @@ def conversation_markdown(conv: dict, lang: str) -> str:
 
 @router.post("/ai/conversations/{cid}/to-case")
 async def ai_conversation_to_case(request: Request, cid: int):
-    """Owner 2026-11-27: "智慧問答 ... 多一個按鈕 轉存為 調查案件". A new case whose timeline holds
+    """The AI chat's "save as investigation case" button. A new case whose timeline holds
     the conversation (questions, answers, queries); audited like a case made on its page."""
     from glogarch.security.detectors import SEVERITIES
     db = _db(request)
@@ -1246,7 +1245,7 @@ async def ai_conversation_to_case(request: Request, cid: int):
              "ja": "AI チャットの会話 #{c} から保存しました（Graylog サーバー {s}）。"}[lang]
     case_id = db.create_security_case(title, sev, intro.replace("{c}", str(cid)).replace("{s}", conv.get("server") or "-"),
                                       user, [])
-    # owner 2026-11-28: the case keeps its own copy of everything the conversation produced,
+    # the case keeps its own copy of everything the conversation produced,
     # each a separate item (the timeline only says what was saved), and the matching log messages
     from glogarch.security import case_evidence as CE
     settings = _settings(request)

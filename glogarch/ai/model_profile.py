@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
-"""How much the connected model can take (owner 2026-11-26: "我們程式要同時考慮當時接取的
-llm 與模型能力").
+"""How much the connected model can take: budgets follow the LLM server and model in use.
 
 The context window decides how much of a tool result, of the conversation and
 of the tool list goes into one request (chat.py). Asked from the server itself:

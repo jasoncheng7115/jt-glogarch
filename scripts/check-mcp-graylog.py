@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """Is the vendored mcp_graylog current and unmodified?
 
-Owner's rule (2026-11-19): "每次改程式時都要查一下它有沒有新版" / "如果 github 有新版
-就收進我們專案". run-tests.sh runs this on every release check.
+Rule: on every code change, check upstream for a newer version and, when GitHub has
+one, take it in whole. run-tests.sh runs this on every release check.
 
     python3 scripts/check-mcp-graylog.py            # check
     python3 scripts/check-mcp-graylog.py --update   # take the newer upstream file in whole
@@ -12,7 +12,7 @@ Owner's rule (2026-11-19): "每次改程式時都要查一下它有沒有新版"
 Exit 0: current (or GitHub unreachable: prints WARN, never blocks a release
 for a network problem). Exit 1: upstream has another version, or the vendored
 file no longer matches its manifest (someone edited it - it must stay as
-published; missing features go to the owner, who forwards them).
+published; missing features are reported upstream, never patched in).
 Standard library only.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ def main(argv: list[str]) -> int:
     if local_sha != man["sha256"] and not update:
         print(f"mcp_graylog: FAIL - glogarch/vendor/mcp_graylog.py does not match its manifest "
               f"(sha256 {local_sha[:12]} != {man['sha256'][:12]}). It must stay as published; "
-              f"report missing features to the owner instead of editing it.")
+              f"report missing features upstream instead of editing it.")
         return 1
     try:
         up = fetch(man["raw_url"])

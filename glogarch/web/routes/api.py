@@ -3783,7 +3783,7 @@ async def save_report(request: Request):
 
 @router.post("/reports/{name}/enabled")
 async def set_report_enabled(request: Request, name: str):
-    """The switch in the report list (owner 2026-11-26): on = its schedule runs; off = it
+    """The switch in the report list: on = its schedule runs; off = it
     does not (Generate now still works). Registered / removed in the scheduler at once."""
     body = await request.json() or {}
     if not isinstance(body.get("enabled"), bool):

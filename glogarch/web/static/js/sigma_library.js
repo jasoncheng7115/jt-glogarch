@@ -223,7 +223,7 @@ async function _slAddIds(ids) {
     if (err) show(`${msg} ${err}`, 'err');
     else show(msg, added ? 'ok' : 'err');
     if (typeof sigmaLoad === 'function') sigmaLoad();
-    // stay on the library and show the rows as added (owner 2026-11-28: "應該留在原頁更新顯示")
+    // stay on the library and show the rows as added
     slLoad();
 }
 
@@ -258,7 +258,7 @@ function _slPkgParts(id) {
     return m ? [m[1], m[2]] : [txt, ''];
 }
 
-// the download settings as a panel (owner 2026-11-28: "下載設定 不夠顯眼", "展開的內容也排的不好"):
+// the download settings as a panel that is easy to find and tidy when open:
 // switches, then each package as a card to pick, then the actions
 function slSettingsForm() {
     const d = _sl.data || {settings: {}, packages: []};
