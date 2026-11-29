@@ -384,8 +384,10 @@ def ai_conversation(request: Request, cid: int):
 
 
 def _link_calls(settings, server: str, calls) -> None:
-    """Each recorded query gets a link to the same search in Graylog: the query
-    and the absolute range the tool really ran with."""
+    """Each recorded query gets a link to the same search in Graylog: the query, every argument that
+    narrowed it (graylog_tools.call_search) and the absolute range the tool really ran with."""
+    from glogarch.ai.graylog_tools import (MESSAGE_SEARCH_TOOLS, _ALL_WILDCARD, _arg_list, call_search,
+                                           call_streams)
     from glogarch.web.routes.alerting import _web_url
     bases: dict[str, str] = {}
     for c in calls or []:
@@ -398,9 +400,27 @@ def _link_calls(settings, server: str, calls) -> None:
         rng = c.get("range") or {}
         if not base:
             continue
-        if c.get("ok") and isinstance(c.get("query"), str) and rng.get("from") and rng.get("to"):
-            c["graylog_url"] = base + "/search?" + urlencode(
-                {"q": c["query"], "rangetype": "absolute", "from": rng["from"], "to": rng["to"]})
+        q = call_search(c, with_streams=False)
+        if q is None:
+            if c.get("ok") and c.get("name") in MESSAGE_SEARCH_TOOLS and _arg_list((c.get("args") or {}).get("streams")):
+                c["link_note"] = "streams_by_name"
+            continue
+        # the streams go in Graylog's own `streams` parameter: its stream selector shows them (measured 7.2.2)
+        streams = call_streams(c) or []
+        # "everything" goes as an empty query: Graylog's search bar marks `*` and `*:*` as a parse error
+        # (measured 7.2.2: /api/search/validate ERROR for both, OK for ""), although the search still runs
+        url = lambda q_: base + "/search?" + urlencode({"q": "" if _ALL_WILDCARD.fullmatch(q_) else q_,
+                                                        "rangetype": "absolute", "from": rng["from"],
+                                                        "to": rng["to"], **({"streams": ",".join(streams)} if streams else {})})
+        c["graylog_url"] = url(q)
+        if q != c.get("query"):
+            c["search_query"] = q        # what the link searches: the query plus the arguments that narrowed it
+        if streams:
+            titles = {x.get("id"): x.get("title") for x in c.get("streams") or [] if isinstance(x, dict)}
+            c["stream_names"] = [titles.get(x) or x for x in streams]
+        for x in c.get("located") or []:   # find_fields: the fields the word was found in, each its own search
+            if isinstance(x, dict) and isinstance(x.get("query"), str):
+                x["graylog_url"] = url(x["query"])
 
 
 @router.patch("/ai/conversations/{cid}")
@@ -593,6 +613,9 @@ async def ai_chat(request: Request):
             res = {**res, "answer": "", "error": sanitize(f"The answer could not be stored: {e}")[:300]}
         finally:
             run["error"] = "" if res["answer"] else res.get("error", "")
+            if run["error"] and not res.get("stopped"):
+                # a question that ends with no answer must leave its reason in the service log
+                log.warning("AI chat ended without an answer", conversation=cid, error=run["error"][:300])
             run["done_at"] = time.time()
             await queue.put(("done", {**res, "conversation_id": int(cid)}))
 
@@ -673,23 +696,58 @@ def _script(js: str) -> str:
     return "<script>" + js.replace("</script", "<\\/script") + "</script>"
 
 
-def _mermaid_script(theme: str) -> str:
-    return (_script(_asset("ai/assets/mermaid.min.js"))
-            + _script("mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'"
-                      + ("dark" if theme == "dark" else "default") + "'});"
-                      "mermaid.run().catch(function(e){var p=document.createElement('pre');p.className='err';"
-                      "p.textContent='Mermaid: '+(e&&e.message||e);document.body.appendChild(p);});"))
+# A diagram the model wrote with a syntax error showed Mermaid's own bomb picture ("Syntax error in text")
+# for as long as it stayed on screen (23 s of a demo video, owner 2026-11-29: "重錄"). Each diagram is
+# drawn on its own now, Mermaid's error picture is off, and a failed one says so in the reader's
+# language with the reason and its source. Contract kept for the summary PDF (ai/diagrams.py): a drawn
+# diagram is `pre.mermaid svg`, a failed one has `pre.err` holding the reason.
+_MERMAID_FAIL = {
+    "en": {"t": "The model wrote this diagram with a syntax error, so it cannot be drawn.",
+           "h": "Ask the model to fix the diagram's syntax and it is drawn again.", "s": "Its source:",
+           "f": "Drawn after repairing a syntax mistake the model made."},
+    "zh-TW": {"t": "模型寫的這張圖語法有誤，無法繪製。", "h": "請模型修正這張圖的語法，就會重新畫出。", "s": "原始碼：",
+              "f": "已自動修正模型的語法錯誤後繪製。"},
+    "ja": {"t": "モデルが書いたこの図は構文に誤りがあり、描画できません。", "h": "モデルに図の構文を直すよう頼むと、もう一度描画されます。",
+           "s": "ソース：", "f": "モデルの構文の誤りを自動で直して描画しました。"},
+}
+_MERMAID_STYLE = ("<style>.mermaid-bad{border:1px solid #e5484d55;border-left:4px solid #e5484d;border-radius:8px;"
+                  "padding:12px 14px;margin:8px 0;font:14px/1.5 sans-serif}.mermaid-bad .mh{margin:0 0 6px;font-weight:600}"
+                  ".mermaid-bad pre.err{margin:0 0 8px;color:#c4282d;white-space:pre-wrap;font-size:12px}"
+                  ".mermaid-bad .ms{margin:0 0 4px;opacity:.75;font-size:12px}"
+                  ".mermaid-bad pre.src{margin:0;padding:8px;border-radius:6px;background:#8881;white-space:pre-wrap;"
+                  "font-size:12px;max-height:320px;overflow:auto}"
+                  ".mermaid-fixed{margin:4px 0 0;font:12px/1.4 sans-serif;opacity:.7}"
+                  # Mermaid 11 wraps a node label only when it measures EXACTLY its max width (200 px); under
+                  # browser/OS display scaling (Windows 125/150 %, measured with --force-device-scale-factor=1.333)
+                  # a long label measures 199.99 px, stays on one line and is cut off at the box edge. Wrapping at
+                  # the max width whatever the measurement makes the box grow to fit (the 2026-11-29 demo video).
+                  "foreignObject>div[style*=\"max-width\"]{display:table!important;white-space:break-spaces!important;"
+                  # a token with no space (event_category:authentication) still ran ~1 px past the box
+                  "overflow-wrap:anywhere}"
+                  "</style>")
 
 
-def preview_document(kind: str, src: str, theme: str = "light") -> str:
+def _mermaid_script(theme: str, lang: str = "en") -> str:
+    """Mermaid + our runner (ai/assets/mermaid_run.js): each diagram drawn on its own, the usual model
+    mistakes repaired only after the diagram as written failed, a clear message when nothing helps."""
+    words = json.dumps(_MERMAID_FAIL.get(lang) or _MERMAID_FAIL["en"], ensure_ascii=False)
+    return (_MERMAID_STYLE + _script("window.JT_MERMAID=" + words + ";")
+            + _script(_asset("ai/assets/mermaid.min.js"))
+            + _script("mermaid.initialize({startOnLoad:false,securityLevel:'strict',suppressErrorRendering:true,theme:'"
+                      + ("dark" if theme == "dark" else "default") + "'});")
+            + _script(_asset("ai/assets/mermaid_run.js")))
+
+
+def preview_document(kind: str, src: str, theme: str = "light", lang: str = "en") -> str:
     """An HTML page keeps its own colours; Markdown and Mermaid follow the page's theme."""
     src = src[:PREVIEW_MAX_CHARS]
     theme = theme if theme in _PREVIEW_THEMES else "light"
+    lang = lang if lang in _MERMAID_FAIL else "en"
     if kind == "markdown":
         from glogarch.ai import mdpreview
         body, has_mermaid = mdpreview.render(src)
         return ("<!doctype html><html><head><meta charset=\"utf-8\">" + mdpreview.page_style(theme)
-                + "</head><body>" + body + (_mermaid_script(theme) if has_mermaid else "") + "</body></html>")
+                + "</head><body>" + body + (_mermaid_script(theme, lang) if has_mermaid else "") + "</body></html>")
     if kind == "html":
         doc = src if re.search(r"<html|<body|<!doctype", src, re.I) else (
             "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" + src + "</body></html>")
@@ -714,11 +772,11 @@ def preview_document(kind: str, src: str, theme: str = "light") -> str:
     bg = "#12131c" if theme == "dark" else "#fff"
     return ("<!doctype html><html><head><meta charset=\"utf-8\"><style>body{margin:16px;background:" + bg + ";"
             "font-family:sans-serif}pre.err{color:#e5484d;white-space:pre-wrap}</style></head><body>"
-            "<pre class=\"mermaid\">" + esc + "</pre>" + _mermaid_script(theme) + "</body></html>")
+            "<pre class=\"mermaid\">" + esc + "</pre>" + _mermaid_script(theme, lang) + "</body></html>")
 
 
 @router.get("/ai/messages/{mid}/preview/{n}")
-def ai_preview(request: Request, mid: int, n: int, download: int = 0, theme: str = "light"):
+def ai_preview(request: Request, mid: int, n: int, download: int = 0, theme: str = "light", lang: str = "en"):
     m = _db(request).ai_get_message(mid, _user(request))
     if not m or m.get("role") != "assistant":
         return JSONResponse({"error": "Message not found"}, status_code=404)
@@ -732,12 +790,12 @@ def ai_preview(request: Request, mid: int, n: int, download: int = 0, theme: str
         return Response(body, media_type="application/octet-stream",
                         headers={"Content-Disposition": f'attachment; filename="jt-glogarch-ai-{mid}-{n + 1}.{ext}"',
                                  "X-JT-Preview": "1"})
-    return Response(preview_document(kind, src, theme), media_type="text/html; charset=utf-8",
+    return Response(preview_document(kind, src, theme, lang), media_type="text/html; charset=utf-8",
                     headers={"X-JT-Preview": "1", "Content-Security-Policy": _PREVIEW_CSP})
 
 
 @router.get("/ai/conversations/{cid}/live-preview/{n}")
-def ai_live_preview(request: Request, cid: int, n: int, theme: str = "light"):
+def ai_live_preview(request: Request, cid: int, n: int, theme: str = "light", lang: str = "en"):
     """The page / diagram the model is writing right now, as far as it got (owner
     2026-11-27: open the preview as soon as it can show something and keep it up to
     date). Same sandbox as a stored answer's preview; 404 once the answer is done."""
@@ -748,7 +806,7 @@ def ai_live_preview(request: Request, cid: int, n: int, theme: str = "light"):
     if n < 0 or n >= len(blocks):
         return JSONResponse({"error": "Nothing to preview"}, status_code=404)
     kind, src = blocks[n]
-    return Response(preview_document(kind, src, theme), media_type="text/html; charset=utf-8",
+    return Response(preview_document(kind, src, theme, lang), media_type="text/html; charset=utf-8",
                     headers={"X-JT-Preview": "1", "Content-Security-Policy": _PREVIEW_CSP,
                              "Cache-Control": "no-store"})
 
@@ -1188,6 +1246,44 @@ async def ai_conversation_to_case(request: Request, cid: int):
              "ja": "AI チャットの会話 #{c} から保存しました（Graylog サーバー {s}）。"}[lang]
     case_id = db.create_security_case(title, sev, intro.replace("{c}", str(cid)).replace("{s}", conv.get("server") or "-"),
                                       user, [])
-    db.add_security_case_note(case_id, conversation_markdown(conv, lang), user)
-    _audit(request, "ai_conversation_to_case", f"conversation={cid} case={case_id} title={title[:120]}")
-    return {"id": case_id, "url": f"/security?case={case_id}"}
+    # owner 2026-11-28: the case keeps its own copy of everything the conversation produced,
+    # each a separate item (the timeline only says what was saved), and the matching log messages
+    from glogarch.security import case_evidence as CE
+    settings = _settings(request)
+    items = CE.plan_items(conv, lang)
+    items += CE.copy_pdfs(db.db_path, case_id, CE.summary_pdfs(db, int(cid), user), int(cid))
+    jobs_for: dict[int, dict] = {}
+    log_items = [it for it in items if it["kind"] == "logs"]
+    for it in log_items:
+        name = it["meta"]["server"]
+        srv = next((x for x in settings.servers if x.name == name), None)     # exact name only
+        ident = gl_identity.get(request.session, name) if srv else None
+        if srv is None or ident is None:
+            it["state"] = "failed"
+            it["meta"]["error"] = ("Not signed in to this Graylog server when the case was saved" if srv
+                                   else "This Graylog server is no longer configured")
+            continue
+        secret, kind = ident.auth
+        cfg_ = srv.model_copy(update={"auth_token": secret if kind == "token" else "",
+                                      "username": "" if kind == "token" else secret,
+                                      "password": "" if kind == "token" else "session"})
+        jobs_for[id(it)] = {"server": cfg_, "query": it["meta"]["query"], "range": it["meta"]["range"],
+                            "tool": it["meta"].get("tool")}
+    if log_items:
+        items.append({"kind": "manifest", "title": "manifest", "conversation_id": int(cid),
+                      "state": "collecting" if jobs_for else "failed",
+                      "meta": {} if jobs_for else {"error": "No query could be fetched"}})
+    ids = db.add_case_artifacts(case_id, items, user,
+                                event=json.dumps({"conversation": int(cid), "items": len(items)})) or []
+    jobs = []
+    for it, aid in zip(items, ids):
+        if id(it) in jobs_for:
+            jobs.append({**jobs_for[id(it)], "id": aid})
+    manifest_id = next((aid for it, aid in zip(items, ids) if it["kind"] == "manifest"), None)
+    CE.start_log_collection(db, case_id, jobs, manifest_id if jobs else None)
+    kinds: dict[str, int] = {}
+    for it in items:
+        kinds[it["kind"]] = kinds.get(it["kind"], 0) + 1
+    _audit(request, "ai_conversation_to_case", f"conversation={cid} case={case_id} title={title[:120]} items="
+           + ",".join(f"{k}:{n}" for k, n in sorted(kinds.items())))
+    return {"id": case_id, "url": f"/security?case={case_id}", "items": len(items), "collecting": len(jobs)}

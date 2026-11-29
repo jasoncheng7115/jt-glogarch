@@ -412,7 +412,7 @@ function aiConvMarkdown(c) {
                 '|---|---|---|---|---|');
             m.calls.forEach((x, k) => {
                 const rng = x.range ? `${x.range.from} – ${x.range.to}` : '';
-                lines.push(`| ${k + 1} | ${cell(x.name)} | ${x.query !== undefined ? '`' + cell(x.query || '*').replace(/`/g, "'") + '`' : ''} | ${cell(rng)} | ${cell(_aiCallResult(x))} |`);
+                lines.push(`| ${k + 1} | ${cell(x.name)} | ${x.query !== undefined ? '`' + cell(x.search_query || x.query || '*').replace(/`/g, "'") + '`' + ((x.stream_names || []).length ? ' ' + cell(t('ai_call_streams').replace('{s}', x.stream_names.join(', '))) : '') : ''} | ${cell(rng)} | ${cell(_aiCallResult(x))} |`);
             });
             lines.push('');
         }
@@ -559,6 +559,14 @@ function _aiMeta(m, i) {
     return bits.length ? `<span class="ai-meta">${bits.join('')}</span>` : '';
 }
 
+// A step that found nothing reads as such without opening it (owner 2026-11-29: "沒資料的卡片 要有不同顏色或顯示
+// 讓人知道這個沒資料 不用點進去看"). Only what the record says: a count or row total of 0, or a word not found.
+function _aiCallEmpty(x, word) {
+    if (!x || !x.ok) return false;
+    if (x.count === 0 || x.rows === 0) return true;
+    return !!word && Array.isArray(x.located) && !x.located.some(l => l && l.query);
+}
+
 function _aiCallResult(x) {
     if (!x.ok) return t('ai_call_failed') + (x.error ? `${t('sec_colon')}${x.error}` : '');
     if (typeof x.count === 'number') return t('ai_call_count').replace('{n}', formatNumber(x.count));
@@ -569,26 +577,53 @@ function _aiCallResult(x) {
 // "11/20 14:00 – 11/21 14:00" in the reader's time; the UTC values on hover
 function _aiRange(r) {
     if (!r || !r.from || !r.to) return '';
-    return `<span class="ai-call-range" title="${esc(r.from + ' – ' + r.to)}">${icon('clock', 12)}${esc(_aiShort(r.from))} – ${esc(_aiShort(r.to))}</span>`;
+    // _aiShort leaves out today's date, so "yesterday 10:11 to today 10:11" read as "11-28 10:11 – 10:11",
+    // a range of nothing: a range that spans days names the day at both ends
+    const a = _aiDate(r.from), b = _aiDate(r.to);
+    let end = _aiShort(r.to);
+    if (a && b && a.toDateString() !== b.toDateString() && !/-/.test(end)) {
+        const p = n => String(n).padStart(2, '0');
+        end = `${p(b.getMonth() + 1)}-${p(b.getDate())} ${end}`;
+    }
+    return `<span class="ai-call-range" title="${esc(r.from + ' – ' + r.to)}">${icon('clock', 12)}${esc(_aiShort(r.from))} – ${esc(end)}</span>`;
 }
 
 function _aiCalls(i, m) {
     const rows = (m.calls || []).map((x, k) => {
-        const other = Object.entries(x.args || {}).filter(([a]) => !['query', 'range_from', 'range_to'].includes(a))
+        const wordArg = {find_fields: 'word', discover_fields: 'keyword'}[x.name] || '';
+        const word = wordArg && typeof (x.args || {})[wordArg] === 'string' && x.args[wordArg] ? x.args[wordArg] : '';
+        const sn = (x.stream_names || []).filter(Boolean);
+        const other = Object.entries(x.args || {}).filter(([a]) => !['query', 'range_from', 'range_to'].includes(a) && !(word && a === wordArg) && !(sn.length && a === 'streams'))
             .map(([a, v]) => `<span class="ai-call-arg">${esc(a)}=${esc(typeof v === 'string' ? v : JSON.stringify(v))}</span>`).join('');
         const link = /^https?:\/\//.test(x.graylog_url || '')
             ? `<a class="btn-secondary btn-sm ai-call-open" href="${esc(x.graylog_url)}" target="_blank" rel="noopener noreferrer">${icon('search', 13)}<span>${esc(t('ai_call_open'))}</span></a>` : '';
         const res = _aiCallResult(x);
-        return `<li class="ai-call ${x.ok ? '' : 'ai-call-err'}">
+        const empty = _aiCallEmpty(x, word);
+        return `<li class="ai-call ${x.ok ? '' : 'ai-call-err'}${empty ? ' ai-call-empty' : ''}">
             <div class="ai-call-line"><span class="ai-call-n">${k + 1}</span>${aiToolName(x.name)} <code class="ai-call-tool">${esc(x.name)}</code>
+                ${empty ? `<span class="ai-call-empty-tag" title="${esc(t('ai_call_empty_tip'))}">${icon('info', 12)}<span>${esc(t('ai_call_empty'))}</span></span>` : ''}
                 ${res ? `<span class="ai-call-res">${x.ok ? '' : icon('warning', 12)}${esc(res)}</span>` : ''}
                 ${typeof x.ms === 'number' ? `<span class="ai-call-ms" title="${esc(t('ai_tool_elapsed_tip'))}">${icon('clock', 12)}${esc(_aiSecs(x.ms))}</span>` : ''}
                 ${_aiRange(x.range)}${link}</div>
-            ${x.query !== undefined ? `<div class="ai-call-qrow"><code class="ai-call-q">${esc(x.query || '*')}</code><button type="button" class="ai-act ai-call-copy" data-act="aiCopyQuery" data-act-event data-args="${esc(JSON.stringify([i, k]))}" title="${esc(t('ai_act_copy_query'))}" aria-label="${esc(t('ai_act_copy_query'))}">${icon('copy', 14)}</button></div>` : ''}
+            ${x.query !== undefined ? `<div class="ai-call-qrow"><code class="ai-call-q">${esc(x.search_query || x.query || '*')}</code><button type="button" class="ai-act ai-call-copy" data-act="aiCopyQuery" data-act-event data-args="${esc(JSON.stringify([i, k]))}" title="${esc(t('ai_act_copy_query'))}" aria-label="${esc(t('ai_act_copy_query'))}">${icon('copy', 14)}</button></div>` : ''}
+            ${sn.length ? `<div class="ai-call-word">${icon('filter', 12)}<span>${esc(t('ai_call_streams').replace('{s}', sn.join(', ')))}</span></div>` : ''}
             ${other ? `<div class="ai-call-args">${other}</div>` : ''}
+            ${word ? _aiCallWord(x, word) : ''}
+            ${x.link_note === 'streams_by_name' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_streams'))}</span></div>` : ''}
         </li>`;
     }).join('');
     return `<div class="ai-calls hidden" id="ai-calls-${i}"><div class="ai-calls-note">${icon('info', 14)}<span>${esc(t('ai_calls_note'))}</span></div><ol class="ai-call-list">${rows}</ol></div>`;
+}
+
+// find_fields reads the fields of its query and looks for the word in them: the step's search (and its link) is
+// the query AND the word; where the word was found (field + query + count) gets a link each (owner 2026-11-29).
+function _aiCallWord(x, word) {
+    const loc = (x.located || []).filter(l => l && l.query);
+    const rows = loc.map(l => `<div class="ai-call-loc"><code class="ai-call-q">${esc(l.query)}</code>${typeof l.count === 'number'
+        ? `<span class="ai-call-res">${esc(t('ai_call_word_n').replace('{n}', formatNumber(l.count)))}</span>` : ''}${/^https?:\/\//.test(l.graylog_url || '')
+        ? `<a class="btn-secondary btn-sm ai-call-open" href="${esc(l.graylog_url)}" target="_blank" rel="noopener noreferrer">${icon('search', 13)}<span>${esc(t('ai_call_open'))}</span></a>` : ''}</div>`).join('');
+    const head = t(loc.length ? 'ai_call_word' : (x.located ? 'ai_call_word_none' : 'ai_call_word_plain')).replace('{w}', word).replace('{q}', x.query || '*');
+    return `<div class="ai-call-word"><div class="ai-call-word-h">${icon('info', 12)}<span>${esc(head)}</span></div>${rows}</div>`;
 }
 
 function aiCopyQuery(e) {
@@ -597,7 +632,7 @@ function aiCopyQuery(e) {
     const [i, k] = JSON.parse(btn.dataset.args || '[]');
     const m = ((_ai.conv && _ai.conv.messages) || [])[i];
     const x = m && (m.calls || [])[k];
-    if (x) _aiClip(x.query || '*', btn);
+    if (x) _aiClip(x.search_query || x.query || '*', btn);
 }
 
 function aiToggleCalls(e) {
@@ -959,7 +994,7 @@ function _aiToolElapsed() {
 
 // a tool by a name people read, the tool's own name and where it gets its data in the tooltip
 // (owner 2026-11-27 asked whether these were Graylog API calls or our own tools)
-const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "top_values", "sample_messages", "summarize_messages", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking"]);
+const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking"]);
 function aiToolName(name) {
     const k = 'ai_tn_' + name, label = t(k) !== k ? t(k) : name;
     const src = t(AI_OWN_TOOLS.has(name) ? 'ai_tool_src_own' : 'ai_tool_src_mcpg');
@@ -1188,8 +1223,37 @@ function _aiPreviewUrl(p) {
     const theme = typeof getTheme === 'function' && getTheme() === 'dark' ? 'dark' : 'light';
     return (p.live
         ? `${API}/ai/conversations/${encodeURIComponent(p.mid)}/live-preview/${encodeURIComponent(p.n)}`
-        : `${API}/ai/messages/${encodeURIComponent(p.mid)}/preview/${encodeURIComponent(p.n)}`) + `?theme=${theme}`;
+        : `${API}/ai/messages/${encodeURIComponent(p.mid)}/preview/${encodeURIComponent(p.n)}`) + `?theme=${theme}`
+        + `&lang=${encodeURIComponent(typeof getLang === 'function' ? getLang() : 'en')}`;
 }
+
+// A diagram that the preview could not draw even after its own repairs (ai/assets/mermaid_run.js) is sent
+// back to the model once, as a visible question (owner 2026-11-29: "不要讓使用者使用時 想看預期的圖卻出錯").
+// Only from the preview frame this page opened, only for the newest stored answer, once per diagram, never
+// while an answer runs, and never for the answer to such a request (no loop).
+function _aiMermaidFailed(ev) {
+    const d = ev && ev.data;
+    if (!d || d.jt !== 'mermaid-failed') return;
+    const fr = document.querySelector('#ai-preview .ai-pv-frames iframe:not(.ai-pv-next)');
+    if (!fr || ev.source !== fr.contentWindow) return;
+    const p = _ai.preview;
+    if (!p || p.live || _ai.busy || !_ai.conv) return;
+    const msgs = _ai.conv.messages || [];
+    const last = [...msgs].reverse().find(m => m.role === 'assistant');
+    if (!last || last.id !== p.mid) return;
+    _ai.mermaidAsked = _ai.mermaidAsked || {};
+    const key = `${p.mid}:${p.n}`;
+    if (_ai.mermaidAsked[key]) return;
+    _ai.mermaidAsked[key] = true;
+    const ask = t('ai_mermaid_fix_ask');
+    const q = [...msgs].reverse().find(m => m.role === 'user');
+    if (q && String(q.content || '').startsWith(ask.split('{e}')[0])) return;
+    const inp = document.getElementById('ai-input');
+    if (!inp) return;
+    inp.value = ask.replace('{e}', String(d.error || '').slice(0, 200));
+    aiSend();
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('message', _aiMermaidFailed);
 
 // live: the block of the answer being written (`mid` is then the conversation id)
 function aiOpenPreview(mid, n, kind, live) {
@@ -1406,7 +1470,8 @@ function aiRenderSettings(keepEdit) {
             <button type="button" class="ai-act" data-act="aiToggleSettings" title="${esc(t('btn_collapse'))}" aria-label="${esc(t('btn_collapse'))}">${icon('close', 14)}</button></div>
         ${_aiSetSec('general', t('ai_set_general'), `
         <div class="sec-form">
-            <div class="sec-wide">${chk('ai-s-enabled', kv('ai-s-enabled', s.enabled), t('ai_s_enabled'))}</div>
+            <div class="sec-wide">${chk('ai-s-enabled', kv('ai-s-enabled', s.enabled), t('ai_s_enabled'))}
+                <div class="text-muted fs-08">${esc(t('ai_s_enabled_note'))}</div></div>
             <div class="sec-wide">${chk('ai-s-analysis', kv('ai-s-analysis', s.analysis_enabled), t('ai_s_analysis'))}
                 <div class="text-muted fs-08">${esc(t('ai_s_analysis_note'))}</div></div>
             <div class="sec-wide">${chk('ai-s-sumllm', kv('ai-s-sumllm', s.summary_cover_llm !== false), t('ai_s_sum_llm'))}

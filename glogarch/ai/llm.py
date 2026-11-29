@@ -27,6 +27,11 @@ from glogarch.utils.netguard import ssrf_block_reason
 log = get_logger("ai.llm")
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+# A streamed reply is mostly envelope: measured on the owner's server 2026-11-28, 234 bytes per chunk
+# for about 2 characters (113 bytes per character), so the 4 MB above stopped an HTML dashboard after
+# about 37,000 characters of reasoning + answer and lost the whole answer. A streamed reply is limited
+# by the TEXT it keeps (MAX_RESPONSE_BYTES characters); the bytes read only stop a runaway server.
+MAX_STREAM_WIRE_BYTES = 256 * 1024 * 1024
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 _TEXT_CALL = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 
@@ -286,11 +291,31 @@ async def chat_stream(cfg, messages: list[dict], tools: list[dict] | None = None
             watcher.cancel()
 
 
+def _chunk_carries(obj) -> bool:
+    """True when a streamed chunk shows the model has started: text, reasoning, a tool call,
+    a finish, usage or an error. Measured 2026-11-28 on the owner's model server with its one
+    slot busy: a queued request gets an EMPTY chunk at once ({"delta": {"role": "assistant",
+    "content": ""}}) and then ": keep-alive" every 10 s, so counting any chunk kept the page on
+    "thinking" while it waited in line (owner: "如果是在排隊 狀態也要呈現")."""
+    if not isinstance(obj, dict):
+        return False
+    if obj.get("usage") or obj.get("error"):
+        return True
+    for ch in obj.get("choices") or []:
+        if not isinstance(ch, dict):
+            continue
+        d = ch.get("delta") or {}
+        if ch.get("finish_reason") or d.get("tool_calls") or d.get("content") \
+                or d.get("reasoning_content") or d.get("reasoning"):
+            return True
+    return False
+
+
 async def _stream_attempts(cfg, messages, url, hdrs, body, tools, max_tokens,
                            on_text, on_reasoning, on_silent, quiet) -> Reply:
     last = ""
     for attempt in range(2):
-        content, calls, size = "", {}, 0
+        content, calls, size, kept = "", {}, 0, 0
         rep = Reply()
         try:
             async with httpx.AsyncClient(timeout=float(cfg.timeout_seconds), follow_redirects=False) as c:
@@ -334,14 +359,10 @@ async def _stream_attempts(cfg, messages, url, hdrs, body, tools, max_tokens,
 
                     async for line in r.aiter_lines():
                         size += len(line)
-                        if size > MAX_RESPONSE_BYTES:
+                        if size > MAX_STREAM_WIRE_BYTES or kept > MAX_RESPONSE_BYTES:
                             raise LLMError("LLM response too large")
                         if not line.startswith("data:"):
                             continue
-                        if not quiet["got"]:
-                            quiet["got"] = True
-                            if quiet["fired"] and on_silent is not None:
-                                await on_silent(False)
                         data = line[5:].strip()
                         if data == "[DONE]":
                             break
@@ -350,6 +371,10 @@ async def _stream_attempts(cfg, messages, url, hdrs, body, tools, max_tokens,
                         except ValueError as e:     # one bad chunk: skip it, the rest still counts
                             log.debug("Skipping a streamed chunk that is not JSON", error=str(e))
                             continue
+                        if not quiet["got"] and _chunk_carries(obj):
+                            quiet["got"] = True
+                            if quiet["fired"] and on_silent is not None:
+                                await on_silent(False)
                         if obj.get("error"):     # an error sent inside the stream
                             err = obj["error"]
                             msg = err.get("message") if isinstance(err, dict) else err
@@ -374,12 +399,15 @@ async def _stream_attempts(cfg, messages, url, hdrs, body, tools, max_tokens,
                                 if name and name != cur["name"]:   # some servers repeat the whole name
                                     cur["name"] += name
                                 cur["arguments"] += fn.get("arguments") or ""
+                                kept += len(fn.get("arguments") or "")
                             r_piece = d.get("reasoning_content") or d.get("reasoning")
                             if isinstance(r_piece, str) and r_piece:
                                 reasoning += r_piece
+                                kept += len(r_piece)
                                 await think()
                             if d.get("content"):
                                 content += d["content"]
+                                kept += len(d["content"])
                                 await think(force=bool(live_text(content)))   # the answer starts: last of the thinking
                                 now = live_text(content)
                                 if now != shown and not calls:

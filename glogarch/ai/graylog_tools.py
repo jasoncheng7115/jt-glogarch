@@ -75,7 +75,7 @@ MCPG_DEFAULT = (
 )
 # Tools with a time range that read no messages (the events index): the 31-day
 # limit of the aggregations, not max_range_hours ("which alerts fired this week").
-MCPG_LONG_RANGE = ("search_events",)
+MCPG_LONG_RANGE = ("search_events", "aggregate_logs")   # 1.13.0 aggregate_logs: an aggregation, no messages
 # Offered only when an administrator ticks them: measured 2026-11-20 on Graylog 7.2.2
 # (1.10.2), each pulls messages for 120-140 s and returns partial results on a
 # timeout, after three export endpoints that fail on 7.2 - two minutes of paging
@@ -246,6 +246,96 @@ def call_scope(schema: dict, args: dict, now: datetime | None = None) -> dict:
     return out
 
 
+# --- what a recorded call searched ---------------------------------------------
+
+# Tools whose `query` (+ range) is a search over the log messages. Event tools search the events index,
+# read_result filters a kept result: a message search built from them would show something else.
+MESSAGE_SEARCH_TOOLS = frozenset({
+    "count_messages", "top_values", "find_fields", "sample_messages", "aggregate", "summarize_messages",
+    "get_log_statistics", "analyze_time_patterns", "analyze_source_distribution", "analyze_error_patterns",
+    "get_log_level_analysis", "analyze_field_distribution", "get_log_sample", "search_logs_paginated",
+    "aggregate_logs", "discover_fields"})
+# a word the tool LOOKS FOR in the messages of its query (not a condition of the query itself)
+WORD_ARG = {"find_fields": "word", "discover_fields": "keyword"}
+_STREAM_ID = re.compile(r"[0-9a-f]{24}")
+
+
+def _arg_list(v) -> list[str]:
+    if isinstance(v, list):
+        return [str(x).strip() for x in v if str(x).strip()]
+    if isinstance(v, str) and v.strip():
+        s = v.strip()
+        if s.startswith("["):
+            import ast
+            try:
+                got = ast.literal_eval(s)
+                return [str(x).strip() for x in got if str(x).strip()] if isinstance(got, (list, tuple)) else []
+            except (ValueError, SyntaxError):
+                return []
+        return [x.strip() for x in s.split(",") if x.strip()]
+    return []
+
+
+def _rewritten(c: dict, q: str) -> str:
+    """mcp_graylog scopes bare terms to `message` when a query would expand past OpenSearch's 2048 fields
+    (its `query_rewritten`): the search that ran is the rewritten one."""
+    for r in c.get("rewrites") or []:
+        if isinstance(r, dict) and r.get("from") == q and isinstance(r.get("to"), str):
+            return r["to"]
+    return q
+
+
+def call_streams(c: dict) -> list[str] | None:
+    """The stream ids a call searched ([] = all streams), None when one of them is only a name."""
+    got = c.get("streams")
+    if isinstance(got, list) and got:
+        ids = [str(x.get("id")) for x in got if isinstance(x, dict) and x.get("id")]
+        given = _arg_list((c.get("args") or {}).get("streams"))
+        if len(ids) >= len(given) and all(_STREAM_ID.fullmatch(x) for x in ids):
+            return ids
+    given = _arg_list((c.get("args") or {}).get("streams"))
+    if given and not all(_STREAM_ID.fullmatch(x) for x in given):
+        return None
+    return given
+
+
+def call_search(c: dict, with_streams: bool = True) -> str | None:
+    """THE Graylog message query that reproduces what a recorded call searched: its query AND every
+    argument that narrowed it (mcp_graylog's `streams`), as mcp_graylog rewrote it. For a tool that
+    looks for a word (find_fields `word`, discover_fields `keyword`) it is the messages holding the
+    word: the places it was found when the tool found it (field-scoped, so a Graylog with more than
+    2048 fields can run it), else the word itself. None when no message search shows the same thing
+    (event tools, stream NAMES, no range). "Open in Graylog" and the messages a case keeps both read
+    it (owner 2026-11-29: the link of a `word=oom` step had no oom in it, "這是嚴重bug")."""
+    from glogarch.ai.zero_hint import _quote, and_
+    if not isinstance(c, dict) or not c.get("ok") or c.get("name") not in MESSAGE_SEARCH_TOOLS:
+        return None
+    q, rng = c.get("query"), c.get("range") or {}
+    if not isinstance(q, str) or not rng.get("from") or not rng.get("to"):
+        return None
+    q = _rewritten(c, q.strip() or "*")
+    args = c.get("args") or {}
+    if call_streams(c) is None:
+        return None     # a name mcp_graylog resolved itself (records written before stream names were resolved): guessing could link elsewhere
+    word = args.get(WORD_ARG.get(c.get("name"), ""))
+    if isinstance(word, str) and word.strip():
+        found = [x["query"] for x in c.get("located") or [] if isinstance(x, dict) and isinstance(x.get("query"), str)]
+        if found:
+            q = found[0] if len(found) == 1 else "(" + ") OR (".join(found) + ")"
+        else:
+            q = _rewritten(c, and_(q, _quote(word.strip())))
+    return narrow(c, q) if with_streams else q
+
+
+def narrow(c: dict, q: str) -> str:
+    """q AND the call's stream filter (for a search without a stream selector: the messages a case keeps)."""
+    from glogarch.ai.zero_hint import and_
+    streams = call_streams(c) or []
+    if streams:
+        q = and_(q, "streams:" + (streams[0] if len(streams) == 1 else "(" + " OR ".join(streams) + ")"))
+    return q
+
+
 # --- registry -----------------------------------------------------------------
 
 @dataclass
@@ -389,6 +479,11 @@ async def _top_values(args: dict, ctx: Ctx):
     return {"field": fld, "query": body["query"], "timerange": body["timerange"],
             "exact": True, "rows": rows,
             "note": '"(Empty Value)" counts the matching messages that have no value in this field.'}
+
+
+async def _find_fields(args: dict, ctx: Ctx):
+    from glogarch.ai import zero_hint
+    return await zero_hint.run_find_fields(args, ctx)
 
 
 async def _count(args: dict, ctx: Ctx):
@@ -801,6 +896,11 @@ def _own_tools() -> list[Tool]:
                                                "limit": {"type": "integer", "description": "Rows, 1-50. Default 10."},
                                                "distinct_field": {"type": "string", "description": "Optional: count distinct values of this field per row."}},
               "required": ["field"]}, _top_values),
+        Tool("find_fields", "FIND THE FIELDS FIRST: what fields the messages of a query really have (how many of the sampled ones carry each, example values), the EXACT value counts of fields that look like a state or category (action, status, outcome, severity...), and where a word or value appears (which field, the exact value and case, a ready query with its count). Use it before filtering on a product, a state (blocked, denied, failed), a user or an address whose field you have not seen on this site.",
+             {"type": "object", "properties": {"query": {"type": "string", "description": "The messages to look at, e.g. source:dns-01 or app:AdGuardHome. Default *."},
+                                               "word": {"type": "string", "description": "Optional: a word or value to locate, e.g. blocked, AdGuard, 192.0.2.10, administrator."},
+                                               **rng}},
+             _find_fields, range_capped=True),
         Tool("sample_messages", "A few of the NEWEST messages matching a Graylog query (at most 20, chosen fields, long text cut), to read what the events look like. Never use it to count.",
              {"type": "object", "properties": {**q, **rng,
                                                "limit": {"type": "integer", "description": "Messages, 1-20. Default 10."},
@@ -918,6 +1018,9 @@ def clamp_to_schema(schema: dict, args: dict) -> dict:
     return out
 
 
+ZERO_HINT_TOOLS = ("count_messages", "top_values", "aggregate", "sample_messages")
+
+
 async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
     """Run one tool and return {"ok": bool, "result"|"error", "truncated"}.
     Never raises: a failed tool is an answer the model can read."""
@@ -963,12 +1066,57 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
             return {"ok": False, "error": f"offset + limit = {end:,} is past Graylog's {GRAYLOG_RESULT_WINDOW:,}-message "
                                           "window; narrow the time range or the query, or use summarize_messages / "
                                           "aggregate"}
+    resolved = None
+    if _arg_list(args.get("streams")):
+        # owner 2026-11-29 ("stream 裡的查詢 用graylog開啟時也會帶stream過去吧"): names become ids here, as
+        # mcp_graylog would resolve them, so the record names the exact streams and the link can select them
+        try:
+            args, resolved = await _resolve_streams(args, ctx)
+        except Exception as e:      # mcp_graylog resolves (or refuses) them itself
+            log.info("Stream names could not be resolved before the call", tool=name, error=str(e))
     try:
         result = await t.run(args, ctx)
     except Exception as e:
         log.info("AI tool failed", tool=name, channel=ctx.channel, error=str(e))
-        return {"ok": False, "error": str(e)[:500]}
+        out = {"ok": False, "error": str(e)[:500]}
+        if resolved:
+            out["streams"] = resolved
+        return out
+    if name in ZERO_HINT_TOOLS and isinstance(result, dict):
+        # an empty result is checked before the model can read it as "there are none" (owner 2026-11-28)
+        from glogarch.ai import zero_hint
+        hints = await zero_hint.for_result(name, args, result, ctx)
+        if hints:
+            result["zero_result_hints"] = hints
+            result["zero_result_note"] = ("Checked by jt-glogarch after the empty result. Every 'try' query was run "
+                                          "in Graylog with the same time range and 'count' is its exact result.")
     from glogarch.ai import results as R
     budget = max(2000, int(getattr(ctx, "result_budget", 0) or MAX_RESULT_CHARS))
     text, partial = R.shape(result, budget, ctx.owner, name, args)
-    return {"ok": True, "result": text, "truncated": partial}
+    out = {"ok": True, "result": text, "truncated": partial}
+    if resolved:
+        out["streams"] = resolved
+    return out
+
+
+async def _resolve_streams(args: dict, ctx: Ctx) -> tuple[dict, list[dict]]:
+    """`streams` as ids, with each stream's title: an id stays, a title (any case, like mcp_graylog) becomes
+    its id. A name Graylog does not know is left as given (the tool reports it)."""
+    data = await _graylog_get(ctx, "/api/streams", {})
+    known = [(str(x.get("id") or ""), str(x.get("title") or "")) for x in data.get("streams") or [] if isinstance(x, dict)]
+    by_id = dict(known)
+    by_title = {}
+    for sid, title in known:
+        by_title.setdefault(title.lower(), (sid, title))
+    ids, out = [], []
+    for v in _arg_list(args.get("streams")):
+        if v in by_id:
+            ids.append(v)
+            out.append({"id": v, "title": by_id[v]})
+        elif v.lower() in by_title:
+            sid, title = by_title[v.lower()]
+            ids.append(sid)
+            out.append({"id": sid, "title": title})
+        else:
+            ids.append(v)
+    return {**args, "streams": ids}, out

@@ -105,13 +105,16 @@ async function caseOpen(id) {
     document.getElementById('sec-case-content').innerHTML = `<span class="spinner-text">${esc(t('loading'))}</span>`;
     const d = await fetchJSON(`${API}/security/cases/${encodeURIComponent(id)}`);
     if (!d || d.error) { document.getElementById('sec-case-content').innerHTML = `<p class="pk-err">${esc(d && d.error)}</p>`; return; }
+    if (!_case.cur || _case.cur.id !== d.id) _case.artOpen = null;
     _case.cur = d;
     caseRender();
 }
 
 function caseClose() {
     document.getElementById('sec-case-modal').style.display = 'none';
+    clearTimeout(_case.poll);
     _case.cur = null;
+    _case.artOpen = null;
     if (!document.getElementById('sec-cases-panel').classList.contains('hidden')) caseLoadList();
     else secLoad(Math.floor(_sec.offset / _sec.limit));
 }
@@ -119,7 +122,18 @@ function caseClose() {
 function _caseEvent(e) {
     const who = `<strong>${esc(e.username || '—')}</strong>`;
     const when = `<span class="text-muted fs-08">${esc(secUtc(e.created_at))}</span>`;
-    if (e.kind === 'note') return `<div class="case-ev case-note"><div>${who} ${when}</div><div class="case-note-body">${esc(e.body)}</div></div>`;
+    if (e.kind === 'note') {
+        // a conversation saved before 2026-11-28 left its Markdown in a note: render it (escaped first, https links only)
+        const md = /^【(問題|Question|質問)】/.test(e.body || '') && typeof aiMarkdown === 'function';
+        return `<div class="case-ev case-note"><div>${who} ${when}</div>${md
+            ? `<div class="case-note-body case-md ai-bot">${aiMarkdown(e.body)}</div>`
+            : `<div class="case-note-body">${esc(e.body)}</div>`}</div>`;
+    }
+    if (e.kind === 'evidence_added') {
+        let b = {};
+        try { b = JSON.parse(e.body || '{}'); } catch (x) { b = {}; }
+        return `<div class="case-ev">${when} ${who} ${esc(t('case_ev_evidence_added').replace('{c}', b.conversation || '—').replace('{n}', b.items || 0))}</div>`;
+    }
     const k = 'case_ev_' + e.kind;
     const label = t(k) === k ? e.kind : t(k);
     const body = e.body ? ' ' + esc(_caseChange(e)) : '';
@@ -156,6 +170,7 @@ function caseRender() {
         <div class="table-wrap"><table class="sec-table"><thead><tr><th>${esc(t('sec_th_severity'))}</th><th>${esc(t('sec_th_detector'))}</th>
             <th>${esc(t('sec_th_entity'))}</th><th>${esc(t('sec_ai_title'))}</th><th>${esc(t('sec_th_last'))}</th><th></th></tr></thead><tbody>${incs}</tbody></table></div>
         <p class="text-muted fs-08">${esc(t('case_add_hint'))}</p>
+        ${caseEvidenceHtml(c)}
         <h4>${esc(t('case_timeline'))}</h4>
         <div class="case-timeline">${c.timeline.map(_caseEvent).join('')}</div>
         <div class="case-add-note"><textarea id="case-note" rows="2" maxlength="8000" placeholder="${esc(t('case_note_ph'))}"></textarea>
@@ -163,6 +178,224 @@ function caseRender() {
         <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="caseClose">${icon('close', 16)} ${esc(t('btn_close'))}</button>
             <button class="btn-secondary" data-act="caseExport">${icon('download', 16)} ${esc(t('case_btn_export'))}</button></div>`;
     if (typeof initCustomSelects === 'function') initCustomSelects();
+    if (_case.artOpen) caseArtOpen(_case.artOpen, true);
+    _caseEvidencePoll();
+}
+
+// ---- evidence: what a conversation saved to the case produced -------------------------
+
+const CASE_ART_ICON = {conversation: 'chat', html: 'dashboard', mermaid: 'view_grid', svg: 'view_grid', markdown: 'page',
+    queries: 'search', summary_pdf: 'report', logs: 'log', manifest: 'lock'};
+
+function _caseArtState(a) {
+    if (a.state === 'collecting' && (a.meta || {}).full) return `<span class="case-art-st is-busy spinner-text">${esc(t('case_art_n_logs').replace('{n}', formatNumber(a.meta.fetched || 0)).replace('{t}', formatNumber(a.meta.total || 0)))}</span>`;
+    if (a.state === 'collecting') return `<span class="case-art-st is-busy spinner-text">${esc(t('case_art_collecting'))}</span>`;
+    if (a.state === 'failed') return `<span class="case-art-st is-bad">${esc(t('case_art_failed'))}</span>`;
+    if (a.state === 'skipped') return `<span class="case-art-st is-warn">${esc(t('case_art_skipped'))}</span>`;
+    if (a.state === 'cancelled') return `<span class="case-art-st is-warn">${esc(t('case_art_cancelled'))}</span>`;
+    const m = a.meta || {};
+    if (a.kind === 'logs') return `<span class="case-art-st">${esc(t('case_art_n_logs').replace('{n}', formatNumber(m.fetched || 0)).replace('{t}', formatNumber(m.total || 0)))}</span>`;
+    if (a.size_bytes) return `<span class="case-art-st">${esc(formatBytes(a.size_bytes))}</span>`;
+    if (a.kind === 'queries') return `<span class="case-art-st">${esc(t('case_art_n_queries').replace('{n}', formatNumber((a.meta || {}).calls || 0)))}</span>`;
+    return '';
+}
+
+function _caseArtTitle(a) {
+    if (a.kind === 'queries') return t('case_art_kind_queries');
+    if (a.kind === 'manifest') return t('case_art_kind_manifest');
+    return a.title || ('#' + a.id);
+}
+
+function caseEvidenceHtml(c) {
+    const arts = c.artifacts || [];
+    if (!arts.length) return '';
+    const rows = arts.map(a => `<button type="button" class="case-art${_case.artOpen === a.id ? ' is-open' : ''}" data-act="caseArtOpen" data-arg="${esc(String(a.id))}" aria-expanded="${_case.artOpen === a.id ? 'true' : 'false'}">
+        <span class="case-art-ic">${icon(CASE_ART_ICON[a.kind] || 'page', 16)}</span>
+        <span class="case-art-main"><span class="case-art-t">${esc(_caseArtTitle(a))}</span><span class="case-art-k">${(a.meta || {}).full ? esc(t('case_art_full_tag')) + ' · ' : ''}${_caseArtTitle(a) === t('case_art_kind_' + a.kind) ? '' : esc(t('case_art_kind_' + a.kind)) + ' · '}${esc(secUtc(a.created_at))}</span></span>
+        ${_caseArtState(a)}</button>`).join('');
+    return `<h4>${esc(t('case_evidence').replace('{n}', arts.length))}</h4>
+        <p class="text-muted fs-08">${esc(t('case_evidence_hint'))}</p>
+        <div class="case-art-list">${rows}</div>
+        <div class="case-art-view${_case.artOpen ? '' : ' hidden'}" id="case-art-view"></div>`;
+}
+
+function _caseArtUrl(a, what) {
+    return `${API}/security/cases/${encodeURIComponent(_case.cur.id)}/artifacts/${encodeURIComponent(a)}${what ? '/' + what : ''}`;
+}
+
+async function caseArtOpen(id, keep) {
+    id = Number(id);
+    if (_case.artOpen === id && !keep) { _case.artOpen = null; caseRender(); return; }
+    _case.artOpen = id;
+    if (!keep) {
+        document.querySelectorAll('.case-art').forEach(b => {
+            const on = Number(b.dataset.arg) === id;
+            b.classList.toggle('is-open', on); b.setAttribute('aria-expanded', on ? 'true' : 'false');
+        });
+    }
+    const box = document.getElementById('case-art-view');
+    if (!box) return;
+    box.classList.remove('hidden');
+    if (!keep) box.innerHTML = `<span class="spinner-text">${esc(t('loading'))}</span>`;
+    const a = await fetchJSON(_caseArtUrl(id));
+    if (!a || a.error) { box.innerHTML = `<p class="pk-err">${esc(a && a.error || '')}</p>`; return; }
+    box.innerHTML = caseArtBody(a);
+    if (a.kind === 'conversation' && typeof aiTimelineDecorate === 'function') box.querySelectorAll('.ai-bot').forEach(el => aiTimelineDecorate(el));
+    if (!keep) box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+}
+
+function _caseDl(a, label) {
+    return `<a class="btn-sm btn-secondary" href="${esc(_caseArtUrl(a.id, 'download'))}">${icon('download', 14)} ${esc(label || t('case_art_download'))}</a>`;
+}
+
+function _caseSha(a) {
+    return a.sha256 ? `<div class="case-art-kv"><span>SHA-256</span><code class="case-sha">${esc(a.sha256)}</code></div>` : '';
+}
+
+function _caseRange(r) {
+    r = r || {};
+    return r.from && r.to ? `${esc(formatDT(r.from))} – ${esc(formatDT(r.to))}` : '—';
+}
+
+function _caseCallRows(calls) {
+    return (calls || []).map((c, i) => {
+        const gl = /^https?:\/\//.test(c.graylog_url || '')
+            ? `<a class="btn-sm btn-secondary" href="${esc(c.graylog_url)}" target="_blank" rel="noopener noreferrer">${icon('search', 14)} ${esc(t('ai_call_open'))}</a>` : '';
+        const res = c.ok ? (c.count != null ? formatNumber(c.count) : (c.rows != null ? t('case_art_rows').replace('{n}', formatNumber(c.rows)) : '')) : `<span class="pk-err">${esc(t('case_art_failed'))}</span>`;
+        return `<tr><td class="num">${i + 1}</td><td><code>${esc(c.name || '')}</code></td>
+            <td><code class="case-q">${esc(c.query == null ? '' : (c.search_query || c.query || '*'))}</code>${(c.stream_names || []).length ? `<div class="text-muted fs-08">${esc(t('ai_call_streams').replace('{s}', c.stream_names.join(', ')))}</div>` : ''}</td>
+            <td class="text-muted fs-08">${_caseRange(c.range)}</td><td class="num">${res}</td><td class="sec-actions">${gl}</td></tr>`;
+    }).join('');
+}
+
+function caseArtBody(a) {
+    const kindLabel = _caseArtTitle(a) === t('case_art_kind_' + a.kind) ? '' : `<span class="case-art-k">${esc(t('case_art_kind_' + a.kind))}</span>`;
+    const head = `<div class="case-art-head"><strong>${esc(_caseArtTitle(a))}</strong>${kindLabel}<span class="case-art-acts"></span></div>`;
+    const m = a.meta || {};
+    if (a.kind === 'conversation') {
+        const d = a.data || {};
+        const msgs = (d.messages || []).map(x => x.role === 'user'
+            ? `<div class="ai-msg ai-msg-user"><div class="ai-bubble ai-user">${esc(x.content || '').replace(/\n/g, '<br>')}</div></div>`
+            : `<div class="ai-msg ai-msg-bot"><div class="ai-bubble ai-bot">${aiMarkdown(x.content || '')}</div>${(x.calls || []).length
+                ? `<div class="text-muted fs-08 case-conv-calls">${icon('search', 12)} ${esc(t('case_art_n_queries').replace('{n}', x.calls.length))}</div>` : ''}</div>`).join('');
+        return head.replace('<span class="case-art-acts"></span>', `<span class="case-art-acts">${_caseDl(a)}</span>`)
+            + (m.cut ? `<p class="text-muted fs-08">${esc(t('case_art_cut'))}</p>` : '') + `<div class="case-conv">${msgs}</div>`;
+    }
+    if (['html', 'mermaid', 'svg', 'markdown'].includes(a.kind)) {
+        const theme = typeof getTheme === 'function' ? getTheme() : 'light';
+        const src = _caseArtUrl(a.id, 'preview') + '?theme=' + encodeURIComponent(theme) + '&lang=' + encodeURIComponent(typeof getLang === 'function' ? getLang() : 'en');
+        return head.replace('<span class="case-art-acts"></span>', `<span class="case-art-acts"><a class="btn-sm btn-secondary" href="${esc(src)}" target="_blank" rel="noopener noreferrer">${icon('open_window', 14)} ${esc(t('case_art_new_tab'))}</a>${_caseDl(a)}</span>`)
+            + `<iframe class="case-art-frame${a.kind === 'html' ? ' is-tall' : ''}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="${esc(src)}" title="${esc(_caseArtTitle(a))}"></iframe>`;
+    }
+    if (a.kind === 'queries') {
+        return head + `<div class="table-wrap"><table class="sec-table case-q-table"><thead><tr><th>#</th><th>${esc(t('case_art_th_tool'))}</th>
+            <th>${esc(t('case_art_th_query'))}</th><th>${esc(t('case_art_th_range'))}</th><th>${esc(t('case_art_th_result'))}</th><th></th></tr></thead>
+            <tbody>${_caseCallRows(a.data)}</tbody></table></div>`;
+    }
+    const kv = (k, v) => `<div class="case-art-kv"><span>${esc(k)}</span><span>${v}</span></div>`;
+    if (a.kind === 'logs') {
+        const note = (key, rep) => `<p class="case-art-note">${icon('warning', 14)} ${esc(Object.entries(rep || {}).reduce((x, [k, v]) => x.split('{' + k + '}').join(v), t(key)))}</p>`;
+        const err = m.error ? `<p class="pk-err">${esc(jobNote(m.error))}</p>` : '';
+        const n = v => formatNumber(v || 0);
+        let cap = '';
+        if (m.sampled === 'head_tail') {
+            cap = note(m.capped_by === 'total' ? 'case_art_head_tail_total' : 'case_art_head_tail',
+                {h: n(m.head), l: n(m.tail), t: n(m.total), o: n((m.total || 0) - (m.fetched || 0)),
+                 a: m.head_to ? formatDT(String(m.head_to).replace(' ', 'T') + (/[Z+]/.test(String(m.head_to).slice(10)) ? '' : 'Z')) : '—',
+                 b: m.tail_from ? formatDT(String(m.tail_from).replace(' ', 'T') + (/[Z+]/.test(String(m.tail_from).slice(10)) ? '' : 'Z')) : '—'});
+        } else if (m.truncated && m.full) {
+            cap = note('case_art_full_capped_' + (['limit', 'case_size', 'disk'].includes(m.capped_by) ? m.capped_by : 'limit'), {n: n(m.fetched), t: n(m.total)});
+        } else if (m.truncated) {
+            cap = note(m.capped_by === 'total' ? 'case_art_capped_total' : 'case_art_capped', {n: n(m.fetched), t: n(m.total)});
+        } else if (m.full && a.state === 'done') {
+            cap = `<p class="case-art-note is-ok">${icon('check', 14)} ${esc(t('case_art_full_done').replace('{n}', n(m.fetched)))}</p>`;
+        }
+        const skip = a.state === 'skipped' ? note('case_art_skipped_total') : '';
+        let busy = '';
+        if (a.state === 'collecting' && m.full) {
+            busy = `<div class="case-full-run"><progress class="case-full-bar" max="${esc(String(Math.max(1, m.total || 0)))}" value="${esc(String(m.fetched || 0))}"></progress>
+                <span class="spinner-text">${esc(t('case_art_full_progress').replace('{n}', n(m.fetched)).replace('{t}', n(m.total)))}</span>
+                <button class="btn-sm btn-secondary" data-act="caseFullCancel" data-arg="${esc(String(a.id))}">${icon('close', 14)} ${esc(t('btn_cancel'))}</button></div>`
+                + (m.paused ? `<p class="case-art-note is-paused">${icon('pause', 14)} ${esc(t('case_art_full_paused'))} <span class="text-muted fs-08">${esc(jobNote(m.paused))}</span></p>` : '');
+        } else if (a.state === 'collecting') {
+            busy = `<p class="spinner-text">${esc(t('case_art_collecting'))}</p>`;
+        }
+        let full = '';
+        if (!m.full && a.state !== 'collecting') {
+            if (a.full_item) {
+                full = `<p class="case-art-note is-ok">${icon('check', 14)} ${esc(t('case_art_full_exists'))} <button class="btn-sm btn-secondary" data-act="caseArtOpen" data-arg="${esc(String(a.full_item))}">${icon('log', 14)} ${esc(t('case_art_full_open'))}</button></p>`;
+            } else if (m.truncated || a.state === 'skipped' || (a.state === 'failed' && m.range)) {
+                full = `<div class="case-full-offer"><button class="btn-sm btn-primary" data-act="caseFullSave" data-arg="${esc(String(a.id))}">${icon('download', 14)} ${esc(t('case_art_full_btn'))}</button>
+                    <span class="text-muted fs-08">${esc(t('case_art_full_hint'))}</span></div><div id="case-full-msg-${esc(String(a.id))}"></div>`;
+            }
+        }
+        const ar = a.archives || {};
+        const arch = ar.count ? `<h5 class="case-arch-h">${icon('archive', 14)} ${esc(t('case_art_arch_title'))}</h5>
+            <p class="text-muted fs-08">${esc(t(ar.covers ? 'case_art_arch_sum' : 'case_art_arch_part').replace('{c}', n(ar.count)).replace('{n}', n(ar.messages)).replace('{a}', secUtc(ar.from)).replace('{b}', secUtc(ar.to)))}</p>
+            <div class="table-wrap"><table class="sec-table"><thead><tr><th>#</th><th>${esc(t('case_art_th_range'))}</th><th>${esc(t('case_art_arch_src'))}</th><th class="num">${esc(t('case_art_arch_msgs'))}</th></tr></thead>
+            <tbody>${(ar.items || []).map(x => `<tr><td class="num">${esc(String(x.id))}</td><td class="text-muted fs-08">${esc(secUtc(x.time_from))} – ${esc(secUtc(x.time_to))}</td>
+                <td>${esc(x.stream_name || x.stream_id || t('case_art_arch_all'))}</td><td class="num">${n(x.message_count)}</td></tr>`).join('')}</tbody></table></div>
+            ${ar.count > (ar.items || []).length ? `<p class="text-muted fs-08">${esc(t('case_art_arch_more').replace('{n}', n(ar.count - (ar.items || []).length)))}</p>` : ''}`
+            : (a.archives ? `<p class="text-muted fs-08 case-arch-none">${icon('archive', 14)} ${esc(t('case_art_arch_none'))}</p>` : '');
+        return head.replace('<span class="case-art-acts"></span>', `<span class="case-art-acts">${a.state === 'done' ? _caseDl(a, t('case_art_download_logs')) : ''}</span>`)
+            + busy + err + cap + skip + full + `<div class="case-art-kvs">${kv(t('case_art_th_query'), `<code class="case-q">${esc(m.query || '*')}</code>`)}
+            ${kv(t('case_art_th_range'), _caseRange(m.range))}${kv('Graylog', esc(m.server || '—'))}
+            ${a.state === 'done' ? kv(t('case_art_th_result'), esc(t('case_art_n_logs').replace('{n}', n(m.fetched)).replace('{t}', n(m.total)))) : ''}
+            ${a.size_bytes ? kv(t('case_art_size'), esc(formatBytes(a.size_bytes))) : ''}${m.fetched_at ? kv(t('case_art_fetched_at'), esc(formatDT(m.fetched_at))) : ''}${_caseSha(a)}</div>` + arch;
+    }
+    if (a.kind === 'summary_pdf' || a.kind === 'manifest') {
+        const err = m.error ? `<p class="pk-err">${esc(jobNote(m.error))}</p>` : '';
+        const extra = a.kind === 'manifest' && a.state === 'done'
+            ? kv(t('case_art_th_result'), esc(t('case_art_manifest_sum').replace('{f}', formatNumber(m.files || 0)).replace('{n}', formatNumber(m.messages || 0)))) : '';
+        const busy = a.state === 'collecting' ? `<p class="spinner-text">${esc(t('case_art_collecting'))}</p>` : '';
+        return head.replace('<span class="case-art-acts"></span>', `<span class="case-art-acts">${a.state === 'done' ? _caseDl(a) : ''}</span>`)
+            + busy + err + `<div class="case-art-kvs">${extra}${a.size_bytes ? kv(t('case_art_size'), esc(formatBytes(a.size_bytes))) : ''}${m.made_at ? kv(t('case_art_made_at'), esc(secUtc(m.made_at))) : ''}${_caseSha(a)}</div>`;
+    }
+    return head;
+}
+
+// while log messages are being collected the dialog refreshes itself
+function _caseEvidencePoll() {
+    clearTimeout(_case.poll);
+    const c = _case.cur;
+    if (!c || !(c.artifacts || []).some(a => a.state === 'collecting')) return;
+    _case.poll = setTimeout(async () => {
+        if (!_case.cur || _case.cur.id !== c.id || document.getElementById('sec-case-modal').style.display === 'none') return;
+        const d = await fetchJSON(`${API}/security/cases/${encodeURIComponent(c.id)}`);
+        if (!d || d.error || !_case.cur || _case.cur.id !== c.id) return;
+        _case.cur.artifacts = d.artifacts;
+        const list = document.querySelector('.case-art-list');
+        if (list) {
+            const box = document.getElementById('case-art-view');
+            const keep = box ? box.innerHTML : '';
+            const tmp = document.createElement('div');
+            tmp.innerHTML = caseEvidenceHtml(_case.cur);
+            list.replaceWith(tmp.querySelector('.case-art-list'));
+            if (box) box.innerHTML = keep;
+            if (_case.artOpen && (d.artifacts || []).some(a => a.id === _case.artOpen)) caseArtOpen(_case.artOpen, true);
+        }
+        _caseEvidencePoll();
+    }, 3000);
+}
+
+// owner 2026-11-29: every message of a query whose file holds only part of them, saved in the background
+async function caseFullSave(id) {
+    const box = document.getElementById('case-full-msg-' + id);
+    const btn = document.querySelector(`[data-act="caseFullSave"][data-arg="${CSS.escape(String(id))}"]`);
+    if (btn) btn.disabled = true;
+    const d = await fetchJSON(_caseArtUrl(id, 'full'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    if (!d || d.error) {
+        if (btn) btn.disabled = false;
+        if (box) box.innerHTML = `<p class="pk-err">${esc(d && d.error || '')}${d && d.need_signin ? ` <a class="btn-sm btn-secondary" href="/ai-chat">${icon('login', 14)} ${esc(t('case_art_full_signin'))}</a>` : ''}</p>`;
+        return;
+    }
+    _case.artOpen = d.id;
+    caseOpen(_case.cur.id);
+}
+
+async function caseFullCancel(id) {
+    const d = await fetchJSON(_caseArtUrl(id, 'cancel'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    if (d && !d.error) caseArtOpen(Number(id), true);
 }
 
 async function _casePost(path, body) {
@@ -226,9 +459,31 @@ function caseMarkdown(c) {
             + ` — ${secUtc(i.first_seen)} → ${secUtc(i.last_seen)}`);
         if (i.query) lines.push(`  - ${_mdCode(i.query)}`);
     });
+    const arts = c.artifacts || [];
+    if (arts.length) {
+        lines.push('', `## ${t('case_evidence').replace('{n}', arts.length)}`, '');
+        arts.forEach(x => {
+            const m = x.meta || {};
+            const bits = [t('case_art_kind_' + x.kind)];
+            if (x.kind === 'logs') {
+                bits.push(_mdCode(m.query || '*'));
+                if (m.range && m.range.from) bits.push(`${formatDT(m.range.from)} – ${formatDT(m.range.to)}`);
+                if (x.state === 'done') bits.push(t('case_art_n_logs').replace('{n}', formatNumber(m.fetched || 0)).replace('{t}', formatNumber(m.total || 0)));
+            }
+            if (x.state !== 'done') bits.push(t('case_art_' + (x.state === 'collecting' ? 'collecting' : x.state === 'skipped' ? 'skipped' : 'failed')));
+            if (x.sha256) bits.push('SHA-256 ' + _mdCode(x.sha256));
+            lines.push(`- #${x.id} ${_md(_caseArtTitle(x))} — ${bits.join(' · ')}`);
+        });
+    }
     lines.push('', `## ${t('case_timeline')}`, '');
     c.timeline.forEach(e => {
         const k = 'case_ev_' + e.kind;
+        if (e.kind === 'evidence_added') {
+            let b = {};
+            try { b = JSON.parse(e.body || '{}'); } catch (x) { b = {}; }
+            lines.push(`- ${secUtc(e.created_at)} ${_md(e.username)}${C}${t('case_ev_evidence_added').replace('{c}', b.conversation || '—').replace('{n}', b.items || 0)}`);
+            return;
+        }
         lines.push(e.kind === 'note' ? `- ${secUtc(e.created_at)} ${_md(e.username)}${C}${_md(e.body).replace(/\n/g, ' ')}`
             : `- ${secUtc(e.created_at)} ${_md(e.username)}${C}${t(k) === k ? e.kind : t(k)} ${_md(_caseChange(e))}`);
     });

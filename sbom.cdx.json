@@ -1,25 +1,25 @@
 {
  "bomFormat": "CycloneDX",
  "specVersion": "1.5",
- "serialNumber": "urn:uuid:77e21982-b2dd-444b-87b7-a7cb0266a0bc",
+ "serialNumber": "urn:uuid:71d27bd3-3584-4d67-a006-7c866ad5e7a0",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-11-27T15:33:03+00:00",
+  "timestamp": "2026-11-29T13:03:30+00:00",
   "tools": {
    "components": [
     {
      "type": "application",
      "name": "glogarch.sbom",
-     "version": "1.38.1"
+     "version": "1.38.2"
     }
    ]
   },
   "component": {
    "type": "application",
-   "bom-ref": "pkg:pypi/jt-glogarch@1.38.1",
+   "bom-ref": "pkg:pypi/jt-glogarch@1.38.2",
    "name": "jt-glogarch",
-   "version": "1.38.1",
-   "purl": "pkg:pypi/jt-glogarch@1.38.1",
+   "version": "1.38.2",
+   "purl": "pkg:pypi/jt-glogarch@1.38.2",
    "licenses": [
     {
      "license": {
@@ -869,10 +869,10 @@
   },
   {
    "type": "library",
-   "bom-ref": "pkg:github/jasoncheng7115/jasontools-mcp@31579591656785d8efb4010dc5b1ca0b50658f8a#mcp_graylog",
+   "bom-ref": "pkg:github/jasoncheng7115/jasontools-mcp@ae1d74560c0cfcdaeb2d85d479a92ec162081bbf#mcp_graylog",
    "name": "mcp_graylog",
-   "version": "1.12.0",
-   "purl": "pkg:github/jasoncheng7115/jasontools-mcp@31579591656785d8efb4010dc5b1ca0b50658f8a#mcp_graylog",
+   "version": "1.13.0",
+   "purl": "pkg:github/jasoncheng7115/jasontools-mcp@ae1d74560c0cfcdaeb2d85d479a92ec162081bbf#mcp_graylog",
    "licenses": [
     {
      "license": {
@@ -883,7 +883,7 @@
    "hashes": [
     {
      "alg": "SHA-256",
-     "content": "cd55ffd6a0db2e6a0ee6c1a0c9d17e33adc59f76165042d20146dd538faf6e3c"
+     "content": "df042e13ba155da2baa80d5ede6e17f418b5ad11994e31c504001897be48872d"
     }
    ],
    "externalReferences": [
@@ -949,7 +949,7 @@
  ],
  "dependencies": [
   {
-   "ref": "pkg:pypi/jt-glogarch@1.38.1",
+   "ref": "pkg:pypi/jt-glogarch@1.38.2",
    "dependsOn": [
     "pkg:pypi/click@8.3.1",
     "pkg:pypi/httpx@0.28.1",
@@ -977,7 +977,7 @@
     "pkg:npm/mermaid@11.4.1",
     "pkg:npm/iconoir",
     "file:glogarch/report/assets/worldmap.svg",
-    "pkg:github/jasoncheng7115/jasontools-mcp@31579591656785d8efb4010dc5b1ca0b50658f8a#mcp_graylog",
+    "pkg:github/jasoncheng7115/jasontools-mcp@ae1d74560c0cfcdaeb2d85d479a92ec162081bbf#mcp_graylog",
     "browser:chromium@147.0.7727.15",
     "browser:chromium-headless-shell@147.0.7727.15"
    ]

@@ -179,6 +179,10 @@ def build(specs: list[dict], picks: list[dict], title: str, timerange: dict,
         if not s:
             continue
         w, st, n = build_widget(s, str(p.get("vis") or ""))
+        # each widget carries the chosen range itself: with null, Graylog's widget editor showed
+        # "5 minutes ago" although the dashboard asked for 1 day (owner 2026-11-28)
+        w["timerange"] = dict(timerange)
+        st["timerange"] = dict(timerange)
         widgets.append(w)
         stypes.append(st)
         mapping[w["id"]] = [st["id"]]

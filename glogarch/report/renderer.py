@@ -342,18 +342,77 @@ def _find_cjk_font(lang: str | None = None):
     Noto CJK collection lists JP first, then IPA Gothic — because the same code
     point (直, 骨) is drawn with a different shape by a Chinese face. Falls back
     to the Chinese-first order, which still covers kana."""
+    found = _cjk_font_candidates(lang)
+    return found[0] if found else None
+
+
+def _cjk_font_candidates(lang: str | None = None) -> list:
+    """Every installed CJK face, in _find_cjk_font's order (Japanese-first faces first for ja)."""
     jp = []
     if lang == "ja":
         jp = (sorted(_glob.glob("/usr/share/fonts/**/NotoSansCJK*-Regular.ttc", recursive=True))
               + _glob.glob("/usr/share/fonts/**/NotoSansCJKjp*.[ot]tf", recursive=True)
               + _glob.glob("/usr/share/fonts/**/ipag*.ttf", recursive=True))
+    out = []
     for p in (jp + _glob.glob("/usr/share/fonts/truetype/jt-glogarch/*.tt[cf]")
               + ["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"]
               + _glob.glob("/usr/share/fonts/**/NotoSansCJK*.[ot]t[cf]", recursive=True)
               + _glob.glob("/usr/share/fonts/**/wqy*.tt[cf]", recursive=True)):
-        if _os.path.exists(p):
+        if p not in out and _os.path.exists(p):
+            out.append(p)
+    return out
+
+
+_SUBSETTABLE: dict = {}
+
+
+def _subsets(fontfile: str) -> bool:
+    """Whether PyMuPDF can subset this face. It cannot subset the CFF outlines of Noto Sans CJK
+    ("format error: Index bounds", measured with PyMuPDF 1.28.0) and then embeds the WHOLE face:
+    every Japanese PDF carried 13.7 MB of font. Probed once per file with a two-page throwaway."""
+    if fontfile not in _SUBSETTABLE:
+        ok = False
+        try:
+            import fitz
+            d = fitz.open()
+            d.new_page().insert_textbox(fitz.Rect(10, 10, 300, 60), "直骨 テスト 測試", fontname="cjk",
+                                        fontfile=fontfile)
+            d.subset_fonts()
+            d2 = fitz.open(stream=d.tobytes(garbage=4, deflate=True), filetype="pdf")
+            names = [f[3] for f in d2[0].get_fonts(full=True)]
+            ok = bool(names) and all("+" in n for n in names)
+        except Exception as e:
+            log.debug("CJK font probe failed", font=fontfile, error=str(e))
+        _SUBSETTABLE[fontfile] = ok
+    return _SUBSETTABLE[fontfile]
+
+
+def _missing_glyphs(fontfile: str, text: str) -> int:
+    try:
+        import fitz
+        f = fitz.Font(fontfile=fontfile)
+        return sum(1 for ch in set(text) if not ch.isspace() and not f.has_glyph(ord(ch)))
+    except Exception as e:
+        log.debug("CJK font glyph check failed", font=fontfile, error=str(e))
+        return len(text)
+
+
+def _stamp_font(lang: str | None = None, text: str = ""):
+    """The face for the text PyMuPDF stamps on the pages (bands, page numbers): a candidate that can be
+    subset, so the file stays small, AND that has every character of that text. A Japanese report of a
+    site whose header is Chinese ("內部稽核使用") drew boxes with IPA Gothic, which has no 內 or 哪
+    (real summary PDF, 2026-11-29). No face with all of them: the one missing the fewest. The
+    watermark is drawn by PIL and keeps _find_cjk_font."""
+    best, best_miss = None, None
+    for p in _cjk_font_candidates(lang):
+        if not _subsets(p):
+            continue
+        miss = _missing_glyphs(p, text) if text else 0
+        if miss == 0:
             return p
-    return None
+        if best_miss is None or miss < best_miss:
+            best, best_miss = p, miss
+    return best
 
 
 _MM = 72 / 25.4
@@ -372,7 +431,7 @@ def _draw_bands(pdf: bytes, brand_color: str, report_title: str, header_text: st
     try:
         rgb = _hex_to_rgb01(brand_color)
         white = (1, 1, 1)
-        fontfile = _find_cjk_font(lang)
+        fontfile = _stamp_font(lang, "".join(x or "" for x in (header_text, report_title, generated_at)))
         fontname = "cjk" if fontfile else "helv"
         band_h = _BAND_MM * _MM
         pad = 14 * _MM

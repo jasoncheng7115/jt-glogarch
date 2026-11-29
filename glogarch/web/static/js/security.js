@@ -72,6 +72,7 @@ function secDT(s) {
 
 async function secInit() {
     if (!document.getElementById('sec-status-card')) return;
+    if (typeof sigmaSubTabInit === 'function') sigmaSubTabInit();
     await secLoadOverview();
     await secLoad();
     await secOpenFromLink();
@@ -95,29 +96,61 @@ async function secOpenFromLink() {
     secOpenAi(d.id);
 }
 
+// the status strip (owner 2026-11-28: "這區不夠好看 請改善"): one labelled item each, no separators to dangle
+function secStatTime(s) {
+    const full = s ? formatDT(s) : '';
+    const m = full.match(/^(.*\S)\s+([+-]\d\d:\d\d|UTC|Z)$/);
+    return m ? `${esc(m[1])}<span class="sec-tz">${esc(m[2])}</span>` : esc(full || '—');
+}
+
+// the header line: is analysis on, and against which Graylog
+function secStatusHead(d) {
+    return `<span class="sec-pill ${d.enabled ? 'is-on' : 'is-off'}"><span class="sec-pill-dot" aria-hidden="true"></span>${esc(t(d.enabled ? 'sec_on' : 'sec_off'))}</span>`
+        + `<span class="sec-sc-srv"><span class="sec-stat-l">${esc(t('al_server'))}</span><strong>${esc(d.server || '—')}</strong></span>`;
+}
+
+// three equal tiles under it (owner 2026-11-28, second pass: "有改善 但還不夠好"): last run, next run, open high incidents
+function secStatusStrip(d, last) {
+    const tile = (label, val, sub) => `<div class="sec-tile"><span class="sec-stat-l">${esc(label)}</span>`
+        + `<span class="sec-tile-v">${val}</span>${sub ? `<span class="sec-tile-sub">${sub}</span>` : ''}</div>`;
+    const out = [];
+    if (last) {
+        const st = last.status || '';
+        const note = last.note ? `<span class="sec-stat-note" title="${esc(jobNote(last.note))}">${esc(jobNote(last.note))}</span>` : '';
+        out.push(tile(t('sec_last_run'), secStatTime(last.started_at ? (last.started_at.endsWith('Z') ? last.started_at : last.started_at + 'Z') : ''),
+            `<span class="sec-run-badge sec-run-${esc(st)}">${esc(t('sec_run_' + st))}</span>${note}`));
+    } else {
+        out.push(tile(t('sec_last_run'), `<span class="text-muted">${esc(t('sec_never_run'))}</span>`));
+    }
+    out.push(tile(t('sec_next_run'), d.next_run ? secStatTime(d.next_run) : `<span class="text-muted">—</span>`));
+    const c = d.counts_24h || {};
+    const n = (c['high:open'] || 0);
+    out.push(`<button type="button" class="sec-tile sec-stat-btn${n > 0 ? ' is-alert' : ''}" data-act="secShowOpenHigh"
+        title="${esc(t('sec_open_high_24h').replace('{n}', formatNumber(n)))}"><span class="sec-stat-l">${esc(t('sec_stat_open_high'))}</span>`
+        + `<span class="sec-tile-v"><span class="sec-stat-big">${esc(formatNumber(n))}</span>`
+        + `<span class="sec-tile-go">${icon('arrow_right', 14)}</span></span></button>`);
+    return out.join('');
+}
+
+// the number in the strip opens the incident list filtered the same way
+function secShowOpenHigh() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    set('sec-f-status', 'open'); set('sec-f-severity', 'high'); set('sec-f-days', '1');
+    if (typeof secTab === 'function') secTab('incidents');
+    secLoad();
+    const tabs = document.getElementById('sec-tabs');
+    if (tabs) tabs.scrollIntoView({block: 'start', behavior: 'smooth'});
+}
+
 async function secLoadOverview() {
     const d = await fetchJSON(`${API}/security/overview`);
     if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
     _sec.data = d;
     _sec.running = !!d.running;
     const last = (d.runs || [])[0];
-    const parts = [];
-    parts.push(d.enabled
-        ? `<span class="status-completed">${esc(t('sec_on'))}</span>`
-        : `<span class="status-pending">${esc(t('sec_off'))}</span>`);
-    parts.push(`<span>${esc(t('al_server'))}${esc(t('sec_colon'))}<strong>${esc(d.server || '—')}</strong></span>`);
-    if (last) {
-        const st = t('sec_run_' + last.status);
-        parts.push(`<span>${esc(t('sec_last_run'))}${esc(t('sec_colon'))}${esc(secUtc(last.started_at))} · ${esc(st)}`
-            + (last.note ? ` · ${esc(jobNote(last.note))}` : '') + `</span>`);
-    } else {
-        parts.push(`<span class="text-muted">${esc(t('sec_never_run'))}</span>`);
-    }
-    if (d.next_run) parts.push(`<span>${esc(t('sec_next_run'))}${esc(t('sec_colon'))}${esc(formatDT(d.next_run))}</span>`);
-    const c = d.counts_24h || {};
-    const openHigh = (c['high:open'] || 0);
-    parts.push(`<span>${esc(t('sec_open_high_24h').replace('{n}', formatNumber(openHigh)))}</span>`);
-    document.getElementById('sec-status').innerHTML = parts.join('<span class="sep">·</span>');
+    document.getElementById('sec-status').innerHTML = secStatusStrip(d, last);
+    const head = document.getElementById('sec-status-id');
+    if (head) head.innerHTML = secStatusHead(d);
     const btn = document.getElementById('sec-run-btn');
     if (btn) btn.disabled = _sec.running;
     const lastErr = last && last.errors && last.errors.length ? last.errors[0] : '';
@@ -274,7 +307,7 @@ function secSyncToggles() {
     [['secToggleSettings', 'sec-settings'], ['secToggleCoverage', 'sec-coverage'], ['secToggleAttack', 'sec-attack']].forEach(([act, id]) => {
         const panel = document.getElementById(id);
         const on = !!panel && !panel.classList.contains('hidden');
-        document.querySelectorAll(`.al-bar-right [data-act="${act}"]`).forEach(b => {
+        document.querySelectorAll(`#sec-status-card [data-act="${act}"]`).forEach(b => {
             b.classList.toggle('is-on', on);
             b.setAttribute('aria-pressed', on ? 'true' : 'false');
             b.setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -282,8 +315,16 @@ function secSyncToggles() {
     });
 }
 
+// one panel at a time under the status card (owner 2026-11-28: "這幾個一次只能切換顯示一個"); opening
+// one closes the others, and the CSS drops it down into place
+const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-attack'];
+function secOnlyPanel(id) {
+    SEC_PANELS.forEach(p => { if (p !== id) { const o = document.getElementById(p); if (o) o.classList.add('hidden'); } });
+}
+
 function secToggleCoverage() {
     const el = document.getElementById('sec-coverage');
+    if (el.classList.contains('hidden')) secOnlyPanel('sec-coverage');
     el.classList.toggle('hidden');
     secRenderCoverage();
     secSyncToggles();
@@ -348,6 +389,7 @@ function secAttackChips(list) {
 
 async function secToggleAttack() {
     const el = document.getElementById('sec-attack');
+    if (el.classList.contains('hidden')) secOnlyPanel('sec-attack');
     el.classList.toggle('hidden');
     secSyncToggles();
     if (el.classList.contains('hidden')) return;
@@ -372,6 +414,7 @@ async function secToggleAttack() {
 
 function secToggleSettings() {
     const el = document.getElementById('sec-settings');
+    if (el.classList.contains('hidden')) secOnlyPanel('sec-settings');
     el.classList.toggle('hidden');
     if (!el.classList.contains('hidden')) secRenderSettings();
     secSyncToggles();
@@ -396,36 +439,53 @@ function secRenderSettings() {
                 <input type="number" class="sec-det-blocked" min="1" value="${esc(x.blocked_min_count)}" title="${esc(t('sec_default_is').replace('{v}', x.default_blocked_min_count))}"></label>` : ''}</td>
         <td><input type="text" class="sec-det-ex" value="${esc(x.exclude)}" placeholder="${esc(t('sec_exclude_ph'))}"></td>
     </tr>`).join('');
+    // grouped like a settings page (owner 2026-11-28: "設定區 做得不好看", "欄位標題換行 不好看"):
+    // a title and one line on the left, the fields on the right; the ids are the same as before
+    const sw = (id, on, label) => `<label class="tgl-switch sec-set-sw"><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}>`
+        + `<span class="tgl-track" aria-hidden="true"></span><span class="tgl-label">${esc(label)}</span></label>`;
+    const fld = (label, control, cls) => `<div class="sec-set-f${cls ? ' ' + cls : ''}"><label title="${esc(label)}">${esc(label)}</label>${control}</div>`;
+    const group = (title, hint, body) => `<section class="sec-set-g"><div class="sec-set-h"><h4>${esc(title)}</h4>`
+        + `${hint ? `<p>${esc(hint)}</p>` : ''}</div><div class="sec-set-b">${body}</div></section>`;
+    const aiOn = d.ai && d.ai.analysis_enabled;
     document.getElementById('sec-settings').innerHTML = `
         ${secPanelHead(t('sec_settings_title'), 'secToggleSettings')}
         <p class="text-muted fs-085">${esc(t('sec_settings_help'))}</p>
-        <div class="sec-form">
-            <label class="sec-chk sec-enable"><input type="checkbox" id="sec-s-enabled" ${s.enabled ? 'checked' : ''}> ${esc(t('sec_s_enabled'))}</label>
-            <div><label>${esc(t('al_server'))}</label><select id="sec-s-server">${servers}</select></div>
-            <div><label>${esc(t('sec_s_interval'))}</label>${num('sec-s-interval', s.interval_minutes, 5, 1440)}</div>
-            <div><label>${esc(t('sec_s_window'))}</label>${num('sec-s-window', s.window_minutes, 5, 1440)}</div>
-            <div><label>${esc(t('sec_s_notify'))}</label><select id="sec-s-notify">${sevs}</select></div>
-            <div><label>${esc(t('sec_s_renotify'))}</label>${num('sec-s-renotify', s.renotify_hours, 1, 720)}</div>
-            <div><label>${esc(t('sec_s_reopen'))}</label>${num('sec-s-reopen', s.reopen_hours, 1, 720)}</div>
-            <div><label>${esc(t('sec_s_new_days'))}</label>${num('sec-s-newdays', s.new_days, 1, 365)}</div>
-            <div><label>${esc(t('sec_s_retention'))}</label>${num('sec-s-retention', s.retention_days, 7, 3650)}</div>
-            <div class="sec-wide"><label>${esc(t('sec_s_exclude'))}</label><input type="text" id="sec-s-exclude" value="${esc(s.exclude_query)}" placeholder="${esc(t('sec_exclude_ph'))}"></div>
-            <label class="sec-chk sec-enable"><input type="checkbox" id="sec-s-ai-auto" ${s.ai_auto ? 'checked' : ''}> ${esc(t('sec_s_ai_auto'))}</label>
-            <div><label>${esc(t('sec_s_ai_min'))}</label><select id="sec-s-ai-min">${aiSevs}</select></div>
-            <div><label>${esc(t('sec_s_ai_max'))}</label>${num('sec-s-ai-max', s.ai_auto_max_per_run, 1, 10)}</div>
-            <div class="sec-wide"><label>${esc(t('sec_s_ai_notify'))}</label>${['malicious', 'suspicious'].map(v => `<label class="sec-chk sec-ai-nv"><input type="checkbox" class="sec-ai-notify" value="${v}" ${(s.ai_notify_verdicts || []).includes(v) ? 'checked' : ''}> ${esc(t('sec_ai_v_' + v))}</label>`).join('')}</div>
-            <div class="sec-wide text-muted fs-08">${esc(t(d.ai && d.ai.analysis_enabled ? 'sec_s_ai_note' : 'sec_s_ai_off'))}</div>
-            <label class="sec-chk sec-enable"><input type="checkbox" id="sec-s-dg" ${s.digest_enabled ? 'checked' : ''}> ${esc(t('dg_enable'))}</label>
-            <div><label>${esc(t('dg_cron'))}</label><input type="text" id="sec-s-dg-cron" maxlength="100" value="${esc(s.digest_cron || '0 8 * * 1')}">
-                <div class="text-muted fs-08">${esc(typeof cronHuman === 'function' ? cronHuman(s.digest_cron || '0 8 * * 1') : '')}</div></div>
-            <div class="sec-wide"><button type="button" class="btn-sm btn-secondary" data-act="secDigestPreview">${icon('eye', 14)} ${esc(t('dg_preview'))}</button>
-                <button type="button" class="btn-sm btn-secondary" data-act="secDigestSend">${icon('bell', 14)} ${esc(t('dg_send'))}</button>
-                <div class="text-muted fs-08">${esc(t('dg_help'))}</div>
-                <pre class="sec-dg-preview hidden" id="sec-dg-preview"></pre></div>
+        <div class="sec-set">
+        ${group(t('sec_grp_schedule'), t('sec_grp_schedule_d'), `${sw('sec-s-enabled', s.enabled, t('sec_s_enabled'))}
+            <div class="sec-set-grid">
+                ${fld(t('al_server'), `<select id="sec-s-server">${servers}</select>`)}
+                ${fld(t('sec_s_interval'), num('sec-s-interval', s.interval_minutes, 5, 1440))}
+                ${fld(t('sec_s_window'), num('sec-s-window', s.window_minutes, 5, 1440))}
+            </div>`)}
+        ${group(t('sec_grp_notify'), t('sec_grp_notify_d'), `<div class="sec-set-grid">
+                ${fld(t('sec_s_notify'), `<select id="sec-s-notify">${sevs}</select>`)}
+                ${fld(t('sec_s_renotify'), num('sec-s-renotify', s.renotify_hours, 1, 720))}
+            </div>`)}
+        ${group(t('sec_grp_events'), t('sec_grp_events_d'), `<div class="sec-set-grid">
+                ${fld(t('sec_s_reopen'), num('sec-s-reopen', s.reopen_hours, 1, 720))}
+                ${fld(t('sec_s_new_days'), num('sec-s-newdays', s.new_days, 1, 365))}
+                ${fld(t('sec_s_retention'), num('sec-s-retention', s.retention_days, 7, 3650))}
+                ${fld(t('sec_s_exclude'), `<input type="text" id="sec-s-exclude" value="${esc(s.exclude_query)}" placeholder="${esc(t('sec_exclude_ph'))}">`, 'sec-set-wide')}
+            </div>`)}
+        ${group(t('sec_grp_ai'), t(aiOn ? 'sec_s_ai_note' : 'sec_s_ai_off'), `${sw('sec-s-ai-auto', s.ai_auto, t('sec_s_ai_auto'))}
+            <div class="sec-set-grid">
+                ${fld(t('sec_s_ai_min'), `<select id="sec-s-ai-min">${aiSevs}</select>`)}
+                ${fld(t('sec_s_ai_max'), num('sec-s-ai-max', s.ai_auto_max_per_run, 1, 10))}
+                <div class="sec-set-f sec-set-wide"><label>${esc(t('sec_s_ai_notify'))}</label><div class="sec-set-checks">${['malicious', 'suspicious'].map(v =>
+                    `<label class="sec-chk sec-ai-nv"><input type="checkbox" class="sec-ai-notify" value="${v}" ${(s.ai_notify_verdicts || []).includes(v) ? 'checked' : ''}> ${esc(t('sec_ai_v_' + v))}</label>`).join('')}</div></div>
+            </div>`)}
+        ${group(t('sec_grp_digest'), t('dg_help'), `${sw('sec-s-dg', s.digest_enabled, t('dg_enable'))}
+            <div class="sec-set-grid">
+                ${fld(t('dg_cron'), `<input type="text" id="sec-s-dg-cron" maxlength="100" value="${esc(s.digest_cron || '0 8 * * 1')}">
+                    <div class="sec-set-note">${esc(typeof cronHuman === 'function' ? cronHuman(s.digest_cron || '0 8 * * 1') : '')}</div>`)}
+                <div class="sec-set-f sec-set-btns"><button type="button" class="btn-sm btn-secondary" data-act="secDigestPreview">${icon('eye', 14)} ${esc(t('dg_preview'))}</button>
+                    <button type="button" class="btn-sm btn-secondary" data-act="secDigestSend">${icon('bell', 14)} ${esc(t('dg_send'))}</button></div>
+            </div>
+            <pre class="sec-dg-preview hidden" id="sec-dg-preview"></pre>`)}
+        ${group(t('sec_grp_detectors'), t('sec_grp_detectors_d'), `<div class="table-wrap"><table class="sec-det-table"><thead><tr><th>${esc(t('sec_th_detector'))}</th>
+            <th>${esc(t('sec_s_min_count'))}</th><th>${esc(t('sec_s_det_exclude'))}</th></tr></thead><tbody>${dets}</tbody></table></div>`)}
         </div>
-        <div class="table-wrap"><table class="sec-det-table"><thead><tr><th>${esc(t('sec_th_detector'))}</th>
-            <th>${esc(t('sec_s_min_count'))}</th><th>${esc(t('sec_s_det_exclude'))}</th></tr></thead><tbody>${dets}</tbody></table></div>
-        <div class="sec-save-row"><button class="btn-primary" data-act="secSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>
+        <div class="sec-save-row sec-set-save"><button class="btn-primary" data-act="secSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>
         ${typeof fmPanelHtml === 'function' ? fmPanelHtml() : ''}`;
     if (typeof initCustomSelects === 'function') initCustomSelects();
 }

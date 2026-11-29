@@ -26,9 +26,28 @@ Technical Capabilities:
 - Time snapshot for batch queries to prevent time drift
 
 Author: Jason Cheng (Jason Tools)
-Version: 1.12.0
+Version: 1.13.0
 License: MIT
 Repository: https://github.com/jasoncheng7115/jasontools-mcp
+
+Changes in 1.13.0:
+- New aggregate_logs: group by 1-3 fields (or timestamp buckets) with count, card, min, max,
+  sum, avg, latest, percentile, stddev, sortable by a metric (POST /search/aggregate). Rows are
+  capped at GRAYLOG_AGG_MAX_ROWS (10000) and time buckets at GRAYLOG_AGG_MAX_TIME_BUCKETS (500,
+  the interval is widened); min/max/latest of timestamp are returned as Asia/Taipei time.
+- New discover_fields: fields of a query's messages (presence, distinct values, text/keyword/
+  number), exact counts of status-like keyword fields, and where a keyword lives with
+  ready-to-use queries and counts.
+- Zero-result hints: when a search/statistics tool matches nothing, it adds zero_result_hints:
+  the condition that empties the result, unknown or empty fields with similar names, keyword
+  case mismatches (action:blocked -> action:"Blocked") and words that are the value of another
+  field, each with a corrected query and its count. Limited to GRAYLOG_ZERO_HINT_MAX_CALLS (10)
+  and GRAYLOG_ZERO_HINT_SECONDS (20); GRAYLOG_ZERO_HINTS=0 turns it off.
+- analyze_source_distribution uses an exact server-side pivot instead of a ~25k sample (the
+  ranking could be wrong); sampling is only the fallback.
+- Total counts come from one pivot request (zero included) instead of up to three count
+  endpoints; get_log_sample and search_logs_paginated skip the message search when it is 0.
+- list_event_notifications masks emails, URLs and IPs in titles too.
 
 Changes in 1.12.0:
 - get_log_statistics and get_log_level_analysis use server-side aggregation (exact counts
@@ -224,6 +243,7 @@ import time
 from typing import Any, Dict, List, Optional, Union
 from datetime import datetime, timedelta, timezone
 import csv
+import difflib
 import io
 from collections import Counter, defaultdict
 import re
@@ -238,7 +258,7 @@ from mcp.types import Resource, Tool, TextContent, ImageContent, EmbeddedResourc
 import mcp.types as types
 
 # Version information
-__version__ = "1.12.0"
+__version__ = "1.13.0"
 __author__ = "Jason Cheng (Jason Tools) - AI Collaboration"
 __license__ = "MIT"
 
@@ -946,9 +966,12 @@ class GraylogClient:
             }
 
     async def _aggregate_counts(self, query: str, timerange: Dict,
-                                row_groups: List[Dict], streams: List[str]) -> tuple:
-        """Return grouped counts and a separate full-query total, without sampling."""
+                                row_groups: Optional[List[Dict]], streams: List[str]) -> tuple:
+        """Return grouped counts and a separate full-query total, without sampling.
+
+        row_groups=None sends only the total pivot and returns (None, total)."""
         query_id, grouped_id, total_id = (str(uuid4()) for _ in range(3))
+        pivots = ((total_id, []),) if row_groups is None else ((grouped_id, row_groups), (total_id, []))
         search = {
             "id": query_id,
             "query": {"type": "elasticsearch", "query_string": query},
@@ -957,7 +980,7 @@ class GraylogClient:
                 "id": search_id, "type": "pivot", "row_groups": groups,
                 "column_groups": [], "series": [{"type": "count", "id": "count()"}],
                 "rollup": True
-            } for search_id, groups in ((grouped_id, row_groups), (total_id, []))]
+            } for search_id, groups in pivots]
         }
         if streams:
             search["filter"] = {"type": "or", "filters": [
@@ -972,10 +995,10 @@ class GraylogClient:
                 if result.get("errors"):
                     raise GraylogError(str(result["errors"]))
                 search_types = result["search_types"]
-                for search_id in (grouped_id, total_id):
+                for search_id, _ in pivots:
                     if search_types[search_id].get("errors"):
                         raise GraylogError(str(search_types[search_id]["errors"]))
-                grouped = search_types[grouped_id]
+                grouped = None if row_groups is None else search_types[grouped_id]
                 total_rows = search_types[total_id]["rows"]
                 # A no-group pivot has one count row, regardless of its source label.
                 if len(total_rows) != 1:
@@ -1030,7 +1053,21 @@ class GraylogClient:
         else:
             timerange = self._build_timerange(from_time, to_time)
         
-        # Stops at the first non-zero count. On Graylog 7.2 GET /search/universal/relative
+        # One server-side pivot gives the exact total, zero included, in one request.
+        self._last_count_exact = False
+        pivot_error = None
+        try:
+            _, total = await self._aggregate_counts(query_string, timerange, None, streams or [])
+            self._last_count_api_failed = False
+            self._last_count_error = None
+            self._last_count_exact = True
+            logger.info(f"Accurate count (pivot): {total}")
+            return total
+        except Exception as e:
+            pivot_error = e
+            logger.warning(f"Pivot count failed, trying count endpoints: {e}")
+
+        # Fallback. Stops at the first non-zero count. On Graylog 7.2 GET /search/universal/relative
         # answers and POST /views/search/messages gives 415; an endpoint that answers
         # 404/405/415 is skipped for that server from then on.
         count_strategies = [
@@ -1042,7 +1079,7 @@ class GraylogClient:
         max_count = 0
         successful_strategies = []
         all_failed_with_error = True
-        last_count_error = None
+        last_count_error = pivot_error
 
         for strategy_name, strategy_func in count_strategies:
             if (self.host, strategy_name) in _UNSUPPORTED_COUNT_STRATEGIES:
@@ -2346,7 +2383,7 @@ def _all_tools() -> List[Tool]:
         ),
         Tool(
             name="analyze_source_distribution",
-            description="Rank log sources (hosts/devices) by volume. Returns: top_sources[] with {source, count, percentage}. Use to identify noisiest or quietest sources.",
+            description="Rank log sources (hosts/devices) by exact volume over the whole range. Returns: top_sources[] with {source, count, pct}. Use to identify noisiest sources. Falls back to sampling if aggregation fails.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -2405,6 +2442,56 @@ def _all_tools() -> List[Tool]:
             }
         ),
 
+        Tool(
+            name="aggregate_logs",
+            description=("Exact server-side aggregation: group by 1-3 fields (or 'timestamp' with an interval for time buckets) "
+                         "and compute metrics per group: count, card (distinct values), min, max, sum, avg, latest, percentile, stddev. "
+                         "Ex: per source IP the count, distinct users and first/last seen = group_by ['src_ip'], metrics "
+                         "[{function:'count',sort:'desc'},{function:'card',field:'user'},{function:'min',field:'timestamp'},{function:'max',field:'timestamp'}]. "
+                         "Returns columns[] and rows[] (arrays in column order). Rows are capped at 10000 and time buckets at 500 "
+                         "(the interval is widened automatically)."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Graylog query (Lucene syntax)", "default": "*"},
+                    "range_from": {"type": "string", "description": "Start time. Ex: 'now-1h', 'now-24h' or UTC '...Z'", "default": "now-1h"},
+                    "range_to": {"type": "string", "description": "End time", "default": "now"},
+                    "streams": {"type": "array", "description": "Stream IDs or names to filter", "items": {"type": "string"}, "default": []},
+                    "group_by": {"type": "array", "minItems": 1, "maxItems": 3,
+                                 "description": "1-3 fields. A string, or {field, limit} (limit = top values, default 10), or {field:'timestamp', interval:'1h'} ('auto' for about 60 buckets).",
+                                 "items": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {
+                                     "field": {"type": "string"}, "limit": {"type": "integer"},
+                                     "interval": {"type": "string"}}, "required": ["field"]}]}},
+                    "metrics": {"type": "array", "maxItems": 10,
+                                "description": "Default [{function:'count'}]. Each {function, field, percentile (for percentile, default 95), sort:'asc'|'desc'}.",
+                                "items": {"type": "object", "properties": {
+                                    "function": {"type": "string", "enum": ["count", "card", "min", "max", "sum", "avg", "latest", "percentile", "stddev"]},
+                                    "field": {"type": "string"}, "percentile": {"type": "number"},
+                                    "sort": {"type": "string", "enum": ["asc", "desc"]}}, "required": ["function"]}}
+                },
+                "required": ["group_by"],
+                "additionalProperties": False
+            }
+        ),
+        Tool(
+            name="discover_fields",
+            description=("Call BEFORE writing field conditions. For a query, samples messages and returns their fields "
+                         "(presence %, distinct values, text/keyword/number), exact value counts of status-like keyword fields, "
+                         "and, with 'keyword', which fields hold that word and how (exact value, text word, part of a value) "
+                         "with ready-to-use queries and their counts. Keyword fields are exact and case-sensitive."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Graylog query that selects the messages, e.g. 'source:dns01'", "default": "*"},
+                    "keyword": {"type": "string", "description": "Optional word to locate, e.g. 'blocked' (any case)"},
+                    "range_from": {"type": "string", "description": "Start time", "default": "now-1h"},
+                    "range_to": {"type": "string", "description": "End time", "default": "now"},
+                    "streams": {"type": "array", "description": "Stream IDs or names to filter", "items": {"type": "string"}, "default": []},
+                    "sample_size": {"type": "integer", "description": "Messages to sample (10-200)", "default": 50, "maximum": 200}
+                },
+                "additionalProperties": False
+            }
+        ),
         # === Message retrieval tools (return raw log messages) ===
         Tool(
             name="get_log_sample",
@@ -2600,7 +2687,7 @@ def _all_tools() -> List[Tool]:
         ),
         Tool(
             name="list_event_notifications",
-            description="Read-only list of event notifications: id, title, type and which event definitions use each. Recipients, URLs, tokens, passwords and headers are never returned; only whether they are set.",
+            description="Read-only list of event notifications: id, title, type and which event definitions use each. Recipients, URLs, tokens, passwords and headers are never returned; only whether they are set. Emails, URLs and IPs in titles and descriptions are masked.",
             inputSchema={"type": "object", "properties": {}, "additionalProperties": False}
         ),
         Tool(
@@ -2699,6 +2786,7 @@ async def handle_call_tool(name: str, arguments: dict) -> List[Union[types.TextC
     token = _query_rewrites.set(rewrites)
     try:
         result = await execute_tool(name, arguments)
+        await _attach_zero_hints(name, arguments, result)
         if isinstance(result, dict) and rewrites:
             result["query_rewritten"] = {
                 "note": ("The query searched every field and hit OpenSearch's 2048 limit; "
@@ -3088,6 +3176,580 @@ def _aggregate_time_patterns(rows: List[Dict], five_minute: bool) -> Dict:
     return result
 
 
+# ---------------------------------------------------------------- aggregation, query help
+# Graylog's default mapping analyzes only these string fields (case-insensitive word match);
+# every other string field is a keyword: whole value, case-sensitive.
+_TEXT_FIELDS = {"message", "full_message", "source"}
+_QUERY_RULES = ("Only message, full_message and source are analyzed text (case-insensitive word match). "
+                "Other string fields are keywords: the whole value must match, case-sensitive "
+                "(action:Blocked, not action:blocked). Bare words are case-sensitive on keyword fields.")
+AGG_MAX_ROWS = _env_int("GRAYLOG_AGG_MAX_ROWS", 10000)        # OpenSearch search.max_buckets is 65535
+AGG_MAX_TIME_BUCKETS = _env_int("GRAYLOG_AGG_MAX_TIME_BUCKETS", 500)
+_AGG_FUNCTIONS = ("count", "card", "min", "max", "sum", "avg", "latest", "percentile", "stddev")
+_TIMEUNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "M": 2592000}
+_TIMEUNIT_LADDER = ["1s", "5s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "2h", "3h",
+                    "6h", "12h", "1d", "1w", "1M"]
+_TAIPEI = timezone(timedelta(hours=8))
+
+
+def _timeunit_seconds(unit: str) -> int:
+    m = re.fullmatch(r"(\d+)([smhdwM])", str(unit or ""))
+    if not m or int(m.group(1)) < 1:
+        raise GraylogError(f"Invalid interval '{unit}'. Use e.g. '5m', '1h', '1d' (s, m, h, d, w, M).")
+    return int(m.group(1)) * _TIMEUNIT_SECONDS[m.group(2)]
+
+
+def _fit_timeunit(unit: str, range_seconds: int) -> str:
+    """Return unit, widened along the ladder so the range has at most AGG_MAX_TIME_BUCKETS buckets."""
+    if not range_seconds or range_seconds / _timeunit_seconds(unit) <= AGG_MAX_TIME_BUCKETS:
+        return unit
+    for candidate in _TIMEUNIT_LADDER:
+        if range_seconds / _timeunit_seconds(candidate) <= AGG_MAX_TIME_BUCKETS:
+            return candidate
+    return _TIMEUNIT_LADDER[-1]
+
+
+def _auto_timeunit(range_seconds: int) -> str:
+    """About 60 buckets for the range."""
+    if not range_seconds:
+        return "1d"
+    for candidate in _TIMEUNIT_LADDER:
+        if range_seconds / _timeunit_seconds(candidate) <= 60:
+            return candidate
+    return _TIMEUNIT_LADDER[-1]
+
+
+def _metric_name(metric: Dict) -> str:
+    field = metric.get("field")
+    if metric["function"] == "percentile":
+        return f"percentile({field},{metric.get('configuration', {}).get('percentile')})"
+    return f"{metric['function']}({field})" if field else f"{metric['function']}()"
+
+
+def _epoch_ms_to_taipei(value):
+    try:
+        return datetime.fromtimestamp(float(value) / 1000, _TAIPEI).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return value
+
+
+async def _run_aggregate(client, arguments: Dict) -> Dict:
+    """aggregate_logs: up to 3 group-by fields and several metrics via POST /search/aggregate."""
+    query = normalize_query_string(arguments.get("query", "*")) or "*"
+    range_from = arguments.get("range_from", "now-1h")
+    range_to = arguments.get("range_to", "now")
+    streams = arguments.get("streams") or []
+    timerange = client._build_timerange(range_from, range_to)
+    range_seconds = timerange.get("range_seconds") or 0
+    notes = []
+
+    group_by = arguments.get("group_by") or []
+    if isinstance(group_by, (str, dict)):
+        group_by = [group_by]
+    if not 1 <= len(group_by) <= 3:
+        raise GraylogError("group_by needs 1 to 3 fields. For a plain total use get_log_statistics.")
+    groupings, time_buckets = [], 1
+    for item in group_by:
+        g = {"field": item} if isinstance(item, str) else dict(item)
+        field = str(g.get("field") or "").strip()
+        if not field:
+            raise GraylogError("Each group_by entry needs a field name.")
+        if field == "timestamp":
+            unit = str(g.get("interval") or "auto")
+            unit = _auto_timeunit(range_seconds) if unit == "auto" else unit
+            fitted = _fit_timeunit(unit, range_seconds)
+            if fitted != unit:
+                notes.append(f"Interval {unit} would give more than {AGG_MAX_TIME_BUCKETS} buckets; used {fitted}.")
+            groupings.append({"field": "timestamp", "timeunit": fitted})
+            time_buckets = (math.ceil(range_seconds / _timeunit_seconds(fitted)) + 1) if range_seconds else AGG_MAX_TIME_BUCKETS
+        else:
+            try:
+                limit = int(g.get("limit", 10) or 10)
+            except (TypeError, ValueError):
+                raise GraylogError(f"group_by limit for '{field}' must be a number.")
+            groupings.append({"field": field, "limit": max(1, min(limit, AGG_MAX_ROWS))})
+    # Keep the worst-case row count within AGG_MAX_ROWS by trimming the last value groups first.
+    value_groups = [g for g in groupings if "limit" in g]
+    for g in reversed(value_groups):
+        others = time_buckets * math.prod(x["limit"] for x in value_groups if x is not g)
+        allowed = max(1, AGG_MAX_ROWS // max(others, 1))
+        if g["limit"] > allowed:
+            notes.append(f"group_by '{g['field']}' limit lowered from {g['limit']} to {allowed} (max {AGG_MAX_ROWS} rows).")
+            g["limit"] = allowed
+
+    metrics = []
+    for item in arguments.get("metrics") or [{"function": "count"}]:
+        m = {"function": item} if isinstance(item, str) else dict(item)
+        fn = str(m.get("function") or "").lower()
+        if fn not in _AGG_FUNCTIONS:
+            raise GraylogError(f"Unknown metric function '{fn}'. Use one of: {', '.join(_AGG_FUNCTIONS)}.")
+        metric = {"function": fn}
+        if fn != "count" or m.get("field"):
+            if not m.get("field"):
+                raise GraylogError(f"Metric '{fn}' needs a field.")
+            metric["field"] = str(m["field"])
+        if fn == "percentile":
+            metric["configuration"] = {"percentile": float(m.get("percentile", 95))}
+        if m.get("sort") in ("asc", "desc"):
+            metric["sort"] = m["sort"]
+        metrics.append(metric)
+    if len(metrics) > 10:
+        raise GraylogError("At most 10 metrics per call.")
+    if not any("sort" in m for m in metrics) and not any(g["field"] == "timestamp" for g in groupings):
+        metrics[0]["sort"] = "desc"
+
+    body = {"query": query, "timerange": client._build_api_timerange(timerange),
+            "group_by": groupings, "metrics": metrics}
+    if streams:
+        body["streams"] = streams
+    response = await client.post("/search/aggregate", body)
+    if not isinstance(response, dict) or "datarows" not in response:
+        raise GraylogError(f"Unexpected aggregate response: {str(response)[:300]}")
+
+    columns = []
+    for col in response.get("schema", []):
+        if col.get("column_type") == "grouping":
+            columns.append(col.get("field"))
+        else:
+            columns.append(_metric_name({"function": col.get("function"), "field": col.get("field"),
+                                         "configuration": next((m.get("configuration", {}) for m in metrics
+                                                                if m["function"] == col.get("function")
+                                                                and m.get("field") == col.get("field")), {})}))
+    ts_metrics = {i for i, col in enumerate(response.get("schema", []))
+                  if col.get("column_type") == "metric" and col.get("field") == "timestamp"
+                  and col.get("function") in ("min", "max", "latest")}
+    rows, empty_rows = [], 0
+    n_groups = len(groupings)
+    for raw in response["datarows"][:AGG_MAX_ROWS]:
+        row = []
+        for i, value in enumerate(raw):
+            if i in ts_metrics and isinstance(value, (int, float)):
+                value = _epoch_ms_to_taipei(value)
+            elif isinstance(value, float) and value.is_integer():
+                value = int(value)
+            row.append(value)
+        if "(Empty Value)" in row[:n_groups]:
+            empty_rows += 1
+        rows.append(row)
+    if empty_rows:
+        notes.append("'(Empty Value)' rows are messages without that group field; their metrics other than count are 0. "
+                     "Check the field name with list_fields or discover_fields.")
+    if ts_metrics:
+        notes.append("min/max/latest of timestamp are shown as Asia/Taipei time.")
+    result = {
+        "columns": columns, "rows": rows, "row_count": len(rows),
+        "truncated": len(response["datarows"]) > AGG_MAX_ROWS,
+        "query": query, "time_range": {"from": range_from, "to": range_to}, "method": "aggregation",
+    }
+    eff = (response.get("metadata") or {}).get("effective_timerange")
+    if eff:
+        result["effective_timerange"] = {k: eff.get(k) for k in ("from", "to") if eff.get(k)}
+    if not rows:
+        result["total_count"] = 0
+    if notes:
+        result["notes"] = notes
+    return result
+
+
+def _split_top_level(query: str):
+    """Split a query into top-level clauses. Returns (clauses, simple) where simple is False
+    when OR appears at the top level (removing one clause would not isolate a culprit)."""
+    clauses, buf, depth, quote, i = [], [], 0, False, 0
+    text = query.strip()
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text):
+            buf.append(text[i:i + 2]); i += 2; continue
+        if ch == '"':
+            quote = not quote
+        elif not quote and ch in "([{":
+            depth += 1
+        elif not quote and ch in ")]}":
+            depth = max(depth - 1, 0)
+        if not quote and depth == 0 and ch.isspace():
+            if buf:
+                clauses.append("".join(buf)); buf = []
+            i += 1; continue
+        buf.append(ch); i += 1
+    if buf:
+        clauses.append("".join(buf))
+    simple = not any(c in ("OR", "||") for c in clauses)
+    merged, negate = [], False
+    for c in clauses:
+        if c in ("AND", "&&"):
+            continue
+        if c in ("NOT", "!"):
+            negate = True; continue
+        merged.append(("NOT " + c) if negate else c)
+        negate = False
+    return merged, simple
+
+
+def _parse_field_clause(clause: str):
+    """'field:value' -> (field, value, quoted); None for anything else."""
+    m = re.fullmatch(r"([A-Za-z0-9_@.\-]+):(\"(?:[^\"\\]|\\.)*\"|[^\s()\[\]{}]+)", clause)
+    if not m or m.group(1) in ("_exists_",):
+        return None
+    value = m.group(2)
+    quoted = value.startswith('"')
+    if quoted:
+        value = value[1:-1]
+    return m.group(1), value.replace("\\", ""), quoted
+
+
+def _norm_field(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _quote(value: str) -> str:
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _join_query(clauses: List[str]) -> str:
+    return " AND ".join(clauses) if clauses else "*"
+
+
+class _Budget:
+    def __init__(self, calls: int, seconds: float):
+        self.calls, self.deadline, self.used = calls, time.monotonic() + seconds, 0
+
+    def left(self) -> bool:
+        return self.used < self.calls and time.monotonic() < self.deadline
+
+    async def run(self, coro):
+        if not self.left():
+            coro.close()
+            return None
+        self.used += 1
+        try:
+            return await asyncio.wait_for(coro, max(self.deadline - time.monotonic(), 0.5))
+        except Exception as e:
+            logger.info("query hint check failed: %s", e)
+            return None
+
+
+async def _hint_count(client, budget, query, timerange, streams):
+    res = await budget.run(client._aggregate_counts(query, timerange, None, streams))
+    return None if res is None else res[1]
+
+
+async def _hint_terms(client, budget, query, timerange, streams, field, limit=500):
+    res = await budget.run(client._aggregate_counts(query, timerange, [{
+        "type": "values", "fields": [field], "limit": limit}], streams))
+    if res is None:
+        return None
+    return [(str(r["key"][0]), _pivot_count(r)) for r in res[0]["rows"]
+            if r.get("source") == "leaf" and r["key"][0] != "(Empty Value)"]
+
+
+async def _sample_full_messages(client, query, timerange, streams, limit=50):
+    """Newest messages with all their fields (gl2_* and streams dropped)."""
+    params = {"query": query or "*", "limit": limit, "sort": "timestamp:desc"}
+    if streams:
+        params["filter"] = "streams:" + ",".join(streams)
+    if timerange["type"] == "relative":
+        params["range"] = timerange["range"]
+        path = "/search/universal/relative"
+    else:
+        params["from"], params["to"] = timerange["from"], timerange["to"]
+        path = "/search/universal/absolute"
+    response = await client._make_request_with_retry("GET", path, params=params)
+    out = []
+    for item in (response or {}).get("messages", []) if isinstance(response, dict) else []:
+        msg = item.get("message") or {}
+        out.append({k: v for k, v in msg.items() if not k.startswith("gl2_") and k not in ("streams", "_id")})
+    return out
+
+
+async def _known_fields(client) -> set:
+    try:
+        result = await client.get("/system/fields")
+        return set(result.get("fields", [])) if isinstance(result, dict) else set()
+    except Exception:
+        return set()
+
+
+def _case_variants(word: str) -> List[str]:
+    seen = []
+    for v in (word, word.lower(), word.capitalize(), word.upper()):
+        if v and v not in seen:
+            seen.append(v)
+    return seen
+
+
+def _locate_word(messages: List[Dict], word: str, skip_fields=()) -> Dict[str, Counter]:
+    """field -> Counter of values that equal word (case-insensitive)."""
+    found = defaultdict(Counter)
+    w = word.lower()
+    for msg in messages:
+        for field, value in msg.items():
+            if field in skip_fields or field in _TEXT_FIELDS or field == "timestamp":
+                continue
+            if isinstance(value, str) and value.lower() == w:
+                found[field][value] += 1
+    return found
+
+
+async def _zero_result_hints(client, query: str, timerange: Dict, streams: List[str]) -> Optional[Dict]:
+    """Cheap checks that explain a zero-result query. Bounded by GRAYLOG_ZERO_HINT_* limits."""
+    budget = _Budget(_env_int("GRAYLOG_ZERO_HINT_MAX_CALLS", 10), _env_int("GRAYLOG_ZERO_HINT_SECONDS", 20))
+    started = time.monotonic()
+    clauses, simple = _split_top_level(query or "")
+    if not clauses or clauses == ["*"]:
+        return None
+    findings, culprit = [], None
+    positive = [c for c in clauses if not c.startswith("NOT ") and not c.startswith("-")]
+
+    # 1. Which clause empties the result? Remove each one and count.
+    if simple and len(positive) >= 2:
+        results = []
+        for c in positive[:5]:
+            rest = [x for x in clauses if x != c]
+            n = await _hint_count(client, budget, _join_query(rest), timerange, streams)
+            if n is not None:
+                results.append({"clause": c, "count_without_it": n})
+        results.sort(key=lambda r: r["count_without_it"], reverse=True)
+        if results and results[0]["count_without_it"] > 0:
+            culprit = results[0]["clause"]
+            findings.append({"type": "culprit", "clause": culprit,
+                             "count_without_it": results[0]["count_without_it"],
+                             "detail": "Removing this condition brings results back."})
+        elif results:
+            findings.append({"type": "no_single_culprit",
+                             "detail": "Removing any one condition still gives 0; check the time range and streams."})
+    elif simple and len(positive) == 1:
+        culprit = positive[0]
+    targets = [culprit] if culprit else positive[:2]
+
+    known = await _known_fields(client) if any(_parse_field_clause(t) for t in targets if t) else set()
+    for target in targets:
+        if not target:
+            continue
+        rest = _join_query([x for x in clauses if x != target])
+        parsed = _parse_field_clause(target)
+        word = None
+        if parsed:
+            field, value, _ = parsed
+            async def similar_fields(reason, detail):
+                pool = list(known)
+                similar = [f for f in pool if _norm_field(f) == _norm_field(field) and f != field]
+                similar += [f for f in difflib.get_close_matches(field, pool, n=6, cutoff=0.6)
+                            if f not in similar and f != field]
+                item = {"type": reason, "field": field, "similar_fields": similar[:5], "detail": detail}
+                for alt_field in similar[:2]:
+                    alt = f"{alt_field}:{value}" if any(ch in value for ch in "*?") else f"{alt_field}:{_quote(value)}"
+                    alt_query = _join_query([x if x != target else alt for x in clauses])
+                    n = await _hint_count(client, budget, alt_query, timerange, streams)
+                    if n:
+                        item.update({"suggested_query": alt_query, "suggested_count": n})
+                        break
+                findings.append(item)
+
+            if known and field not in known and field != "timestamp":
+                await similar_fields("unknown_field", f"No field named '{field}' exists in Graylog.")
+                continue
+            if field in _TEXT_FIELDS:
+                word = value
+            elif not any(ch in value for ch in "*?"):
+                # 2. Keyword field: is it a case mismatch? Read the field's real values.
+                terms = await _hint_terms(client, budget, rest, timerange, streams, field)
+                if terms:
+                    exact = [(v, n) for v, n in terms if v.lower() == value.lower() and v != value]
+                    contains = [(v, n) for v, n in terms if value.lower() in v.lower() and v.lower() != value.lower()]
+                    for v, n in exact[:2]:
+                        q = _join_query([x if x != target else f"{field}:{_quote(v)}" for x in clauses])
+                        findings.append({"type": "case_mismatch", "field": field, "given": value, "actual": v,
+                                         "suggested_query": q, "suggested_count": n,
+                                         "detail": f"'{field}' is a keyword field: exact, case-sensitive match."})
+                    if not exact and contains:
+                        findings.append({"type": "partial_value", "field": field, "given": value,
+                                         "values_containing_it": [{"value": v, "count": n} for v, n in contains[:5]],
+                                         "detail": f"'{field}' needs the whole value; these values contain '{value}'."})
+                    if not exact and not contains:
+                        word = value
+                        findings.append({"type": "value_not_in_field", "field": field, "given": value,
+                                         "top_values": [{"value": v, "count": n} for v, n in terms[:8]]})
+                elif terms == []:
+                    await similar_fields("field_empty", f"No message in range has '{field}' (with the other conditions).")
+        elif re.fullmatch(r"\"?[^\s:()\"*?]+\"?", target):
+            word = target.strip('"')
+        # 3. Is the word the whole value of some keyword field? Sample messages that contain it.
+        if word and len(word) >= 2 and budget.left():
+            probe = "(" + " OR ".join(_quote(v) for v in _case_variants(word)) + ")"
+            sample = await budget.run(_sample_full_messages(
+                client, _join_query([x for x in clauses if x != target] + [probe]), timerange, streams, 50))
+            if not sample:
+                sample = await budget.run(_sample_full_messages(client, rest, timerange, streams, 50))
+            located = _locate_word(sample or [], word)
+            for field, values in sorted(located.items(), key=lambda kv: -sum(kv[1].values()))[:3]:
+                actual = values.most_common(1)[0][0]
+                q = _join_query([x if x != target else f"{field}:{_quote(actual)}" for x in clauses])
+                n = await _hint_count(client, budget, q, timerange, streams)
+                if n:
+                    findings.append({"type": "value_in_other_field", "word": word, "field": field, "value": actual,
+                                     "suggested_query": q, "suggested_count": n,
+                                     "detail": f"'{word}' is the value of keyword field '{field}', not a word in the message."})
+    if not findings:
+        return None
+    return {"findings": findings, "rules": _QUERY_RULES, "checks_used": budget.used,
+            "seconds": round(time.monotonic() - started, 1)}
+
+
+_ZERO_HINT_TOOLS = {"get_log_statistics", "analyze_time_patterns", "analyze_source_distribution",
+                    "analyze_error_patterns", "get_log_level_analysis", "analyze_field_distribution",
+                    "get_log_sample", "search_logs_paginated", "search_messages_export", "aggregate_logs"}
+
+
+def _result_total(result: Dict):
+    if "total_count" in result:
+        return result["total_count"]
+    summary = result.get("summary")
+    if isinstance(summary, dict) and "total_events" in summary:
+        return summary["total_events"]
+    return None
+
+
+async def _attach_zero_hints(name: str, arguments: Dict, result) -> None:
+    """Add zero_result_hints to a tool result that matched nothing. Never raises."""
+    if (name not in _ZERO_HINT_TOOLS or not isinstance(result, dict) or result.get("error")
+            or _result_total(result) != 0 or os.environ.get("GRAYLOG_ZERO_HINTS", "1") == "0"):
+        return
+    try:
+        query = normalize_query_string(arguments.get("query", "*") or "*")
+        rng = result.get("time_range") or {}
+        client = get_graylog_client()
+        token = _query_rewrites.set(None)  # the checks' own rewrites are not the tool's
+        try:
+            async with client:
+                timerange = client._build_timerange(rng.get("from") or arguments.get("range_from", "now-5m"),
+                                                    rng.get("to") or arguments.get("range_to", "now"))
+                hints = await _zero_result_hints(client, query, timerange, arguments.get("streams") or [])
+        finally:
+            _query_rewrites.reset(token)
+        if hints:
+            result["zero_result_hints"] = hints
+    except Exception as e:
+        logger.info("zero-result hints skipped: %s", e)
+
+
+async def _discover_fields(client, arguments: Dict) -> Dict:
+    """discover_fields: what fields a query's messages have, status-like values, where a keyword lives."""
+    query = normalize_query_string(arguments.get("query", "*") or "*") or "*"
+    range_from = arguments.get("range_from", "now-1h")
+    range_to = arguments.get("range_to", "now")
+    streams = arguments.get("streams") or []
+    keyword = str(arguments.get("keyword") or "").strip().strip('"')
+    sample_size = max(10, min(int(arguments.get("sample_size", 50) or 50), 200))
+    timerange = client._build_timerange(range_from, range_to)
+
+    total_task = client._aggregate_counts(query, timerange, None, streams)
+    sample_task = _sample_full_messages(client, query, timerange, streams, sample_size)
+    (_, total), sample = await asyncio.gather(total_task, sample_task)
+    result = {"query": query, "time_range": {"from": range_from, "to": range_to},
+              "total_count": total, "sample_size": len(sample), "rules": _QUERY_RULES}
+    if not sample:
+        result["fields"] = []
+        return result
+
+    stats = {}
+    for msg in sample:
+        for field, value in msg.items():
+            st = stats.setdefault(field, {"present": 0, "values": Counter(), "numeric": True})
+            st["present"] += 1
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                st["numeric"] = False
+            st["values"][str(value)[:200]] += 1
+    fields = []
+    for field, st in stats.items():
+        if field == "timestamp":
+            kind = "date"
+        elif field in _TEXT_FIELDS:
+            kind = "text"
+        elif st["numeric"]:
+            kind = "number"
+        else:
+            kind = "keyword"
+        entry = {"field": field, "kind": kind, "present_pct": round(st["present"] / len(sample) * 100, 1),
+                 "distinct_in_sample": len(st["values"])}
+        if kind in ("keyword", "number") and len(st["values"]) <= 5:
+            entry["sample_values"] = [v for v, _ in st["values"].most_common(5)]
+        fields.append(entry)
+    fields.sort(key=lambda f: (-f["present_pct"], f["field"]))
+    result["fields"] = fields
+
+    # Status-like keyword fields: few distinct values in the sample. Exact counts over the range.
+    status = [f["field"] for f in fields if f["kind"] == "keyword" and f["present_pct"] >= 30
+              and 2 <= f["distinct_in_sample"] <= 8 and f["field"] not in ("source",)][:5]
+
+    async def exact_values(field):
+        grouped, _ = await client._aggregate_counts(query, timerange, [{
+            "type": "values", "fields": [field], "limit": 20}], streams)
+        return field, sorted(([str(r["key"][0]), _pivot_count(r)] for r in grouped["rows"]
+                              if r.get("source") == "leaf"), key=lambda kv: -kv[1])
+
+    if status:
+        pairs = await asyncio.gather(*(exact_values(f) for f in status), return_exceptions=True)
+        result["status_fields"] = [{"field": f, "values": [{"value": v, "count": n} for v, n in vals]}
+                                   for f, vals in (p for p in pairs if not isinstance(p, Exception))]
+
+    if keyword:
+        probe = "(" + " OR ".join(_quote(v) for v in _case_variants(keyword)) + ")"
+        token = _query_rewrites.set(None)  # the probe's own rewrite is not the caller's query
+        try:
+            hits = await _sample_full_messages(client, _join_query([query, probe]) if query != "*" else probe,
+                                               timerange, streams, sample_size)
+        except Exception as e:
+            logger.info("keyword sample failed: %s", e)
+            hits = []
+        finally:
+            _query_rewrites.reset(token)
+        kw = keyword.lower()
+        places = {}
+        for msg in hits or sample:
+            for field, value in msg.items():
+                if field == "timestamp" or value is None:
+                    continue
+                text = str(value)
+                low = text.lower()
+                if low == kw:
+                    how = "exact"
+                elif field in _TEXT_FIELDS and re.search(r"(?<![A-Za-z0-9])" + re.escape(kw) + r"(?![A-Za-z0-9])", low):
+                    how = "text"
+                elif kw in low and len(text) <= 60 and field not in _TEXT_FIELDS:
+                    how = "contains"
+                else:
+                    continue
+                key = (field, how)
+                places.setdefault(key, Counter())[text[:120]] += 1
+        located = []
+        rank = {"exact": 0, "text": 1, "contains": 2}
+        for (field, how), values in sorted(places.items(), key=lambda kv: (rank[kv[0][1]], -sum(kv[1].values())))[:8]:
+            item = {"field": field, "match": how, "messages_in_sample": sum(values.values())}
+            if how == "exact":
+                item["value"] = values.most_common(1)[0][0]
+                item["query"] = f"{field}:{_quote(item['value'])}"
+            elif how == "text":
+                item["query"] = f"{field}:{keyword.lower()}"
+            else:
+                item["values"] = [v for v, _ in values.most_common(3)]
+                item["note"] = "Keyword field: query the whole value, e.g. " + f"{field}:{_quote(item['values'][0])}"
+            located.append(item)
+        counted = [i for i in located if "query" in i][:5]
+        counts = await asyncio.gather(*(client._aggregate_counts(
+            i["query"] if query == "*" else f"({query}) AND {i['query']}", timerange, None, streams)
+            for i in counted), return_exceptions=True)
+        for item, res in zip(counted, counts):
+            if not isinstance(res, Exception):
+                item["count"] = res[1]
+                if query != "*":
+                    item["query"] = f"({query}) AND {item['query']}"
+        result["keyword"] = {"keyword": keyword, "found_in": located,
+                             "messages_with_keyword_in_sample": len(hits)}
+        if not located:
+            result["keyword"]["note"] = "Not found in the sampled messages; try a wider range or another spelling."
+    return result
+
+
 _EVENT_PRIORITY = {1: "low", 2: "normal", 3: "high", 4: "critical"}
 _EVENT_TEXT_MAX = 300
 
@@ -3353,7 +4015,8 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                         # Already an ID
                         resolved_streams.append(stream)
                     else:
-                        if name in ("find_silent_sources", "analyze_field_distribution", "analyze_time_patterns"):
+                        if name in ("find_silent_sources", "analyze_field_distribution", "analyze_time_patterns",
+                                    "analyze_source_distribution", "aggregate_logs", "discover_fields"):
                             raise GraylogError(f"Could not resolve stream name '{stream}' to ID")
                         logger.warning(f"Could not resolve stream name '{stream}' to ID")
                 
@@ -3492,8 +4155,36 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
             range_from = arguments.get("range_from", "now-5m")
             range_to = arguments.get("range_to", "now")
             streams = arguments.get("streams", [])
-            top_n = arguments.get("top_n", 30)
-            
+            top_n = min(int(arguments.get("top_n", 30) or 30), 100)
+
+            try:
+                timerange = client._build_timerange(range_from, range_to)
+                grouped, total = await client._aggregate_counts(query, timerange, [{
+                    "type": "values", "fields": ["source"], "limit": top_n}], streams)
+                top = [{"source": row["key"][0], "count": _pivot_count(row)}
+                       for row in grouped["rows"] if row.get("source") == "leaf"]
+                missing = sum(t["count"] for t in top if t["source"] == "(Empty Value)")
+                top = sorted((t for t in top if t["source"] != "(Empty Value)"),
+                             key=lambda t: t["count"], reverse=True)
+                for item in top:
+                    item["pct"] = round(item["count"] / total * 100, 2) if total else 0
+                shown = sum(t["count"] for t in top)
+                distribution = {
+                    "top_sources": top,
+                    "sources_shown": len(top),
+                    "other_sources_count": max(total - shown - missing, 0),
+                    "no_source_count": missing,
+                    "note": f"Exact counts over the whole range; top {top_n} sources shown.",
+                }
+                return {
+                    "source_distribution": distribution,
+                    "total_count": total, "sample_size": total,
+                    "query": query, "time_range": {"from": range_from, "to": range_to},
+                    "method": "aggregation"
+                }
+            except Exception as e:
+                logger.warning("Source aggregation failed; falling back to sampling: %s", e)
+
             try:
                 logger.info(f"FIXED Source Distribution Analysis for query: {query}")
                 
@@ -3531,6 +4222,7 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                 
                 return {
                     "source_distribution": source_analysis,
+                    "method": "sampling",
                     "total_count": accurate_total_count,
                     "sample_size": len(messages),
                     "query": query,
@@ -3771,6 +4463,22 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
             except Exception as e:
                 raise GraylogError(f"Failed to analyze field distribution for '{field_name}': {e}")
         
+        elif name == "aggregate_logs":
+            try:
+                return await _run_aggregate(client, arguments)
+            except GraylogError:
+                raise
+            except Exception as e:
+                raise GraylogError(f"Failed to aggregate: {e}")
+
+        elif name == "discover_fields":
+            try:
+                return await _discover_fields(client, arguments)
+            except GraylogError:
+                raise
+            except Exception as e:
+                raise GraylogError(f"Failed to discover fields: {e}")
+
         # ================ Sample query tools ================
         elif name == "get_log_sample":
             query = normalize_query_string(arguments.get("query", "*"))
@@ -3795,6 +4503,10 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                     else:
                         raise
                 
+                if accurate_total_count == 0 and getattr(client, "_last_count_exact", False):
+                    return {"messages": [], "total_count": 0, "returned": 0, "query": query,
+                            "time_range": {"from": range_from, "to": range_to}}
+
                 # Get sample data with error handling
                 messages = []
                 try:
@@ -3893,6 +4605,11 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                     else:
                         raise
                 
+                if accurate_total_count == 0 and getattr(client, "_last_count_exact", False):
+                    return {"messages": [], "total_count": 0, "offset": offset, "limit": limit,
+                            "returned": 0, "has_more": False, "query": query,
+                            "time_range": {"from": range_from, "to": range_to}}
+
                 # Calculate which time slice we need based on offset
                 page_size = 1000  # Smaller page size for real pagination
                 
@@ -4652,13 +5369,13 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                 rows = []
                 for item in notifications:
                     users = sorted(t for t in used_by.get(item.get("id"), []) if t)
-                    rows.append({"id": item.get("id"), "title": item.get("title"),
+                    rows.append({"id": item.get("id"), "title": _clip(_redact_text(item.get("title")), 200),
                                  "description": _clip(_redact_text(item.get("description")), 200) or None,
                                  **_notification_safe_config(item.get("config") or {}),
                                  "used_by_count": len(users), "used_by": users[:20]})
                 rows.sort(key=lambda r: str(r.get("title", "")).lower())
                 return {"total": total if total is not None else len(rows),
-                        "note": "Recipients, URLs, tokens, passwords, headers and templates are never returned; 'configured' lists only which settings are set. Emails, URLs and IPs in descriptions are masked.",
+                        "note": "Recipients, URLs, tokens, passwords, headers and templates are never returned; 'configured' lists only which settings are set. Emails, URLs and IPs in titles and descriptions are masked.",
                         "notifications": [{k: v for k, v in r.items() if v is not None} for r in rows]}
             except Exception as e:
                 raise GraylogError(f"Failed to list event notifications: {e}")

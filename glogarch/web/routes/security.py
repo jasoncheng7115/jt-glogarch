@@ -48,7 +48,8 @@ def _graylog_search_url(settings, server_name: str, query: str, first: str, last
     if f is None or t is None:
         return ""
     f, t = f - timedelta(minutes=5), t + timedelta(minutes=5)
-    q = urlencode({"q": query, "rangetype": "absolute",
+    from glogarch.ai.graylog_tools import _ALL_WILDCARD    # Graylog's search bar marks `*` as a parse error
+    q = urlencode({"q": "" if _ALL_WILDCARD.fullmatch(query or "") else query, "rangetype": "absolute",
                    "from": f.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                    "to": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")})
     return f"{base}/search?{q}"
@@ -491,12 +492,26 @@ def list_sigma(request: Request):
     rules = db.list_sigma_rules()
     # a rule taken from the SigmaHQ library links back to its source (DRL 1.1 credit)
     from glogarch.security.sigma_library import SOURCE_URL
-    paths = {e["sigma_id"]: e["path"] for e in db.list_sigma_library()} if any(r.get("origin") == "library" for r in rules) else {}
+    lib = {e["sigma_id"]: e for e in db.list_sigma_library()} if any(r.get("origin") == "library" for r in rules) else {}
+    # the source and the fields Graylog has never seen, read from the library entry (owner 2026-11-28:
+    # filter the installed rules like the library; "會因為欄位跟我 graylog 不一樣 判斷不出來嗎")
+    gl_fields = None
+    if lib:
+        import json as _json
+        try:
+            raw = db.sigma_library_meta().get("graylog_fields")
+            gl_fields = set(_json.loads(raw)) if raw else None
+        except ValueError:
+            gl_fields = None
     for r in rules:
         r["attack"] = techniques_for(f"sigma:{r['id']}", "", r["tags"])
         r.pop("yaml", None)
-        p = paths.get(r.get("sigma_id")) if r.get("origin") == "library" else None
+        e = lib.get(r.get("sigma_id")) if r.get("origin") == "library" else None
+        p = e.get("path") if e else None
         r["source_url"] = SOURCE_URL.format(path=p) if p else None
+        r["product"] = (e.get("product") or e.get("category") or e.get("service")) if e else None
+        r["missing_fields"] = ([f for f in e.get("fields") or [] if f not in gl_fields]
+                               if e and gl_fields is not None else None)
     return {"rules": rules, "field_map": cfg.sigma_field_map, "max_rules": cfg.sigma_max_rules,
             "enabled": sum(1 for r in rules if r["enabled"])}
 
@@ -706,9 +721,12 @@ def sigma_library(request: Request, q: str = "", product: str = "", level: str =
     added = {r["sigma_id"]: r["id"] for r in db.list_sigma_rules() if r.get("sigma_id")}
     entries = db.list_sigma_library()
     products: dict[str, int] = {}
+    installed: dict[str, int] = {}
     for e in entries:
         k = e.get("product") or e.get("category") or e.get("service") or "-"
         products[k] = products.get(k, 0) + 1
+        if e["sigma_id"] in added:
+            installed[k] = installed.get(k, 0) + 1
     ql = q.strip().lower()[:200]
     state = state if state in _LIB_STATES else "all"
 
@@ -748,7 +766,8 @@ def sigma_library(request: Request, q: str = "", product: str = "", level: str =
                          "auto_update": cfg.sigma_library_auto_update},
             "packages": [{"id": k, "about": v["about"]} for k, v in PACKAGES.items()],
             "license": LICENSE, "license_url": LICENSE_URL,
-            "products": sorted(products.items(), key=lambda x: (-x[1], x[0])),
+            # [source, rules, installed] (owner 2026-11-28: the menu also says how many are installed)
+            "products": [[k, n, installed.get(k, 0)] for k, n in sorted(products.items(), key=lambda x: (-x[1], x[0]))],
             "total": len(hits), "offset": offset,
             "items": [_library_view(e, gl_fields, added) for e in hits[offset:offset + limit]]}
 
@@ -919,6 +938,23 @@ def risk(request: Request, days: int = 7):
     incs = db.security_incidents_since(datetime.utcnow() - timedelta(days=days))
     ranked = score_entities(incs, db.list_security_assets(), db.latest_security_verdicts([i["id"] for i in incs]),
                             ti=matcher_for(_settings(request), db))
+    # each row links to its logs in Graylog (owner 2026-11-28: "要怎麼點去看對應 log"): the entity's own field
+    # and value over the span of its incidents, on the server most of them came from
+    by_id = {i["id"]: i for i in incs}
+    settings = _settings(request)
+    for r in ranked:
+        mine = [by_id[p["incident"]] for p in r.get("parts", []) if p.get("incident") in by_id]
+        r["incident_ids"] = [i["id"] for i in mine]
+        field, ent = r.get("entity_field") or "", r.get("entity") or ""
+        servers = [i.get("server", "") for i in mine]
+        if not (field and ent and mine and re.fullmatch(r"[A-Za-z0-9_.@-]+", field)):
+            r["graylog_url"] = ""
+            continue
+        val = ent.replace("\\", "\\\\").replace('"', '\\"')
+        r["graylog_query"] = f'{field}:"{val}"'
+        r["graylog_url"] = _graylog_search_url(settings, max(set(servers), key=servers.count), r["graylog_query"],
+                                               min(str(i.get("first_seen") or "") for i in mine),
+                                               max(str(i.get("last_seen") or "") for i in mine))
     return {"days": days, "entities": ranked, "incidents": len(incs)}
 
 
@@ -1032,7 +1068,172 @@ def get_case(request: Request, case_id: int):
     for i in c["incidents"]:
         _with_link(request, i)
         i["ai"] = verdicts.get(i["id"])
+    from glogarch.security import case_evidence as CE
+    c["artifacts"] = CE.settle_interrupted(_db(request), _db(request).list_case_artifacts(case_id))
     return c
+
+
+# --- case evidence: what a conversation saved to the case produced ------------
+
+def _artifact(request: Request, case_id: int, aid: int):
+    db = _db(request)
+    if not db.get_security_case(case_id):
+        return None
+    return db.get_case_artifact(case_id, aid)
+
+
+@router.get("/security/cases/{case_id}/artifacts/{aid}")
+def get_case_artifact(request: Request, case_id: int, aid: int):
+    """One item with its text: the conversation (rendered by the page), a block's source, the queries
+    (each with a Graylog link worked out now: same query and absolute range)."""
+    import json as _json
+    a = _artifact(request, case_id, aid)
+    if not a:
+        return JSONResponse({"error": "Evidence item not found"}, status_code=404)
+    content = a.pop("content", None)
+    if a["kind"] in ("conversation", "queries") and content:
+        try:
+            data = _json.loads(content)
+        except ValueError:
+            data = None
+        if a["kind"] == "queries" and isinstance(data, list):
+            from glogarch.web.routes.ai import _link_calls
+            _link_calls(_settings(request), "", data)
+        if a["kind"] == "conversation" and isinstance(data, dict):
+            from glogarch.web.routes.ai import _link_calls
+            for m in data.get("messages") or []:
+                _link_calls(_settings(request), data.get("server") or "", m.get("calls"))
+        a["data"] = data
+    elif a["kind"] in ("html", "mermaid", "svg", "markdown"):
+        a["chars"] = len(content or "")
+    elif a["kind"] == "logs":
+        from glogarch.security import case_evidence as CE
+        m = a.get("meta") or {}
+        a["archives"] = CE.archives_for(_db(request), m.get("server") or "", m.get("range") or {})
+        full = [x for x in _db(request).list_case_artifacts(case_id)
+                if x["kind"] == "logs" and (x.get("meta") or {}).get("full") and (x.get("meta") or {}).get("of") == aid
+                and x["state"] in ("collecting", "done")]
+        a["full_item"] = full[-1]["id"] if full else None
+    return a
+
+
+def _session_server(request: Request, name: str):
+    """The configured server (exact name) with the signed-in user's own Graylog session, or (None, reason)."""
+    from glogarch.web import gl_identity
+    srv = next((x for x in _settings(request).servers if x.name == name), None)
+    if srv is None:
+        return None, "This Graylog server is no longer configured"
+    ident = gl_identity.get(request.session, name)
+    if ident is None:
+        return None, "Sign in to this Graylog server first"
+    secret, kind = ident.auth
+    return srv.model_copy(update={"auth_token": secret if kind == "token" else "",
+                                  "username": "" if kind == "token" else secret,
+                                  "password": "" if kind == "token" else "session"}), ""
+
+
+@router.post("/security/cases/{case_id}/artifacts/{aid}/full")
+async def case_artifact_full(request: Request, case_id: int, aid: int):
+    """Owner 2026-11-29: save EVERY message of a query whose saved file holds only part of them. Runs in
+    the background with the API export's backpressure guard and pacing; one per Graylog server."""
+    from glogarch.graylog.client import GraylogClient
+    from glogarch.graylog.search import GraylogSearch
+    from glogarch.core.config import RateLimitConfig
+    from glogarch.ratelimit.limiter import RateLimiter
+    from glogarch.security import case_evidence as CE
+    db = _db(request)
+    a = _artifact(request, case_id, aid)
+    if not a:
+        return JSONResponse({"error": "Evidence item not found"}, status_code=404)
+    m = a.get("meta") or {}
+    server = m.get("server") or ""
+    srv, why = _session_server(request, server)
+    if srv is None:
+        return JSONResponse({"error": why, "need_signin": why.startswith("Sign in"), "server": server}, status_code=403)
+    if CE.full_running(server):
+        return JSONResponse({"error": "A full save is already running against this Graylog server; wait for it to finish"},
+                            status_code=409)
+    rng = m.get("range") or {}
+    t_from, t_to = CE._iso(rng.get("from")), CE._iso(rng.get("to"))
+    if not t_from or not t_to:
+        return JSONResponse({"error": "This item has no time range"}, status_code=400)
+    try:
+        async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as client:
+            total = int(await GraylogSearch(client).count_messages(m.get("query") or "*", t_from, t_to) or 0)
+    except Exception as e:      # noqa: BLE001 - shown to the user, no message text in it
+        from glogarch.utils.errtext import exc_text
+        return JSONResponse({"error": f"Graylog could not count the messages: {exc_text(e)[:200]}"}, status_code=502)
+    try:
+        plan = CE.full_save_plan(db, case_id, a, total, db.list_case_artifacts(case_id))
+    except CE.FullSaveRefused as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    user = request.session.get("username", "")
+    import json as _json
+    ids = db.add_case_artifacts(case_id, [{
+        "kind": "logs", "title": a.get("title") or (m.get("query") or "*"), "state": "collecting",
+        "conversation_id": a.get("conversation_id"),
+        "meta": {"query": m.get("query"), "range": rng, "server": server, "tool": m.get("tool"), "full": True,
+                 "of": aid, "total": total, "fetched": 0}}], user,
+        event=_json.dumps({"full_save_of": aid, "messages": total})) or []
+    if not ids:
+        return JSONResponse({"error": "Case not found"}, status_code=404)
+    job = {"server": srv, "query": m.get("query"), "range": rng, "tool": m.get("tool"), "total": total, "of": aid}
+    if not CE.start_full_collection(db, case_id, ids[0], job, _settings(request).export):
+        db.update_case_artifact(ids[0], state="failed", meta={**job, "server": server, "full": True,
+                                                              "error": "A full save is already running against this Graylog server"})
+        return JSONResponse({"error": "A full save is already running against this Graylog server; wait for it to finish"},
+                            status_code=409)
+    _audit(request, "security_case_evidence_full_save", f"case={case_id} item={aid} new={ids[0]} server={server} messages={total}")
+    return {"id": ids[0], "total": total, "estimate_bytes": plan["estimate_bytes"]}
+
+
+@router.post("/security/cases/{case_id}/artifacts/{aid}/cancel")
+def case_artifact_cancel(request: Request, case_id: int, aid: int):
+    from glogarch.security import case_evidence as CE
+    a = _artifact(request, case_id, aid)
+    if not a:
+        return JSONResponse({"error": "Evidence item not found"}, status_code=404)
+    if a["state"] != "collecting" or not (a.get("meta") or {}).get("full") or not CE.cancel_full(aid):
+        return JSONResponse({"error": "This item is not being saved any more"}, status_code=409)
+    _audit(request, "security_case_evidence_full_cancelled", f"case={case_id} item={aid}")
+    return {"ok": True}
+
+
+@router.get("/security/cases/{case_id}/artifacts/{aid}/preview")
+def case_artifact_preview(request: Request, case_id: int, aid: int, theme: str = "light", lang: str = "en"):
+    """A dashboard / diagram item in the same sandbox as the AI chat preview."""
+    from fastapi.responses import Response
+    from glogarch.web.routes.ai import _PREVIEW_CSP, preview_document
+    a = _artifact(request, case_id, aid)
+    if not a or a["kind"] not in ("html", "mermaid", "svg", "markdown"):
+        return JSONResponse({"error": "Nothing to preview"}, status_code=404)
+    return Response(preview_document(a["kind"], a.get("content") or "", theme, lang), media_type="text/html; charset=utf-8",
+                    headers={"X-JT-Preview": "1", "Content-Security-Policy": _PREVIEW_CSP})
+
+
+@router.get("/security/cases/{case_id}/artifacts/{aid}/download")
+def case_artifact_download(request: Request, case_id: int, aid: int):
+    """The item as a file: log messages (.json.gz), a summary PDF, the manifest, or a block's source."""
+    from fastapi.responses import FileResponse, Response
+    from glogarch.security import case_evidence as CE
+    a = _artifact(request, case_id, aid)
+    if not a:
+        return JSONResponse({"error": "Evidence item not found"}, status_code=404)
+    base = f"jt-glogarch-case-{case_id}-{aid}"
+    if a["kind"] in CE.FILE_KINDS:
+        p = CE.evidence_file(_db(request).db_path, case_id, a.get("file_name"))
+        if a["state"] != "done" or p is None or not p.is_file():
+            return JSONResponse({"error": "This item has no file"}, status_code=404)
+        ext = {"summary_pdf": ".pdf", "logs": ".json.gz", "manifest": ".json"}[a["kind"]]
+        media = {"summary_pdf": "application/pdf", "logs": "application/gzip", "manifest": "application/json"}[a["kind"]]
+        _audit(request, "security_case_evidence_downloaded", f"case={case_id} item={aid} kind={a['kind']} sha256={a.get('sha256') or ''}")
+        return FileResponse(str(p), media_type=media, filename=base + ext,
+                            headers={"X-JT-SHA256": a.get("sha256") or ""})
+    ext = {"html": ".html", "mermaid": ".mmd", "svg": ".svg", "markdown": ".md", "conversation": ".json",
+           "queries": ".json"}.get(a["kind"], ".txt")
+    _audit(request, "security_case_evidence_downloaded", f"case={case_id} item={aid} kind={a['kind']}")
+    return Response(a.get("content") or "", media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{base}{ext}"', "X-JT-Preview": "1"})
 
 
 @router.post("/security/cases/{case_id}")

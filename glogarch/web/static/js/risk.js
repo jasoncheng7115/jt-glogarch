@@ -77,9 +77,9 @@ async function riskLoad() {
     const days = document.getElementById('sec-r-days').value || 7;
     const d = await fetchJSON(`${API}/security/risk?days=${encodeURIComponent(days)}`);
     const tb = document.getElementById('sec-r-tbody');
-    if (!d || d.error) { tb.innerHTML = `<tr><td colspan="6">${esc(d && d.error || '')}</td></tr>`; return; }
+    if (!d || d.error) { tb.innerHTML = `<tr><td colspan="7">${esc(d && d.error || '')}</td></tr>`; return; }
     document.getElementById('sec-r-total').textContent = t('risk_total').replace('{n}', formatNumber(d.incidents));
-    if (!d.entities.length) { tb.innerHTML = `<tr><td colspan="6" class="text-muted">${esc(t('risk_empty'))}</td></tr>`; return; }
+    if (!d.entities.length) { tb.innerHTML = `<tr><td colspan="7" class="text-muted">${esc(t('risk_empty'))}</td></tr>`; return; }
     const top = d.entities[0].score || 1;
     tb.innerHTML = d.entities.map((r, n) => {
         const ext = r.external === 1 || r.external === true ? ` <span class="sec-tag">${esc(t('sec_external'))}</span>` : '';
@@ -88,9 +88,11 @@ async function riskLoad() {
             <td class="text-muted">${n + 1}</td>
             <td class="sec-entity"><code>${esc(r.entity)}</code>${ext}${assetTag(r.asset)}${r.threat_intel && r.threat_intel.length ? ` <span class="sec-tag ti-tag">${icon('warning', 11)} TI</span>` : ''}<div class="text-muted fs-08">${esc(r.entity_field)}</div></td>
             <td class="risk-score-cell"><details><summary><progress class="risk-bar" max="100" value="${Math.max(4, Math.round(r.score * 100 / top))}"></progress> <strong>${esc(String(r.score))}</strong></summary>${parts}</details></td>
-            <td>${formatNumber(r.incidents)}</td>
+            <td><button type="button" class="link-btn" data-act="riskShowIncidents" data-arg="${esc(r.entity)}" title="${esc(t('risk_show_incidents'))}">${formatNumber(r.incidents)}</button></td>
             <td>${secSevBadge(r.max_severity)}</td>
             <td>${esc(secUtc(r.last_seen))}</td>
+            <td class="sec-actions risk-acts"><button type="button" class="btn-sm btn-secondary" data-act="riskShowIncidents" data-arg="${esc(r.entity)}">${icon('log', 14)} ${esc(t('risk_btn_incidents'))}</button>${r.graylog_url
+                ? `<a class="btn-sm btn-secondary" href="${esc(r.graylog_url)}" target="_blank" rel="noopener noreferrer" title="${esc(r.graylog_query || '')}">${icon('search', 14)} ${esc(t('ai_call_open'))}</a>` : ''}</td>
         </tr>`;
     }).join('');
 }
@@ -181,4 +183,18 @@ async function assetImport() {
     assetFormClose();
     await assetLoad();
     riskLoad();
+}
+
+// a ranked source or subject -> its incidents (owner 2026-11-28: "有這些資料，要怎麼點去看對應 log"); the logs
+// themselves open in Graylog from the row's own button
+function riskShowIncidents(entity) {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const days = (document.getElementById('sec-r-days') || {}).value || '7';
+    set('sec-f-q', String(entity || ''));
+    set('sec-f-status', ''); set('sec-f-severity', ''); set('sec-f-detector', '');
+    set('sec-f-days', ['1', '7', '30', '90'].includes(String(days)) ? String(days) : '');
+    if (typeof secTab === 'function') secTab('incidents');
+    secLoad();
+    const tabs = document.getElementById('sec-tabs');
+    if (tabs) tabs.scrollIntoView({block: 'start', behavior: 'smooth'});
 }

@@ -70,6 +70,7 @@
     for (const a of document.querySelectorAll('.test-link')) a.href = GH + 'TESTING' + (l === 'zh-TW' ? '-zh_TW' : '') + '.md'
     for (const id of ['home-brand', 'home-btn', 'home-top']) { const a = document.getElementById(id); if (a) a.href = 'index.html?lang=' + l }
     for (const id of ['how-link', 'how-btn']) { const a = document.getElementById(id); if (a) a.href = 'how.html?lang=' + l }
+    for (const id of ['ai-link', 'ai-btn', 'ai-more']) { const a = document.getElementById(id); if (a) a.href = 'ai.html?lang=' + l }
     carCaption()
     fit(document)
     try { localStorage.setItem('jt-pages-lang', l) } catch (e) { /* storage blocked */ }

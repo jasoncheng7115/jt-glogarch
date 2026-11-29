@@ -500,8 +500,11 @@ def build_sections(result: dict | None, specs: list[dict], data: dict, lang: str
         rows = []
         for n, s in enumerate(queried, 1):
             d = data.get(s["id"]) or {}
+            # a message list keeps its lines under "messages" ("rows" is empty): it read "0 rows" beside a
+            # table of five messages (real summary PDF, 2026-11-29)
+            got = d.get("messages") if s["kind"] == "messages" else d.get("rows")
             res = (C.fmt_number(d.get("count")) if s["kind"] == "number" and d.get("ok") else
-                   t("rows", lang).replace("{n}", f"{len(d.get('rows') or []):,}") if d.get("ok") else "-")
+                   t("rows", lang).replace("{n}", f"{len(got or []):,}") if d.get("ok") else "-")
             # the query on its own full-width line under its row: queries are long, a column cut them
             rows.append({"cells": [str(n), titles.get(s["id"]) or C.local_title(s, lang), _range_text(s["range"]), res],
                          "preview": f"{t('col_query', lang)}: {s['query'] or '*'}"})

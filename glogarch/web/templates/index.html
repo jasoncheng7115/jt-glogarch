@@ -880,6 +880,15 @@
             <span class="u023" data-i18n="audit_subtitle">Track who did what on Graylog</span>
         </div>
 
+        <!-- the tabs first, then each tab's own 24-hour cards, filter card and table: both tabs share one
+             layout (owner 2026-11-28: "這兩個頁籤 怎麼統計卡片位置放得不一樣?? 請統一") -->
+        <div class="arch-tabs" id="audit-tabs">
+          <button class="arch-tab active" data-act="auditTab" data-arg="graylog"
+                  data-i18n="tab_audit_graylog" data-icon="shield">Graylog operations</button>
+          <button class="arch-tab" data-act="auditTab" data-arg="app"
+                  data-i18n="tab_audit_app" data-icon="log">jt-glogarch operations</button>
+        </div>
+
         <!-- Stats cards (dashboard style) — explicitly window-labelled
              so the numbers won't look "wrong" when the all-time list
              below shows older sensitive entries that fell out of the
@@ -904,9 +913,6 @@
                 <div class="card-value u093">-</div>
             </div>
         </div>
-        <div class="u046" id="audit-status-bar"></div>
-        <button id="audit-toggle-btn" class="btn-sm u066" data-act="toggleAuditEnabled"></button>
-        <span class="u066" id="audit-last-received"></span>
 
         <!-- Filters -->
         <!-- Two different questions, one page: what happened on GRAYLOG (from
@@ -916,12 +922,6 @@
              by hand, which is no use to anyone doing a compliance review. -->
         </div><!-- /#audit-graylog-stats -->
 
-        <div class="arch-tabs" id="audit-tabs">
-          <button class="arch-tab active" data-act="auditTab" data-arg="graylog"
-                  data-i18n="tab_audit_graylog" data-icon="shield">Graylog operations</button>
-          <button class="arch-tab" data-act="auditTab" data-arg="app"
-                  data-i18n="tab_audit_app" data-icon="log">jt-glogarch operations</button>
-        </div>
 
         <div id="audit-app-pane" class="is-hidden">
           <div class="u078" data-i18n="audit_stats_window">Statistics for the last 24 hours</div>
@@ -963,6 +963,7 @@
         </div>
 
         <div id="audit-graylog-pane">
+        <div class="card mb15">
         <div class="audit-filters u054">
             <input type="datetime-local" id="audit-filter-from" title="From">
             <span class="u022">~</span>
@@ -974,6 +975,12 @@
                 <input type="checkbox" id="audit-filter-sensitive"> <span data-i18n="audit_sensitive_only">Sensitive only</span>
             </label>
             <button class="btn-primary btn-sm" data-act="loadAuditData" data-args="[1]" data-i18n="btn_filter" data-icon="filter">Filter</button>
+            <button id="audit-toggle-btn" class="btn-sm u066" data-act="toggleAuditEnabled"></button>
+        </div>
+        <div class="audit-listener-row">
+            <div class="u046" id="audit-status-bar"></div>
+            <span class="u066" id="audit-last-received"></span>
+        </div>
         </div>
 
         <!-- Results table -->
@@ -1069,15 +1076,16 @@
         <div class="text-muted fs-085 mb15" data-i18n="sec_subtitle">Counts security events in Graylog on a schedule and groups them into incidents. Only counts are read, never the log messages themselves.</div>
 
         <div class="card mb15" id="sec-status-card">
-            <div class="al-bar">
-                <div class="al-bar-left" id="sec-status"><span class="spinner-text" data-i18n="loading">Loading</span></div>
-                <div class="al-bar-right">
+            <div class="sec-sc-head">
+                <div class="sec-sc-id" id="sec-status-id"></div>
+                <div class="sec-strip-acts">
                     <button class="btn-secondary btn-sm" data-act="secToggleSettings" data-i18n="sec_btn_settings" data-icon="settings">Settings</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleCoverage" data-i18n="sec_btn_coverage" data-icon="eye">Coverage</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleAttack" data-i18n="sec_btn_attack" data-icon="shield">ATT&amp;CK</button>
                     <button class="btn-primary btn-sm" id="sec-run-btn" data-act="secRunNow" data-i18n="sec_btn_run" data-icon="refresh">Run now</button>
                 </div>
             </div>
+            <div class="sec-tiles" id="sec-status"><span class="spinner-text" data-i18n="loading">Loading</span></div>
             <div class="pk-message hidden" id="sec-message"></div>
         </div>
 
@@ -1214,6 +1222,7 @@
                         <th data-i18n="case_th_incidents">Incidents</th>
                         <th data-i18n="sec_th_severity">Severity</th>
                         <th data-i18n="sec_th_last">Last seen</th>
+                        <th></th>
                     </tr></thead>
                     <tbody id="sec-r-tbody"></tbody>
                 </table>
@@ -1246,12 +1255,25 @@
         </div>
 
         <div class="hidden" id="sec-sigma-panel">
-            <div class="card mb15">
+            <!-- rules and library behind one switch (owner 2026-11-28: "這兩張也做成可以切換 不然上下要捲很長") -->
+            <div class="sub-tabs mb15" id="sigma-subtabs" role="tablist" aria-label="Sigma">
+                <button type="button" class="sub-tab active" role="tab" id="sigma-tab-rules" aria-selected="true" aria-controls="sigma-rules-card" data-act="sigmaSubTab" data-arg="rules">
+                    <span class="sub-tab-t"><span class="sub-tab-name"><span data-i18n="sigma_tab_installed" data-icon="shield">Installed rules</span><span class="sub-tab-n" id="sigma-tab-n-rules"></span></span><span class="sub-tab-d" data-i18n="sigma_tab_installed_d">Added to this site</span></span></button>
+                <button type="button" class="sub-tab" role="tab" id="sigma-tab-library" aria-selected="false" aria-controls="sl-card" tabindex="-1" data-act="sigmaSubTab" data-arg="library">
+                    <span class="sub-tab-t"><span class="sub-tab-name"><span data-i18n="sigma_tab_library" data-icon="download">Rules you can install</span><span class="sub-tab-n" id="sigma-tab-n-library"></span></span><span class="sub-tab-d" data-i18n="sigma_tab_library_d">From the SigmaHQ rule library</span></span></button>
+            </div>
+            <div class="card mb15" id="sigma-rules-card" role="tabpanel" aria-labelledby="sigma-tab-rules">
                 <div class="filters sec-filters">
                     <h3 class="risk-h" data-i18n="sigma_title">Sigma rules</h3>
                     <span class="u028" id="sec-s-total"></span>
                     <button class="btn-secondary btn-sm sec-c-new" data-act="sigmaFieldMapForm" data-i18n="sigma_btn_fieldmap" data-icon="settings">Field map</button>
                     <button class="btn-primary btn-sm" data-act="sigmaAddForm" data-i18n="sigma_btn_add" data-icon="plus">Add rule</button>
+                </div>
+                <div class="filters sl-filters">
+                    <input type="search" id="sigma-q" maxlength="200" data-i18n-placeholder="sigma_search_ph" placeholder="Search title, query, ATT&amp;CK tag or id" data-act-change="sigmaFilter">
+                    <select id="sigma-f-product" data-act-change="sigmaFilter"></select>
+                    <select id="sigma-f-level" data-act-change="sigmaFilter"></select>
+                    <select id="sigma-f-state" data-act-change="sigmaFilter"></select>
                 </div>
                 <div class="sigma-bulk hidden" id="sigma-bulk"></div>
                 <p class="text-muted fs-085" data-i18n="sigma_help">Sigma is a shared format for detection rules. Paste a rule: it is converted to a Graylog query, shown before you save it, and once enabled runs with every security analysis, counted per host (or another field). What jt-glogarch cannot convert exactly is refused with the reason, never approximated. Matching on keyword fields is case-sensitive.</p>
@@ -1270,8 +1292,9 @@
                     <tbody id="sec-s-tbody"></tbody>
                 </table>
                 </div>
+                <div class="sl-pager" id="sigma-pager"></div>
             </div>
-            <div class="card mb15" id="sl-card">
+            <div class="card mb15 hidden" id="sl-card" role="tabpanel" aria-labelledby="sigma-tab-library">
                 <div class="filters sec-filters">
                     <h3 class="risk-h" data-i18n="sl_title" data-icon="download">SigmaHQ rule library</h3>
                     <span class="u028" id="sl-total"></span>
@@ -1289,6 +1312,7 @@
                         <select id="sl-state" data-act-change="slFilter"></select>
                         <button class="btn-primary btn-sm sl-add-sel" id="sl-add-sel" data-act="slAddSelected" disabled></button>
                     </div>
+                    <div class="pk-message hidden" id="sl-message"></div>
                     <div class="sl-selbar hidden" id="sl-selbar"></div>
                     <p class="sl-legend form-hint"><code class="sl-field sl-field-ok">field</code> <span data-i18n="sl_legend_ok">Graylog has this field.</span> <code class="sl-field sl-field-miss">field</code> <span data-i18n="sl_legend_miss">Graylog has never seen this field: conditions on it cannot match your data, so the rule may never fire until the field is parsed or mapped.</span></p>
                     <div class="table-wrap">

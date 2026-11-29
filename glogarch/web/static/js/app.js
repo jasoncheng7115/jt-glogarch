@@ -2724,7 +2724,7 @@ function renderSizingCard(sz) {
                            !heapBad, `<div class="sz-sub">${esc(t('sz_xms'))}</div>`);
         }
     } else {
-        rows += _szRow(t('sz_colocated'), t('sz_colocated_none'), '', null);
+        rows += _szRow(t('sz_colocated'), t('sz_colocated_none'), '', null).replace('class="sz-row"', 'class="sz-row sz-text"');
     }
     const ad = sz.archive_disk;
     if (ad && ad.available) {
@@ -2742,7 +2742,8 @@ function renderSizingCard(sz) {
                                                        .replace('{days}', formatNumber(ad.retention_days)))}</div>`;
         rows += _szRow(t('sz_disk'), ad.current_total_bytes ? formatBytes(ad.current_total_bytes) : '?',
                        t('sz_disk_need').replace('{need}', formatBytes(ad.required_bytes)),
-                       ad.sufficient == null ? null : ad.sufficient, sub);
+                       ad.sufficient == null ? null : ad.sufficient, sub)
+                .replace('class="sz-row"', 'class="sz-row sz-wide"');
     }
     // Only what someone has to DO; RAM / CPU shortfalls already show on their rows.
     const A = {
