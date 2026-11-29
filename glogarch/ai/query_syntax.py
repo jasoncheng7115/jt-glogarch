@@ -3,9 +3,9 @@
 """Graylog query syntax for the AI: the rules it is told, and the mistakes
 refused before a query reaches Graylog.
 
-Owner, 2026-11-24 (with a screenshot of the model writing `source:/.*mail.*/i`):
-"你會給 system prompt … 讓它可以更精準的下 graylog 語法 … graylog open 跟
-enterprise 有些語法沒支援的差異 也要讓他知道".
+The model wrote queries such as `source:/.*mail.*/i`; the system prompt teaches it
+Graylog's syntax precisely, including what Graylog Open does not support that
+Enterprise does.
 
 Everything here was MEASURED on Graylog Open 7.2.2 + OpenSearch 2.19 with 3.9M
 real messages from .36's archives (2026-11-24), through the same REST search
@@ -35,7 +35,7 @@ from __future__ import annotations
 import re
 
 # What the model is told (English: the system prompt is English, answers follow
-# the page language). Kept short: the owner's model is a small quantised one.
+# the page language). Kept short: the model may be a small quantised one.
 GUIDE = """Graylog query rules (Graylog Open; measured, follow them exactly):
 - AND, OR, NOT must be UPPER CASE. Lower-case and/or/not are searched as words and silently change the count.
 - Inside field:( ) always write the operator: user_name:(root OR admin). A space there is NOT OR on most fields (it returned 0).

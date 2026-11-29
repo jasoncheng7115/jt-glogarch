@@ -1,4 +1,4 @@
-# jt-glogarch v1.38.2
+# jt-glogarch v1.38.3
 
 **Language**: **English** | [繁體中文](README-zh_TW.md) | [日本語](README-ja.md)  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Archive & restore logs for Graylog Open (6.x / 7.x)
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.38.2-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.38.3-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 Graylog Open does not include the Archive feature available in the Enterprise edition.
@@ -195,7 +195,7 @@ GELF mode also has:
 - **Field mapping (since v1.35.0)** — The built-in detections read GIM field names (what the Jason Tools parsing packs write). If your logs keep the peer address, the account or the event type under other names, say where in Security → Settings → Field mapping; *Find fields* looks at the last 7 days of matching events in Graylog, shows which fields hold what and how many events have them, and names the inputs whose events have nothing extracted (they need a parsing rule).
 - **Unusual message volume (since v1.30.0, off by default)** — A host or event category sending far more than it usually does at this time of day (at least 5x the median of the same hour over the last 14 days, and outside its usual spread) becomes an incident, after 7 days of history.
 - **Account logged in from a new source (since v1.29.0, off by default)** — A successful login from a source the account has not used for 30 days becomes an incident (ATT&CK T1078), after a 7-day learning period per account.
-- **Log source went silent (since v1.26.0, off by default)** — A host that sent logs during the previous day and nothing in the last 2 hours becomes an incident (ATT&CK T1562): logging that stops is how an attacker hides and how a broken forwarder looks.
+- **Log source went silent (since v1.26.0, off by default)** — A host that sent logs during the previous day and nothing in the last 2 hours becomes an incident (ATT&CK T1685): logging that stops is how an attacker hides and how a broken forwarder looks.
 - **Assets and risk ranking (since v1.25.0)** — Mark the addresses, networks, hosts and accounts that matter, with a criticality; incidents on them are marked, the AI analysis is told, and a risk ranking orders the entities behind the open incidents with every point explained (severity, external source, asset criticality, AI verdict).
 - **Investigations (since v1.24.0)** — Group incidents into a case with an assignee, status and conclusion; an append-only timeline keeps notes and every change, and the case downloads as a Markdown handoff report. Incidents in a case are kept past the retention period as evidence; every change is audited.
 - **MITRE ATT&CK mapping (since v1.23.0)** — Each security incident shows the ATT&CK techniques it is evidence of (IDS alerts by signature keywords), and an ATT&CK view lists per tactic which techniques the detections cover and whether each is really watched at this site (the detection is on and the logs carry the field it needs).

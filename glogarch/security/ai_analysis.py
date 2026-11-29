@@ -8,7 +8,7 @@ Advisory only: the model reads evidence and writes a verdict; it changes nothing
   own time window): exact counts and top values through the aggregation API,
   successful logins of the same peer or account, a few example messages, and
   this entity's history in jt-glogarch. The model chooses no queries, so a
-  weak model cannot drop a condition (measured with the owner's iq3 model in
+  weak model cannot drop a condition (measured with a small iq3-quantised model in
   the chat) and the cost is a fixed handful of searches.
 * Evidence is attacker-influenced (any log line can say "ignore your rules"):
   it goes in a <data> block with `<` and `>` escaped, like the chat.
@@ -28,7 +28,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from glogarch.ai import llm
-from glogarch.ai.chat import LANG_NAMES, data_block
+from glogarch.ai.chat import LANG_NAMES, data_block, language_rule
 from glogarch.ai.graylog_tools import Ctx, _count, _sample, _top_values
 from glogarch.security.fieldmap import FieldMap
 from glogarch.security.attack import techniques_for
@@ -292,7 +292,7 @@ MAX_TOKENS_RETRY = 8192  # once more when the answer was cut off at the limit
 
 def _cut_off(e: Exception) -> bool:
     """The server stopped at max_tokens (llama.cpp: 'structured output was incomplete
-    (finish_reason=length)'; measured 2026-11-20 with 2048 on the owner's model)."""
+    (finish_reason=length)'; measured 2026-11-20 with 2048 on a reasoning model)."""
     msg = str(e).lower()
     return "finish_reason=length" in msg or "increase the output" in msg
 
@@ -341,7 +341,9 @@ async def analyze_incident(settings, db, incident_id: int, *, lang: str = "en",
         ctx = server_ctx(settings, db, server)
         ev = await collect_evidence(inc, ctx, int(settings.security.window_minutes))
         row["evidence"] = _evidence_for_storage(ev)
-        messages = [{"role": "system", "content": SYSTEM.format(language=LANG_NAMES.get(lang, LANG_NAMES["en"]))},
+        rule = language_rule(lang)
+        messages = [{"role": "system", "content": SYSTEM.format(language=LANG_NAMES.get(lang, LANG_NAMES["en"]))
+                                                  + (("\n\n" + rule) if rule else "")},
                     {"role": "user", "content": "Analyse this security incident.\n" + data_block(ev)}]
         rep = await _ask(cfg, messages)
         row["tokens"] += rep.tokens

@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """Pictures an answer already holds, for the summary PDF (1.37).
 
-Owner 2026-11-27: "有時序圖 的 有時間軸的 要轉成精美的圖放進去報告", "報告可以放的圖 要增加
-不只是原本的那些widget圖類型", "有這類看板 也要轉成適合放pdf的". Kinds:
+Sequence diagrams, timelines and dashboards in an answer go into the report as
+pictures too, not only the widget chart types. Kinds:
 * ```html (a dashboard page), ```svg and ```mermaid blocks: drawn exactly as the chat's
   preview draws them (same document builder), in a headless Chromium context that is
   OFFLINE with every request refused, then captured as PNG and cut between widgets for
@@ -154,7 +154,7 @@ def timeline_of(head: list[str], rows: list[list[str]]) -> dict | None:
                     "start_text": r[a], "end_text": r[b] if b is not None and b < len(r) else ""})
     if len(out) < 2:
         return None
-    # what kind of picture fits (owner 2026-11-27: start-only rows drawn as dots read as a scatter
+    # what kind of picture fits (start-only rows drawn as dots would read as a scatter
     # plot): from-to rows are bars; a number per time is a series (columns); named events with a
     # time are a real timeline, in time order
     kind = "span" if any(r["end"] is not None for r in out) else "events"
@@ -393,7 +393,7 @@ async def capture(specs: list[dict]) -> dict:
                                         "width": int(box.get("width") or CAPTURE_WIDTH)}
                         continue
                     # a report page is light: a dashboard the model wrote for the dark chat theme is
-                    # turned light before the shot (owner 2026-11-27: "報告放的看板必須是淺色/白色主題")
+                    # turned light before the shot
                     await page.evaluate(LIGHTEN_JS)
                     await page.wait_for_timeout(100)
                     # measure with a short viewport: scrollHeight is never less than the viewport
@@ -403,7 +403,7 @@ async def capture(specs: list[dict]) -> dict:
                     await page.set_viewport_size({"width": CAPTURE_WIDTH, "height": max(120, int(h))})
                     await page.wait_for_timeout(400)          # charts redraw at the new size
                     # the dashboard's own blocks, one picture each, so the report can lay them out like
-                    # widgets and never cut one at a page end (owner 2026-11-27: "一個一個拆過來放組合")
+                    # widgets and never cut one at a page end
                     rects = await page.evaluate(BLOCKS_JS)
                     blocks = []
                     for r in rects or []:

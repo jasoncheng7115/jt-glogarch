@@ -185,7 +185,7 @@ async function assetImport() {
     riskLoad();
 }
 
-// a ranked source or subject -> its incidents (owner 2026-11-28: "有這些資料，要怎麼點去看對應 log"); the logs
+// a ranked source or subject -> its incidents, one click from the ranking; the logs
 // themselves open in Graylog from the row's own button
 function riskShowIncidents(entity) {
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };

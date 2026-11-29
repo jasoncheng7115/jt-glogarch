@@ -4,23 +4,16 @@ from lib import (D, GH, card, card_list, code, header, footer, dialogs, page, re
 
 
 def nav():
+    # a short top bar: the main parts only (the rest is one scroll away); AI chat is reached from its section
     items = [("#features", "nav_features", ("Features", "功能", "機能")),
-             ("#flow", "nav_flow", ("Archive flow", "歸檔流程", "アーカイブの流れ")),
-             ("#modes", "nav_modes", ("Deployment", "部署方式", "構成")),
              ("#security", "nav_sec", ("Security", "資安中心", "セキュリティ")),
              ("#audit", "nav_audit", ("Audit", "行為稽核", "操作監査")),
-             ("#reports", "nav_reports", ("Reports", "統計報表", "レポート")),
              ("#packs", "nav_packs", ("Content packs", "內容套件", "コンテンツパック")),
-             ("#screens", "nav_screens", ("Screens", "畫面", "画面")),
-             ("#install", "nav_install", ("Install", "安裝", "インストール")),
-             ("#specs", "nav_specs", ("Specs", "規格", "仕様"))]
-    opt = {"nav_reports", "nav_screens", "nav_specs"}
+             ("#install", "nav_install", ("Install", "安裝", "インストール"))]
     out = []
     for href, k, (en, zh, ja) in items:
         reg(k, en, zh, ja)
-        c = ' class="opt"' if k in opt else ""
-        out.append(f'<a href="{href}"{c} data-t="{k}">{en}</a>')
-    out.append('<a href="ai.html" id="ai-link" data-t="nav_ai_page">AI chat guide</a>')
+        out.append(f'<a href="{href}" data-t="{k}">{en}</a>')
     out.append(f'<a href="how.html" id="how-link" data-t="nav_how">How it works</a>')
     return "".join(out)
 
@@ -75,7 +68,7 @@ def hero():
 def modes():
     L = lambda *a: a  # noqa: E731
     figs = []
-    # 1. a separate archive host: the common and recommended way (owner 2026-11-27)
+    # 1. a separate archive host: the common and recommended way
     d = D(360, 340, L("Deployment 1 (recommended): a separate archive host", "部署方式一（建議）：獨立的歸檔主機", "構成 1（推奨）：アーカイブ専用ホスト"), "flowsvg")
     d.group(10, 8, 340, 112, L("Graylog cluster", "Graylog 叢集", "Graylog クラスタ"), lx=167, ly=106, anchor="middle")
     d.box(26, 24, 140, 50, "svc", L("Graylog", "Graylog", "Graylog"), L("one or more nodes", "一或多個節點", "1 台以上のノード"))
@@ -199,9 +192,9 @@ def uses():
            "把遠端儲存掛載成歸檔路徑並排程每日匯出：主叢集故障時，可搜尋的歷史記錄仍然保留。",
            "遠隔地のストレージをアーカイブ先にマウントして毎日エクスポート：メインのクラスタを失っても検索できる履歴が残ります。")),
          ("↧", ("Smaller hot tier", "降低儲存成本", "ホット層を小さく"),
-          ("Archives are about ten times smaller than indexed data, so the live cluster keeps only recent days and older data is minutes away.",
-           "歸檔大約只有索引資料的十分之一，現役叢集只需保留近期資料，舊資料幾分鐘內就能還原。",
-           "アーカイブはインデックス済みデータの約 1/10 なので、稼働中のクラスタは直近だけを持ち、古いデータは数分で戻せます。")),
+          ("Archives are about ten times smaller than indexed data, so the live cluster keeps only recent days and older data is imported back when you need it.",
+           "歸檔大約只有索引資料的十分之一，現役叢集只需保留近期資料，舊資料需要時再匯入還原。",
+           "アーカイブはインデックス済みデータの約 1/10 なので、稼働中のクラスタは直近だけを持ち、古いデータは必要なときにインポートして戻せます。")),
          ("⚇", ("Independent audit", "獨立稽核", "独立した監査"),
           ("The operation audit records what administrators really did in Graylog, in a database Graylog admins cannot touch.",
            "行為稽核記下管理者在 Graylog 實際做了什麼，存在 Graylog 管理者碰不到的資料庫。",

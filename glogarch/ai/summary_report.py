@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """A conversation's conclusions as a PDF report (1.37).
 
-Owner 2026-11-27: "aichat 加一個功能，可以產生摘要報告pdf檔 ... 依據對話內容的結論
-利用原本pdf報告功能 ... 圖表要用 現有報表功能的圖表去繪製".
+The conclusions of an AI chat conversation, built with the existing PDF report code;
+the charts are drawn by the reports' own chart code.
 
 * Charts: the answers' recorded calls (glogarch.ai.charts), asked again as the
   signed-in user, drawn by glogarch.report.builder (the same Chart.js charts,
@@ -79,7 +79,7 @@ Rules:
 
 _T = {
     "subtitle": {"en": "AI conversation summary", "zh-TW": "智慧問答摘要報告", "ja": "AI チャット要約レポート"},
-    # section names: formal, at least four characters in Chinese (owner 2026-11-27)
+    # section names: formal, at least four characters in Chinese
     "findings": {"en": "Key findings", "zh-TW": "分析發現", "ja": "調査結果"},
     "charts": {"en": "Supporting charts", "zh-TW": "補充圖表", "ja": "補足グラフ"},
     "recs": {"en": "Recommended actions", "zh-TW": "處置建議", "ja": "推奨対応"},
@@ -190,7 +190,7 @@ _ISO_RANGE = re.compile(r"(?:UTC\s*)?(" + _ISO_T + r")(?:\s*(?:–|—|~|-|→|�
 
 def localize_times(text: str, now: datetime | None = None) -> str:
     """ISO / UTC times the model copied from the conversation -> the reader's short local time
-    (owner 2026-11-27: "提到時間時 直接用當地時間講 不要那麼長 UTC 跟格式"). Done here, not left to
+    (long UTC timestamps are hard to read in a report). Done here, not left to
     the model's arithmetic: 'UTC 2026-11-26T00:00:00Z–15:13Z' -> '11/26 08:00–23:13'."""
     now = now or datetime.now().astimezone()
 
@@ -227,7 +227,7 @@ _MARK = re.compile(r"\*\*(.+?)\*\*", re.S)
 
 
 def marked(text: str) -> str:
-    """Escaped text with **key facts** as highlighted <strong> (owner 2026-11-27: "重點內容 要高亮度標示");
+    """Escaped text with **key facts** as highlighted <strong>;
     the model's text is escaped first, so this is the only markup it can produce."""
     out = _MARK.sub(lambda m: '<strong class="hl">' + m.group(1) + "</strong>", html.escape(text or ""))
     return out.replace("**", "")
@@ -283,7 +283,7 @@ def _cut(e: Exception) -> bool:
 
 async def _ask(cfg, messages: list[dict], phase=None) -> llm.Reply:
     """json_schema -> json_object -> plain (each only when refused with HTTP 400);
-    once more with a larger limit when cut off. Streamed (1.37, owner: "進度要呈現現在在做啥"):
+    once more with a larger limit when cut off. Streamed (1.37, so the progress says what is happening):
     the page says whether the model is thinking, writing (how much) or the server is busy,
     and a long answer no longer hits the request timeout while it is being written."""
     phase = phase or (lambda text, waiting=False: None)
@@ -407,8 +407,7 @@ def _range_text(r: dict) -> str:
 
 
 def pair_tiles(widgets: list[dict]) -> list[dict]:
-    """Counts sit two to a row; one left alone in its row takes the whole width (owner 2026-11-27:
-    "如果該列只有一個 就讓它佔滿全寬")."""
+    """Counts sit two to a row; one left alone in its row takes the whole width."""
     run: list[dict] = []
     for w in widgets + [{}]:
         if w.get("kind") == "single" and w.get("compact") is not None:
@@ -485,7 +484,7 @@ def build_sections(result: dict | None, specs: list[dict], data: dict, lang: str
     limits = unmarked(limits)
     if recs and limits:
         # one page, two parts of equal weight (a big "Recommendations" with a small "Limitations"
-        # under it read as if the limits were part of the recommendations - owner 2026-11-27)
+        # under it read as if the limits were part of the recommendations)
         sections.append({"type": "text", "title": t("recs_limits", lang), "items_title": t("recs", lang),
                          "items": recs, "items_html": recs_html, "note": limits, "note_html": limits_html,
                          "note_title": t("limits", lang)})
@@ -520,7 +519,7 @@ STYLE_KEYS = ("logo_data_uri", "logo_height_px", "header_logo_data_uri", "brand_
 
 
 def style_from_report(cfg: dict, *, server: str, host: str, made_at: datetime) -> dict:
-    """The look of an existing report (owner 2026-11-27: "摘要報告 怎麼沒有logo"): its cover
+    """The look of an existing report (so a summary carries the site's logo): its cover
     logo, header logo, kicker, colours, author and watermark. Content settings (dashboards,
     recipients, time range) are not taken."""
     out = {k: cfg[k] for k in STYLE_KEYS if cfg.get(k) not in (None, "")}
@@ -578,7 +577,7 @@ def report_header(result: dict | None, specs: list[dict], lang: str, *, title: s
 
 
 async def llm_server_label(cfg) -> str:
-    """'llama.cpp · 10.0.0.5', 'Claude API', 'OpenAI-compatible · host' (no port: owner 2026-11-27)."""
+    """'llama.cpp · 10.0.0.5', 'Claude API', 'OpenAI-compatible · host' (no port)."""
     from urllib.parse import urlparse
     if getattr(cfg, "kind", "openai") == "anthropic":
         return "Claude API"
@@ -638,8 +637,11 @@ async def make_summary(settings, db, ctx, conv: dict, *, lang: str, cfg, usernam
     tr = transcript(messages) + "\n" + "\n".join(s.get("src") or "" for s in pics)
     from glogarch.ai.chat import local_tz_label
     tz = local_tz_label()
+    from glogarch.ai.chat import language_rule
+    rule = language_rule(lang)
     prompt = [{"role": "system", "content": SYSTEM.format(language=LANG_NAMES.get(lang, LANG_NAMES["en"]),
-                                                          max_findings=MAX_FINDINGS, max_recs=MAX_RECS, tz=tz)},
+                                                          max_findings=MAX_FINDINGS, max_recs=MAX_RECS, tz=tz)
+                                            + (("\n\n" + rule) if rule else "")},
               {"role": "user", "content": "Write the summary report of this conversation.\n"
                                           + data_block({"conversation": tr, "charts": data_for_model(specs, data)})}]
     result, tokens, text_error, used_model = None, 0, "", ""
@@ -673,7 +675,7 @@ async def make_summary(settings, db, ctx, conv: dict, *, lang: str, cfg, usernam
     problems = unverified(result, _sources_text(tr, data, specs)) if result else []
     made = datetime.now().astimezone()
     server_line = getattr(ctx.server, "name", "")
-    try:   # "log4 (Graylog 7.2.2)", as on the dashboard reports' cover (owner 2026-11-27)
+    try:   # "log4 (Graylog 7.2.2)", as on the dashboard reports' cover
         from glogarch.report.graylog_data import get_graylog_version
         ver = await get_graylog_version(ctx.server) if ctx.server is not None else ""
         if ver and server_line:
@@ -683,7 +685,7 @@ async def make_summary(settings, db, ctx, conv: dict, *, lang: str, cfg, usernam
     report = report_header(result, specs, lang, title=title, server=server_line,
                            author=username, problems=problems, made_at=made, style=style)
     if getattr(getattr(settings, "ai", None), "summary_cover_llm", True) and result is not None:
-        # two lines: the model, and the server software with where it runs (owner: the server's name
+        # two lines: the model, and the server software with where it runs (the server's name
         # is often the model's own, so "name · model" printed the model twice)
         report["llm"] = used_model or getattr(cfg, "model", "")
         report["llm_server"] = await llm_server_label(cfg)

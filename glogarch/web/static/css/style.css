@@ -6,8 +6,8 @@
        fallbacks (#f3f4f6, #e5e7eb) were used in BOTH themes — the report
        fingerprint box rendered as a pale panel with pale text on a dark page.
        A colour whose only real definition is a fallback cannot follow a theme. */
-    /* Text brighter than before 1.35 (owner, 2026-11-24: "深色主題時 字太暗不清楚",
-       screenshot of the AI chat): muted 6.9:1 -> 9.8:1 and dim 4.6:1 -> 7.1:1 on a card. */
+    /* Text brighter than before 1.35 (dark-theme text was too dim to read,
+       on the AI chat): muted 6.9:1 -> 9.8:1 and dim 4.6:1 -> 7.1:1 on a card. */
     --bg-subtle: #1b1d2a;
     --line: #272a3a;
     --brand: #7d75ff;
@@ -1810,7 +1810,7 @@ button:disabled:hover, .btn-primary:disabled:hover, .btn-danger:disabled:hover {
     white-space: nowrap;
 }
 /* The sidebar is dark in BOTH themes: the light theme's muted ink (#5e6277) vanished on it
-   (owner 2026-11-27, "字太深了 看不清"). Use the sidebar job line's own amber, a little softer. */
+   Use the sidebar job line's own amber, a little softer. */
 .sidebar-job-status .job-eta { color: inherit; opacity: 0.8; }
 
 /* Initial hidden state for elements JS reveals later.
@@ -2342,7 +2342,7 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .ai-progress { padding: 6px 18px; font-size: 0.85em; color: var(--text-muted); border-top: 1px solid var(--border); }
 .ai-compose { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
 .ai-compose textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); color: var(--text); font: inherit; }
-/* hint | the "show thinking" switch in the middle | Stop + Send (owner 2026-11-26) */
+/* hint | the "show thinking" switch in the middle | Stop + Send */
 .ai-compose-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; }
 .ai-compose-actions .ai-enter-hint { justify-self: start; min-width: 0; }
 .ai-compose-btns { justify-self: end; display: inline-flex; gap: 10px; }
@@ -2362,13 +2362,13 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .ai-status { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .ai-sep { width: 1px; height: 22px; background: var(--border); }
 .ai-gl-label { color: var(--text-muted); }
-.ai-gl .custom-select-trigger { min-height: 28px; padding: 3px 10px; border-radius: 6px; }   /* square-ish like the other fields (owner) */
+.ai-gl .custom-select-trigger { min-height: 28px; padding: 3px 10px; border-radius: 6px; }   /* square-ish like the other fields */
 .ai-status-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .ai-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 0.82em; color: var(--text); background: var(--input-bg); white-space: nowrap; max-width: 100%; }
 .ai-chip svg { flex-shrink: 0; color: var(--text-muted); }
 .ai-chip-model { max-width: 240px; }
 .ai-chip-text { overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace; font-size: 0.95em; }
-/* one quiet palette for the bar (owner 2026-11-28: "這區配色不好看"): filled tints, no outlines; only the
+/* one quiet palette for the bar: filled tints, no outlines; only the
    state pill and a warning carry colour, the rest reads as plain labels */
 .ai-bar-card .ai-chip, .ai-chip { border-color: transparent; background: var(--bg-subtle); }
 .ai-chip-on { color: var(--success-text); background: var(--tint-success); font-weight: 600; }
@@ -2608,7 +2608,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .case-arch-h { display: flex; align-items: center; gap: 6px; margin: 14px 0 4px; font-size: 0.95em; }
 .ai-call-arg { word-break: break-all; }
 
-/* AI chat, plain look (owner 2026-11-23: "這頁不夠好看", no accent bars):
+/* AI chat, plain look (no accent bars):
    one frame per area, the answer is text on the card, the question a quiet
    grey bubble, the composer one box with its buttons inside. */
 .card.ai-main { padding: 0; }
@@ -2687,7 +2687,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-ex:hover, .ai-ex:focus-visible { border-color: var(--border-strong); background: var(--input-bg); }
 .ai-unanswered { align-self: stretch; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--warning); border-radius: 6px; background: var(--input-bg); font-size: 0.88em; }
 /* only the notice's own icon is amber: `.ai-unanswered svg` also painted the icon inside
-   the Answer button amber on purple (owner 2026-11-25 screenshot) */
+   the Answer button amber on purple */
 .ai-unanswered > svg { color: var(--warning); flex: none; }
 .ai-unanswered > span { flex: 1; }
 @media (max-width: 900px) { .ai-call-open { margin-left: 0; } }
@@ -2711,11 +2711,11 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-call-qrow .ai-call-q { flex: 1; min-width: 0; }
 .ai-call-copy { flex: none; margin-top: 3px; }
 
-/* AI chat: blocks, lines and backgrounds that can be told apart (owner 2026-11-25,
-   screenshot: "aichat 裡面的區塊 線條 背景色都太接近 不易識別"). Measured before: light
+/* AI chat: blocks, lines and backgrounds that can be told apart (they were too close
+   to tell apart). Measured before: light
    borders #e2e4eb on white = 1.27:1, the query list's items #f4f5f8 on white 1.08:1;
    dark items were DARKER than the card. Scoped to this page: the global tokens hold
-   every other page, which the owner has signed off. */
+   every other page, which stays as it is. */
 .ai-layout, .ai-bar-card {
     --ai-line: #3f4461;       /* frames: 1.8:1 on the card */
     --ai-line-soft: #30344a;  /* rows inside a table */
@@ -2733,7 +2733,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-layout > .card, .card.ai-bar-card { border-color: var(--ai-line); }
 .ai-layout .ai-head, .ai-layout .ai-usage { border-color: var(--ai-line); }
 .ai-layout .ai-conv:hover { background: var(--ai-well); }
-/* no accent bar (owner 2026-11-23); a tint of the accent, so it never matches the grey group bands (owner 2026-11-27) */
+/* no accent bar; a tint of the accent, so it never matches the grey group bands */
 .ai-layout .ai-conv.ai-conv-current { background: var(--tint-accent); }
 .ai-layout .ai-conv.ai-conv-current .ai-conv-title { color: var(--accent-text); }
 .ai-layout .ai-conv-search, .ai-layout .ai-compose-box { border-color: var(--ai-line); }
@@ -2749,7 +2749,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-layout .ai-calls { background: var(--card-bg); border-color: var(--ai-line); }
 .ai-layout .ai-call { background: var(--ai-well); border-color: var(--ai-line); }
 .ai-layout .ai-call-err { border-color: var(--danger); }
-/* a step that found nothing: dashed and quiet, with a tag, so nobody opens it to find out (owner 2026-11-29) */
+/* a step that found nothing: dashed and quiet, with a tag, so nobody opens it to find out */
 .ai-call-empty, .ai-layout .ai-call-empty { border-style: dashed; border-color: var(--border-strong); background: transparent; }
 .ai-call-empty .ai-call-res { color: var(--text-muted); }
 .ai-call-empty-tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
@@ -2762,7 +2762,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-layout .ai-msg-bot .ai-foot .ai-meta-item + .ai-meta-item,
 .ai-layout .ai-msg-bot .ai-foot .ai-calls-toggle { border-left-color: var(--ai-line); }
 
-/* AI settings (owner 2026-11-25: "配色太差了", "右邊幾乎看起來整片灰白"): the panel is a
+/* AI settings (the panel read as one grey-white area): the panel is a
    tinted well and each part (connection, MCP, mcp_graylog) a framed white section on it;
    fields carry the page's frame colour, so a field never reads as empty paper. */
 .ai-bar-card .ai-settings-panel { background: var(--ai-well); border-top-color: var(--ai-line); }
@@ -2786,7 +2786,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-layout .ai-ex, .ai-layout .ai-empty-icon { border-color: var(--ai-line); }
 .ai-layout .ai-ex:hover, .ai-layout .ai-ex:focus-visible { border-color: var(--accent); background: var(--ai-well); }
 
-/* ---- AI chat 1.36 (owner 2026-11-26): folding list, group headers, pins, preview pane, LLM servers ---- */
+/* ---- AI chat 1.36: folding list, group headers, pins, preview pane, LLM servers ---- */
 .ai-side-top { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .ai-side-top .ai-new { flex: 1; width: auto; margin-bottom: 0; }
 .ai-side-fold { flex: none; width: var(--h-control-sm); height: var(--h-control-sm); border-color: var(--border-strong); background: var(--card-bg); border-radius: 6px; }
@@ -2839,7 +2839,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-layout.ai-side-collapsed.ai-preview-open.ai-preview-wide { grid-template-columns: 52px minmax(0, 1fr); }
 .ai-layout.ai-preview-wide .ai-main { display: none; }
 .ai-preview { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; position: relative; }
-/* the pane's header is the chat header (.ai-head): same height, padding, type and line (owner 2026-11-27) */
+/* the pane's header is the chat header (.ai-head): same height, padding, type and line */
 .card.ai-preview { padding: 0; }
 .ai-preview-title { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 6px; }
 .ai-preview-title span { overflow: hidden; text-overflow: ellipsis; }
@@ -2852,7 +2852,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-block-lang { flex: 1; font-size: 0.72em; font-weight: 600; letter-spacing: 0.04em; color: var(--text-muted); }
 .ai-block-has-bar, .ai-block-has-bar pre.ai-code, pre.ai-code.ai-block-has-bar { border-top-left-radius: 0; border-top-right-radius: 0; margin-top: 0; }
 /* the bar and its block are one card: the chat's own pre rule (margin 6px, its line colour) is more
-   specific than the one above, so repeat it at that weight (owner 2026-11-27: the edges did not meet) */
+   specific than the one above, so repeat it at that weight (or the edges do not meet) */
 .ai-layout .ai-bot .ai-block-bar { border-color: var(--ai-line); margin-top: 6px; }
 .ai-layout .ai-bot .ai-block-has-bar pre.ai-code, .ai-layout .ai-bot pre.ai-code.ai-block-has-bar {
     margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -2884,7 +2884,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .tgl-label { min-width: 3em; }
 @media (prefers-reduced-motion: reduce) { .tgl-track, .tgl-track::after { transition: none; } }
 
-/* the time of the lookup that is running, and of each one done (owner 2026-11-26) */
+/* the time of the lookup that is running, and of each one done */
 .ai-tool-elapsed { margin-left: 10px; font-variant-numeric: tabular-nums; color: var(--accent); }
 .ai-tool-elapsed::before { content: "⏱ "; }
 .ai-tools-done { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 18px; margin-top: 6px;
@@ -2903,7 +2903,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sz-head { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 0.9em; margin-bottom: 12px; }
 .sz-head.ok { color: var(--success-text); background: var(--tint-success); }
 .sz-head.bad { color: var(--danger-text); background: var(--tint-danger); }
-/* Resources as tiles across the card (owner 2026-11-28: the list left the right half empty);
+/* Resources as tiles across the card (a list left the right half empty);
    the archive disk tile takes two tracks when the card is wide enough. */
 #sizing-info { container-type: inline-size; }
 .sz-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
@@ -2962,7 +2962,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-llm-hint:empty { display: none; }
 @media (max-width: 760px) { .ai-llm-form .ai-f2, .ai-llm-form .ai-f4 { grid-column: 1 / -1; } }
 
-/* The user's own messages: dark bubble, white text (owner 2026-11-27, after ChatGPT's); the
+/* The user's own messages: dark bubble, white text (like ChatGPT's); the
    suggested follow-ups stand out on an accent tint instead of white */
 .ai-layout .ai-user { background: var(--ai-user-bg); color: var(--ai-user-fg); border-color: transparent; border-radius: 20px; padding: 9px 16px; }
 .ai-layout .ai-user a { color: inherit; }
@@ -2976,7 +2976,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .glyph-centre { display: inline-block; transform: translateY(var(--glyph-shift)); }
 .ai-llm-form .ai-row-start { grid-column: 1 / span 2; }
 
-/* a page still being written: a translucent spinner over the preview (owner 2026-11-27); the
+/* a page still being written: a translucent spinner over the preview; the
    page under it stays visible and usable, and it goes once the stored page replaces it */
 .ai-pv-busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 2; }
 .ai-pv-busy > span { display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px;
@@ -2986,7 +2986,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
     border-top-color: #fff; animation: spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ai-pv-busy i { animation: none; } }
 
-/* Security incidents list (owner 2026-11-27: "這頁排的不好看"): fixed columns, the window column takes
+/* Security incidents list: fixed columns, the window column takes
    the rest; icon buttons one size, the verdict a dot; dates on two lines */
 .sec-inc-table { table-layout: fixed; width: 100%; }
 .sec-inc-table col.c-sev { width: 64px; }
@@ -3001,7 +3001,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-dt { display: flex; flex-direction: column; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .sec-dt > span + span { color: var(--text-muted); font-size: 0.92em; }
 /* actions: one block of a fixed width - four icon buttons in equal cells over the two word buttons in
-   equal halves, both rows exactly as wide (owner 2026-11-27: "右邊每一列按鈕區排列的不好看") */
+   equal halves, both rows exactly as wide */
 .sec-acts { display: grid; grid-template-rows: auto auto; gap: 6px; width: 100%; }
 .sec-ics { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }   /* 3 or 4 buttons, equal */
 .sec-tbs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
@@ -3010,7 +3010,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-ic { position: relative; width: 100%; min-width: 0; height: 30px; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .sec-ic-gap { display: block; }
 .sec-tb { width: 100%; min-width: 0; height: 30px; padding: 0 6px !important; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
-/* colour: a severity edge per row, status as a tinted pill, the detection in bold (owner: "顏色幾乎單調") */
+/* colour: a severity edge per row, status as a tinted pill, the detection in bold, so the list is not one flat colour */
 .sec-inc-table thead th { background: var(--hover-solid, var(--input-bg)); }
 .sec-inc-table tr.sec-row-high > td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
 .sec-inc-table tr.sec-row-medium > td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
@@ -3042,7 +3042,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-ic-dot.sec-verdict-unclear { background: var(--text-muted); }
 .sec-ic-dot.sec-ic-run { background: var(--accent); animation: ai-pulse 1.2s ease-in-out infinite; }
 
-/* overview tiles (2026-11-27): title, big number, one line, all one height; severities as equal counters */
+/* overview tiles: title, big number, one line, all one height; severities as equal counters */
 .ov-tiles .ov-tile { display: flex; flex-direction: column; min-height: 112px; text-align: left; align-items: stretch; }
 .ov-tile .ov-tile-value { font-size: 2em; line-height: 1.15; margin: 8px 0 auto; }
 .ov-tile .ov-tile-sub { margin-top: 10px; min-height: 22px; }
@@ -3070,7 +3070,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-attack-table .sec-attack-st { font-size: 0.8em; padding: 1px 9px; line-height: 1.55; vertical-align: middle; }
 .sec-attack-table td { padding-top: 9px; padding-bottom: 9px; }
 
-/* Sigma select-all (2026-11-27) */
+/* Sigma select-all */
 .sl-selbar, .sigma-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 12px;
     border-radius: 8px; background: var(--tint-accent); color: var(--text); font-size: 0.88em; }
 .btn-link { background: none; border: 0; padding: 0; color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; height: auto; }
@@ -3096,7 +3096,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .aix-custom { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 10px; align-items: center; }
 .aix-custom label { margin: 0; }
 .aix-h { margin: 14px 0 6px; font-size: 0.92em; }
-/* chart rows (owner 2026-11-28: "排列不整齊"): the list keeps a 2px inset so no row border is clipped, every row
+/* chart rows, aligned: the list keeps a 2px inset so no row border is clipped, every row
    has the same columns, the title box and the chart-type box share one height and line up across rows */
 .aix-charts { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px; margin: 0 -2px;
     scrollbar-gutter: stable; }
@@ -3153,7 +3153,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .aix-logo { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 6px; }
 .aix-logo img { height: 22px; width: auto; display: block; }
 .aix-wm { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8em; color: var(--text-muted); }
-/* Security status card (owner 2026-11-28: "這區不夠好看 請改善", then "有改善 但還不夠好"):
+/* Security status card:
    a header line (state + Graylog, buttons on the right), then three equal tiles across the card */
 .sec-sc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 14px; }
 .sec-sc-id { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; min-width: 0; }
@@ -3185,17 +3185,17 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-stat-btn.is-alert .sec-stat-big { color: var(--danger-text); }
 .sec-tile-go { margin-left: auto; align-self: center; display: inline-flex; color: var(--text-muted); }
 .sec-stat-btn.is-alert .sec-tile-go { color: var(--danger-text); }
-/* messages under the status card and in the library keep their distance (owner 2026-11-28: "文字區 跟上面貼在一起了") */
+/* messages under the status card and in the library keep their distance from what is above them */
 #sec-status-card > .pk-message { margin: 14px 0 0; padding: 9px 12px; border-radius: 8px; }
 #sl-message { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; }
 .sigma-miss { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; color: var(--danger-text); }
 .sigma-miss svg { flex: none; }
-/* a panel opened from the status card drops down into place (owner 2026-11-28: "要有顯示往下展開出來的效果") */
+/* a panel opened from the status card drops down into place, so it visibly unfolds */
 @keyframes sec-drop { from { opacity: 0; transform: translateY(-14px); clip-path: inset(0 0 100% 0); }
                       to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
 #sec-settings:not(.hidden), #sec-coverage:not(.hidden), #sec-attack:not(.hidden) { animation: sec-drop 0.32s cubic-bezier(.2, .7, .2, 1); transform-origin: top; }
 @media (prefers-reduced-motion: reduce) { #sec-settings, #sec-coverage, #sec-attack { animation: none !important; } }
-/* Security settings, grouped (owner 2026-11-28: "設定區 做得不好看", "欄位標題換行 不好看") */
+/* Security settings, grouped, field titles on one line */
 .sec-set { display: flex; flex-direction: column; margin-top: 6px; }
 .sec-set-g { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; border-top: 1px solid var(--line); }
 .sec-set-g:first-child { border-top: 0; padding-top: 8px; }
@@ -3237,12 +3237,12 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
     color: var(--text-muted); background: var(--card-bg); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .sub-tab-n:empty { display: none; }
 .sub-tab.active .sub-tab-n { color: var(--accent-text); background: var(--tint-accent); border-color: transparent; }
-/* each tab says what it holds (owner 2026-11-28: which are installed, which can be installed) */
+/* each tab says what it holds: which are installed, which can be installed */
 .sub-tab > span.sub-tab-t { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
 .sub-tab-name { display: inline-flex; align-items: center; gap: 8px; }
 .sub-tab-name > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
 .sub-tab-d { padding-left: 22px; font-size: 0.78em; font-weight: 400; color: var(--text-muted); }
-/* the enable switch keeps its label on one line (owner 2026-11-28: "已啟用被換行 不好看") */
+/* the enable switch keeps its label on one line */
 .sigma-en { white-space: nowrap; }
 .tgl-switch input:disabled + .tgl-track { opacity: 0.45; }
 .tgl-switch:has(input:disabled) { cursor: not-allowed; }
@@ -3293,8 +3293,8 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-set-folded .ai-set-chev { transform: rotate(-90deg); }
 .ai-set-body { margin-top: 12px; }
 .ai-set-folded .ai-set-body { display: none; }
-/* the whole header strip is the click target and lights up as one (owner 2026-11-28: "光棒 只有顯示文字列
-   不是整個卡片標題", "hover 顏色也很糟糕"): the section has no padding, the header and body carry it */
+/* the whole header strip is the click target and lights up as one, not only its text line,
+   with a calmer hover colour: the section has no padding, the header and body carry it */
 .ai-set-sec[data-fold] { padding: 0; overflow: hidden; }
 :root .ai-set-sec > .ai-set-fold { height: auto; min-height: 50px; padding: 14px 18px; border-radius: 0; color: var(--text);
     background: transparent; box-shadow: none; transition: background 0.12s; }
@@ -3304,8 +3304,8 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-set-sec[data-fold]:not(.ai-set-folded) > .ai-set-fold { border-bottom: 1px solid var(--ai-line-soft, var(--line)); }
 .ai-set-sec[data-fold] > .ai-set-body { margin: 0; padding: 14px 18px 16px; }
 
-/* Chip / label text centred on its icon by the glyphs themselves (owner 2026-11-27, Mac: "label 的文字 沒有跟icon
-   垂直置中 沒改好"). A measured shift cannot fit every label: mixed Latin + CJK ink differs per text. text-box trims
+/* Chip / label text centred on its icon by the glyphs themselves (on a Mac the text still sat off-centre
+   after the measured shift). A measured shift cannot fit every label: mixed Latin + CJK ink differs per text. text-box trims
    the line box to cap height .. baseline, so the flex centring lines up the letters, not the font's padding.
    Browsers without text-box (before Chrome 133 / Safari 18.2) keep the measured --glyph-shift. */
 @supports (text-box: trim-both cap alphabetic) {
@@ -3314,7 +3314,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
         transform: translateY(0.05em); text-box: trim-both cap alphabetic;
     }
     /* the model name clips (overflow: hidden for its ellipsis) at the trimmed box, which cut the tails of q, p, _
-       and the tops of f, l (owner's screenshot 2026-11-28 read "awen3.8-tlash"): room inside the clip,
+       and the tops of f, l ("qwen3.8-flash" rendered as "awen3.8-tlash"): room inside the clip,
        given back outside it so nothing moves */
     .ai-chip-text { padding-block: 0.35em; margin-block: -0.35em; }
 }
@@ -3323,14 +3323,14 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sl-legend { margin: 6px 0 10px; line-height: 1.9; }
 .sl-legend .sl-field { margin-right: 4px; }
 /* every incident tag one box: same height, centred content, on the same line as the address
-   (owner 2026-11-27: "外部" and "TI" differed in height and position) */
+   (the external and TI tags used to differ in height and position) */
 .sec-tag { display: inline-flex; align-items: center; gap: 3px; height: 20px; line-height: 1; vertical-align: middle;
     padding: 0 6px; box-sizing: border-box; position: relative; top: -1px; }
 .sec-tag svg { width: 11px; height: 11px; flex: none; }
 .sec-entity > code { vertical-align: middle; }
 .aix-tl-spine { stroke: var(--border-strong); stroke-width: 2; }
 .aix-tl-strong { font-weight: 600; font-size: 12px; }
-/* report history: the fingerprint, then a real Verify button beside it (owner 2026-11-27) */
+/* report history: the fingerprint, then a real Verify button beside it */
 td .fp-verify { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 .ai-tool-done .ai-tool-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -3346,7 +3346,7 @@ td .fp-verify { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 :root .link-btn:hover { background: none; color: var(--accent); }
 .risk-acts { white-space: nowrap; }
 .risk-acts > * + * { margin-left: 6px; }
-/* SigmaHQ library: the package in use, then the download settings panel (owner 2026-11-28: "下載設定 不夠顯眼") */
+/* SigmaHQ library: the package in use, then the download settings panel, easy to find */
 .sl-pkg-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: center; margin: 4px 0 14px;
     padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-subtle); }
 .sl-pkg-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }

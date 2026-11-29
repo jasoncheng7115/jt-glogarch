@@ -178,9 +178,9 @@ GL_PASS='<graylog-admin-pw>' bash scripts/e2e-archive-test.sh
 - [ ] **[4] OpenSearch Bulk import** — docs actually land in OpenSearch. Bulk
       bypasses Graylog entirely, so [3] does not cover it. The script must NOT
       pre-create the index: provisioning it is the product's job and the bug
-      hid there (DEFECTS #4, #24)
+      hid there
 - [ ] **[5] Re-export dedup** — a re-export over archived time adds **0** records,
-      yet a punched gap comes back **exactly once** (DEFECTS #1–#3)
+      yet a punched gap comes back **exactly once**
 - [ ] **[6] Deleted archive file** — `verify` reports it missing and the next
       export re-archives exactly that range
 - [ ] **[7] Clear target index set, then import into it** — the clear leaves
@@ -337,7 +337,7 @@ regression here is not recoverable by the customer.
 
 - [ ] Import dialog → "Clear target indices before import" is **collapsed** by default
 - [ ] "Load index sets" lists the target's sets with a **non-zero** index count and
-      size (a zero here means the response shape changed — see DEFECTS #27; a clear
+      size (a zero here means the response shape changed; a clear
       would then look like a harmless no-op)
 - [ ] The target's **default** index set is pre-selected
 - [ ] Graylog-internal sets (`gl-events`, `gl-system-events`) are **not listed**,
@@ -952,7 +952,7 @@ failure.
 **Sensitive values and versions**: `tests/test_packs.py` covers the scan, the removal and the refusal at each way out. `tests/live_packs_check.py` uploads a pack with an address in its notification and checks that what reaches Graylog holds none, and that a 6.3 download really is converted.
 
 **By hand**
-- [ ] On a site with no local packs, the Jason Tools tab lists exactly the published packs (Windows Active Directory, Linux 登入與 SSH, Apache HTTP Server, QNAP NAS), each marked published, and each download carries a translated guide. `tests/test_packs.py` fails on any pack in `glogarch/jt_library/` the owner did not agree to publish.
+- [ ] On a site with no local packs, the Jason Tools tab lists exactly the published packs (Windows Active Directory, Linux 登入與 SSH, Apache HTTP Server, QNAP NAS), each marked published, and each download carries a translated guide. `tests/test_packs.py` fails on any pack in `glogarch/jt_library/` that was not approved for publication.
 - [ ] Open a pack with several dashboards and check each tab's layout against Graylog.
 - [ ] Dashboard preview: hovering a widget shows no browser tooltip; clicking it opens the app's box with the widget query, tab query and fields; the query text can be selected and Copy puts it on the clipboard; Esc, a click elsewhere, scrolling, switching tab and closing the viewer all close it. Check both themes at about 1436 px.
 - [ ] Install a published pack with a stream on a fresh Graylog 7 (default Message Processors order) and on one with the Stream Rule Processor first: its pipeline parses in both, and a message from another source gets none of its fields.
@@ -1154,7 +1154,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       text (`%` / `_` literal, another user's never) and renamed (blank / too long 400, another user's 404,
       audited); a question left unanswered is answered once with `retry` (not stored twice, 409 when the last
       message is an answer, audited `retry=1`); an old `ai_messages` table gets `calls`; streaming: the client
-      assembles text, tool-call deltas and usage from the chunk shapes measured on the owner's llama.cpp,
+      assembles text, tool-call deltas and usage from the chunk shapes measured on a real llama.cpp server,
       keeps `<think>` off the page, falls back to plain requests after an HTTP 400 and remembers it, turns a
       dropped connection into an LLM error, estimates tokens when no usage is sent; the chat loop resets the
       text when a round turns into tool calls and streams a continuation onto what is shown; **against a real
@@ -1223,7 +1223,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       login or token> UI_PASS=... python3 scripts/ui-ai-chat-test.py` must print ALL PASS (streaming with caret and time,
       leaving and coming back mid-answer, the Queries panel with Graylog links and copy, rename / search / Markdown
       download, Stop at once then "Answer it" answered once, deleting the followed conversation frees the page; it
-      deletes what it created). 2026-11-21 on .36 with the owner's LLM: ALL PASS (17 checks).
+      deletes what it created). 2026-11-21 on .36 with a real LLM: ALL PASS (17 checks).
 
 ### mcp_graylog 1.12.0 event tools and Zulip formatting (v1.35.0)
 
@@ -1476,7 +1476,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] `tests/test_security_silent.py` (6): off by default; two windows (baseline ends where the
       recent one starts), the global exclusion applies; still sending / under min_count / empty
       are not silent; min_count configurable; a truncated recent list reports nothing and says
-      why; a failed query is recorded; ATT&CK T1562 and labels in all languages.
+      why; a failed query is recorded; ATT&CK T1685 (T1562 before v19) and labels in all languages.
 - [ ] `scripts/e2e-security-test.py` (real Graylog): a host whose 60 messages are 3 h old is silent
       with baseline 60, a host still sending is not. 2026-11-20: ALL PASS on 7.2.2 and 6.3.15.
 
@@ -1575,7 +1575,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 
 **By hand (each release that touches it)**
 
-- [ ] Against a throwaway Graylog with the owner's model: a breakdown question uses `aggregate`
+- [ ] Against a throwaway Graylog with a real model: a breakdown question uses `aggregate`
       (numbers match Graylog), "what kinds of messages" uses `summarize_messages`, "make an HTML
       dashboard" gives a page whose Preview renders its charts; in the preview, `document.cookie`,
       `fetch('/api/...')` and `parent.document` are all refused (headless Chromium). The progress
@@ -1742,7 +1742,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] A table with start / end times shows "Timeline"; it draws below the table at the chat's width
       with round time steps. en / zh-TW / ja, both themes, ~1436 px and 390 px (no sideways scroll).
 
-- [ ] Summary PDF review items (owner 2026-11-27): Mermaid / HTML dashboard / SVG / timeline pictures in the PDF (`tests/test_ai_137.py::test_pictures_are_drawn_offline` runs a real headless Chromium and proves the page's fetch and image never reach a local listener); model chart titles; highlighted key facts (`marked` is the only markup); ISO/UTC -> short local times (`localize_times`); formal section names; "Look" from a report (logo, watermark); cover model row (AI settings); progress phases and the streamed request; empty time buckets filled. By hand: a real conversation with a sequence diagram and an HTML dashboard -> PDF in both a light report look and none.
+- [ ] Summary PDF review items: Mermaid / HTML dashboard / SVG / timeline pictures in the PDF (`tests/test_ai_137.py::test_pictures_are_drawn_offline` runs a real headless Chromium and proves the page's fetch and image never reach a local listener); model chart titles; highlighted key facts (`marked` is the only markup); ISO/UTC -> short local times (`localize_times`); formal section names; "Look" from a report (logo, watermark); cover model row (AI settings); progress phases and the streamed request; empty time buckets filled. By hand: a real conversation with a sequence diagram and an HTML dashboard -> PDF in both a light report look and none.
 - [ ] AI settings cards fold and each Save works; the open conversation is tinted; the report editor's close button stays in its title bar when the form scrolls.
 
 - [ ] Save as an investigation case: the case opens from the link, its timeline holds the conversation in plain text (no `###` / `**`), a big HTML block is replaced by a line; audit row. Summary look card in AI settings: logo upload / clear, colour, watermark; the PDF cover shows them and the model + server lines; history lists the title. Every dialog (archives, schedules, audit, reports, security x4, AI, packs x5, alerting x3, settings) has its × in the title bar, still there after scrolling, and it closes the dialog (`scratchpad` check: `modalx.py`). Chip text centred on the icons (pixel check in headless Chromium with Noto Sans CJK).

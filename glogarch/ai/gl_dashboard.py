@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """Create a Graylog dashboard from an answer's chart specs (1.37).
 
-Owner 2026-11-27: "以此看板為基底 在 graylog 的dashboard 裡建立一個 dashboard ...
-產 dashboard 也很多語法格式等等要注意 我們系統要做出正確格式". So THIS code
+An answer's dashboard becomes a real Graylog dashboard, and Graylog's views
+format has many details to get right. So THIS code
 builds the views JSON from the specs (glogarch.ai.charts), never the model.
 It creates only (no update, no delete), as the signed-in user's own Graylog
 session, so Graylog's permissions decide and the dashboard is theirs.
@@ -180,7 +180,7 @@ def build(specs: list[dict], picks: list[dict], title: str, timerange: dict,
             continue
         w, st, n = build_widget(s, str(p.get("vis") or ""))
         # each widget carries the chosen range itself: with null, Graylog's widget editor showed
-        # "5 minutes ago" although the dashboard asked for 1 day (owner 2026-11-28)
+        # "5 minutes ago" although the dashboard asked for 1 day
         w["timerange"] = dict(timerange)
         st["timerange"] = dict(timerange)
         widgets.append(w)

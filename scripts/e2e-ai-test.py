@@ -108,7 +108,7 @@ def _gl_create(path, body):
 
 
 async def events_step(c, auth, q, tag) -> None:
-    """mcp_graylog 1.11/1.12 event tools through /mcp, and the owner's rule: a
+    """mcp_graylog 1.11/1.12 event tools through /mcp, and the rule that a
     notification's recipients, URL and addresses never come back (1.35)."""
     # An HTTP notification (the stack has no e-mail transport): Graylog itself returns
     # its URL, here with a token in it, so this is what must not come back.

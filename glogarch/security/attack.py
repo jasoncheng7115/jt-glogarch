@@ -17,14 +17,16 @@ from __future__ import annotations
 
 import re
 
-ATTACK_VERSION = "v16"   # the Enterprise matrix the ids and names below were checked against
+ATTACK_VERSION = "v20"   # the Enterprise matrix the ids and names below were checked against (v20.1, 2026-11-29)
 
 TACTICS: tuple[tuple[str, str], ...] = (
     ("TA0043", "Reconnaissance"),
     ("TA0001", "Initial Access"),
     ("TA0003", "Persistence"),
     ("TA0004", "Privilege Escalation"),
-    ("TA0005", "Defense Evasion"),
+    # v19 (2026-04-28) split Defense Evasion: TA0005 is now Stealth, TA0112 Defense Impairment is new
+    ("TA0005", "Stealth"),
+    ("TA0112", "Defense Impairment"),
     ("TA0006", "Credential Access"),
     ("TA0008", "Lateral Movement"),
     ("TA0011", "Command and Control"),
@@ -43,7 +45,9 @@ TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
     "T1190": ("Exploit Public-Facing Application", ("TA0001",)),
     "T1071": ("Application Layer Protocol", ("TA0011",)),
     "T1498": ("Network Denial of Service", ("TA0040",)),
-    "T1562": ("Impair Defenses", ("TA0005",)),
+    # T1562 was revoked by T1685 in v19; kept so a Sigma rule still tagged attack.t1562 shows a name
+    "T1562": ("Impair Defenses", ("TA0112",)),
+    "T1685": ("Disable or Modify Tools", ("TA0112",)),
 }
 
 DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
@@ -56,7 +60,7 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     "auth_success_after_fail": ("T1110", "T1078"),
     "waf_scanner": ("T1595.002",),
     # logs that stop: possibly logging turned off to hide (also a broken forwarder)
-    "source_silent": ("T1562",),
+    "source_silent": ("T1685",),     # v19: T1685 covers interfering with logging pipelines and SIEM ingestion
     # a valid account used from somewhere new: possibly stolen credentials
     "account_new_source": ("T1078",),
     # ids_alert_passed: by signature, see IDS_RULES

@@ -1,5 +1,5 @@
-"""ai.html: the AI chat in depth, with how to use it (owner 2026-11-29: "pages要做一個獨立的一頁，深入介紹智慧問答
-以及詳細用法，截圖也要夠清楚更多"). Screenshots are taken on the demo stack at twice the pixel density and shown
+"""ai.html: the AI chat in depth, with how to use it, on a page of its own with more and clearer
+screenshots. Screenshots are taken on the demo stack at twice the pixel density and shown
 uncropped (`bigshot`); tool names come from the web UI's own i18n.js so the page says what the UI says."""
 import os
 import re
@@ -40,7 +40,7 @@ def nav():
     out = []
     for sid, k, (en, zh, ja) in SECTIONS:
         reg(k, en, zh, ja)
-        if sid in ("what", "how", "tools", "setup", "ask", "read", "outputs", "mcp", "faq"):
+        if sid in ("what", "setup", "ask", "read", "faq"):     # a short top bar
             out.append(f'<a href="#{sid}" data-t="{k}">{en}</a>')
     out.append('<a href="how.html" id="how-link" data-t="nav_how">How it works</a>')
     return "".join(out)
@@ -267,15 +267,15 @@ def tools():
 
 
 def setup():
-    st = '<ol class="flow">' + "".join(f"<li><b>{a}</b>{b}</li>" for a, b in [
+    st = '<ol class="flow vlist">' + "".join(f"<li><b>{a}</b><span>{b.strip()}</span></li>" for a, b in [
         (t("Turn it on.", "開啟。", "有効にする。"),
          t(" Open the AI chat page, then <i>AI settings</i>, and tick <i>Turn on AI chat</i>.",
            "開啟智慧問答頁，按「AI 設定」，勾選「開啟智慧問答」。",
            "AI チャットのページで「AI の設定」を開き、「AI チャットを有効にする」にチェックします。")),
         (t("Add an LLM server.", "新增 LLM 伺服器。", "LLM サーバーを追加する。"),
-         t(" OpenAI-compatible: the URL ending in <code>/v1</code> (llama.cpp, vLLM, LM Studio, Ollama), an API key if it needs one, then pick the model from the list it returns. Claude API: an Anthropic key and a model. Leave the context length at 0 and jt-glogarch asks the server.",
-           "OpenAI 相容：填入以 <code>/v1</code> 結尾的網址（llama.cpp、vLLM、LM Studio、Ollama），需要時填 API 金鑰，再從伺服器回傳的清單選模型。Claude API：填 Anthropic 金鑰並選模型。上下文長度保留 0，jt-glogarch 會向伺服器查詢。",
-           "OpenAI 互換：<code>/v1</code> で終わる URL（llama.cpp、vLLM、LM Studio、Ollama）、必要なら API キーを入れ、サーバーが返す一覧からモデルを選びます。Claude API：Anthropic のキーとモデル。コンテキスト長を 0 のままにすると jt-glogarch がサーバーに問い合わせます。")),
+         t(" OpenAI-compatible: the server's URL (ending in <code>/v1</code> for llama.cpp, vLLM, LM Studio, Ollama; OpenAI or Google Gemini work too, see the FAQ), an API key if it needs one, then pick the model from the list it returns. Claude API: an Anthropic key and a model. For a server you run, leave the context length at 0 and jt-glogarch asks the server.",
+           "OpenAI 相容：填入伺服器的網址（llama.cpp、vLLM、LM Studio、Ollama 以 <code>/v1</code> 結尾；也可以是 OpenAI 或 Google Gemini，見常見問題），需要時填 API 金鑰，再從伺服器回傳的清單選模型。Claude API：填 Anthropic 金鑰並選模型。自架伺服器的上下文長度保留 0，jt-glogarch 會向伺服器查詢。",
+           "OpenAI 互換：サーバーの URL（llama.cpp、vLLM、LM Studio、Ollama は <code>/v1</code> で終わる。OpenAI や Google Gemini も使えます。よくある質問を参照）、必要なら API キーを入れ、サーバーが返す一覧からモデルを選びます。Claude API：Anthropic のキーとモデル。自分で動かすサーバーならコンテキスト長を 0 のままにすると jt-glogarch がサーバーに問い合わせます。")),
         (t("Set the limits.", "設定上限。", "上限を決める。"),
          t(" Tool rounds per question, the longest time range for tools that pull messages (24 hours by default; aggregations may cover 31 days), daily and monthly token limits for the site, per user and per server, and how long conversations are kept.",
            "每個問題的工具呼叫輪數、拉取記錄的最長時間範圍（預設 24 小時，聚合可到 31 天）、全站、每位使用者與每台伺服器的每日與每月 token 上限，以及對話保留天數。",
@@ -300,7 +300,10 @@ def setup():
           "登入需要 <code>web.allowed_graylog_roles</code> 允許的 Graylog 角色（預設為 Admin）",
           "サインインには <code>web.allowed_graylog_roles</code> で許可された Graylog ロールが必要です（既定は Admin）"),
     ])
-    body = f'<div class="two top"><div>{st}</div><div class="reccard"><h3>{t("You need", "需要準備", "必要なもの")}</h3>{req}</div></div>' + shots
+    # five cards in a half column left one alone and the requirements floating: the steps read top to bottom,
+    # the requirements beside them
+    body = (f'<div class="two top setup-grid"><div>{st}</div>'
+            f'<div class="reccard"><h3>{t("You need", "需要準備", "必要なもの")}</h3>{req}</div></div>' + shots)
     return section("setup", t("Setting it up", "開始使用", "設定のしかた"),
                    t("Five steps, all on the AI chat page.", "五個步驟，都在智慧問答頁完成。", "5 つの手順で、すべて AI チャットのページで行います。"), body, alt=True)
 
@@ -354,9 +357,13 @@ def ask():
           "模型伺服器正在處理其他人的請求時，頁面會顯示正在等候伺服器，不會看起來像卡住。",
           "モデルサーバーが他の人の処理中なら、止まって見えないよう「サーバー待ち」と表示します。"),
     ])
-    body = (f'<div class="two top"><div><h3>{t("Questions that work well", "好問題的寫法", "うまくいく質問")}</h3>{good}'
-            f'<h3>{t("Examples", "範例", "例")}</h3>{exl}</div>'
-            f'<div><h3>{t("Controls", "操作", "操作")}</h3>{ctl}{bigshot("ai_followups", t("Suggested next questions under the last answer", "最後一則答案下方的建議問題", "最後の回答の下に出る次の質問の候補"))}</div></div>')
+    # one long column beside a short one: two lists of four side by side,
+    # then the examples in two columns and the suggested-questions picture (cropped to them) full width
+    exl = exl.replace('<ul class="qlist">', '<ul class="qlist cols">')
+    body = (f'<div class="two top"><div><h3>{t("Questions that work well", "好問題的寫法", "うまくいく質問")}</h3>{good}</div>'
+            f'<div><h3>{t("Controls", "操作", "操作")}</h3>{ctl}</div></div>'
+            f'<h3 class="ex-h">{t("Examples", "範例", "例")}</h3>{exl}'
+            + bigshot("ai_followups", t("Suggested next questions under the last answer", "最後一則答案下方的建議問題", "最後の回答の下に出る次の質問の候補")))
     return section("ask", t("How to ask", "怎麼問", "質問のしかた"),
                    t("Any language works; the answer comes back in the language you asked in.", "用任何語言都可以，答案會用您發問的語言回覆。",
                      "どの言語でも質問でき、回答は質問した言語で返ります。"), body)
@@ -414,13 +421,18 @@ def outputs():
            "「調査案件として保存」は調査ケースを作り、会話、モデルが描いた各ページや図、問い合わせ、要約 PDF、各問い合わせに一致するログ（SHA-256 付きの圧縮 JSON）を収めます。モデルが二度実行した同じ問い合わせは一度だけ保存します。")),
     ]
     wide = {"ai_dashboard", "ai_summary_pdf"}       # composites of two pictures / four pages: full width
-    blocks = "".join(f'<div class="outrow{" wide" if n in wide else ""}"><div><h3>{h}</h3><p>{b}</p></div>{bigshot(n, h)}</div>'
-                     for n, h, b in items)
+    # a short text beside a tall picture left most of the row empty: the two
+    # narrow items are now cards side by side, text above the picture
+    blocks = "".join(f'<div class="outrow wide"><div><h3>{h}</h3><p>{b}</p></div>{bigshot(n, h)}</div>'
+                     for n, h, b in items if n in wide)
+    blocks += ('<div class="outcards">' + "".join(f'<div class="outcard"><h3>{h}</h3><p>{b}</p>{bigshot(n, h)}</div>'
+                                                  for n, h, b in items if n not in wide) + '</div>')
     extra = ticks([
         t("<b>Download as Markdown</b>: the whole conversation, with the lookups.", "<b>下載為 Markdown</b>：整段對話，含查詢清單。",
           "<b>Markdown でダウンロード</b>：問い合わせを含む会話全体。"),
         t("<b>Copy</b> an answer, a code block or a table.", "可<b>複製</b>答案、程式碼區塊或表格。", "回答、コードブロック、表を<b>コピー</b>できます。"),
     ])
+    extra = f'<div class="reccard outmore"><h3>{t("Also", "另外", "そのほか")}</h3>{extra}</div>'
     return section("outputs", t("Taking an answer further", "把答案延伸運用", "回答を活かす"),
                    t("An answer is a starting point: each of these is one click from it.", "答案只是起點，下面每一項都只要按一下。",
                      "回答は出発点です。どれもワンクリックで作れます。"), blocks + extra)
@@ -528,9 +540,23 @@ def faq():
           "通常是欄位或大小寫的問題：大部分欄位必須整個值相符，而且分大小寫。打開查詢清單看它用的查詢；jt-glogarch 現在會檢查查無結果的查詢，並提供修正後的查詢。",
           "多くはフィールドか大文字小文字の違いです。ほとんどのフィールドは値全体が大文字小文字まで一致する必要があります。問い合わせ一覧でクエリを見てください。jt-glogarch は空の結果を調べ、直したクエリを示します。")),
         (("Do I need a GPU?", "一定要有 GPU 嗎？", "GPU は必要ですか？"),
-         ("jt-glogarch does not; the LLM server does, for useful speed. You can also use the Claude API if sending log data to Anthropic is acceptable.",
-          "jt-glogarch 本身不需要；LLM 伺服器需要 GPU 才有實用的速度。若可接受把記錄資料送到 Anthropic，也可以使用 Claude API。",
-          "jt-glogarch 自体には不要です。LLM サーバーには実用的な速度のために必要です。ログデータを Anthropic に送ってよければ Claude API も使えます。")),
+         # cloud services work too: Claude by its own type, OpenAI and Gemini through their OpenAI-compatible APIs
+         ("jt-glogarch does not; an LLM server you run yourself does, for useful speed. Without one, a cloud service works too: "
+          "<b>Claude</b> with the type <i>Claude API</i>; <b>OpenAI (the ChatGPT models)</b> and <b>Google Gemini</b> with the type "
+          "<i>OpenAI-compatible</i> and the URL <code>https://api.openai.com/v1</code> or "
+          "<code>https://generativelanguage.googleapis.com/v1beta/openai</code>, plus the service's API key. These are outside your "
+          "network, so they need <i>Allow an external LLM (outside the private network)</i> (audited), and the questions and the log data the tools return go to "
+          "that service. They do not tell jt-glogarch their context length: enter the model's in <i>Context window</i>.",
+          "jt-glogarch 本身不需要；自己架設的 LLM 伺服器需要 GPU 才有實用的速度。不自己架設的話，也可以用雲端服務："
+          "<b>Claude</b> 選類型「Claude API」；<b>OpenAI（ChatGPT 的模型）</b>與 <b>Google Gemini</b> 選類型「OpenAI 相容」，"
+          "網址分別填 <code>https://api.openai.com/v1</code> 與 <code>https://generativelanguage.googleapis.com/v1beta/openai</code>，"
+          "再填該服務的 API 金鑰。這些服務都在內網以外，需要勾選「允許使用外部 LLM」（會記入稽核），問題與工具查回的記錄資料會送到該服務。"
+          "它們不會告訴 jt-glogarch 上下文長度，請在「上下文長度（tokens）」填入該模型的值。",
+          "jt-glogarch 自体には不要です。自分で動かす LLM サーバーには実用的な速度のために必要です。サーバーを持たない場合はクラウドも使えます。"
+          "<b>Claude</b> は種類「Claude API」、<b>OpenAI（ChatGPT のモデル）</b>と <b>Google Gemini</b> は種類「OpenAI 互換」で、"
+          "URL にそれぞれ <code>https://api.openai.com/v1</code>、<code>https://generativelanguage.googleapis.com/v1beta/openai</code> を入れ、"
+          "そのサービスの API キーを入れます。どれも社外にあるため「外部 LLM（プライベートネットワーク外）を許可する」（監査に記録）が必要で、質問とツールが返したログデータが"
+          "そのサービスに送られます。コンテキスト長は jt-glogarch に伝わらないので、「コンテキスト長（トークン）」にモデルの値を入れてください。")),
         (("Is it the same as mcp_graylog?", "它和 mcp_graylog 一樣嗎？", "mcp_graylog と同じですか？"),
          ("mcp_graylog is one of its two tool groups, embedded unmodified. The chat adds exact counting tools, field finding, jt-glogarch's own data, the page, and the exports.",
           "mcp_graylog 是它的兩組工具之一，原封不動內嵌。智慧問答另外加上精確計數工具、找欄位、jt-glogarch 自己的資料、對話頁面與各種匯出。",

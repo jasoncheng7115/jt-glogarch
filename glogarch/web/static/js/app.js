@@ -386,7 +386,7 @@ async function loadDashboard() {
 
     // ---- Hardware sizing advice (computed from this box's real readings) ----
     // One row per resource (what this host has / what it needs / enough or not),
-    // then only the actions; the owner found the old paragraphs hard to read.
+    // then only the actions; paragraphs were hard to read.
     try {
         const sz = await fetchJSON(`${API}/sizing`);
         const sec = document.getElementById('sizing-section');
@@ -2676,7 +2676,7 @@ function _selectedExportServerIsDN() {
     return !!(srvSel && window._exportServerDN && window._exportServerDN[srvSel.value]);
 }
 
-// Graylog heap -> API export speed (owner 2026-11-24: most customers run ONE
+// Graylog heap -> API export speed (most customers run ONE
 // Graylog, often with a small heap). Graylog keeps every API search result 5
 // minutes, so on one node the heap sets the speed (~200 msg/s per GB, measured).
 // Shown only for API mode on a heap under 4 GB; anything unreadable shows nothing.
@@ -6251,7 +6251,7 @@ async function doGenerateReportAdhoc() {
     setTimeout(loadReportsPage, 12000);
 }
 
-// ---- Every dialog closes from an × in its title bar (owner 2026-11-27: "所有這類對話窗 右上都要有 X") ----
+// ---- Every dialog closes from an × in its title bar ----
 // The × used to sit absolutely positioned in the card's corner, where the sticky title covered it
 // once the form scrolled; four dialogs had none. At load each title gets the dialog's own close
 // action as an × inside it; the title's text moves to an inner span that keeps its id / i18n
@@ -6301,7 +6301,7 @@ function modalCloseButtons(root) {
 document.addEventListener('DOMContentLoaded', () => modalCloseButtons());
 
 // A table whose rows are still on their way shows "Loading" with a spinner, not an empty frame
-// (owner 2026-11-27: an empty table on arrival "會以為資料都不見了"). Every loader replaces the
+// (an empty table on arrival reads as data gone missing). Every loader replaces the
 // tbody, which removes the row; one nobody fills says "No data" after 30 s instead of spinning on.
 function markLoadingTables(root) {
     (root || document).querySelectorAll('table tbody').forEach(tb => {

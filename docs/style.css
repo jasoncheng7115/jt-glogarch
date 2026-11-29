@@ -1,5 +1,5 @@
 
-/* jt-glogarch project pages, laid out like jt-waf-mgr's (owner 2026-11-27: "pages風格與配置請參考jt-waf-mgr"); the main colour is jt-glogarch's purple. */
+/* jt-glogarch project pages, laid out like jt-waf-mgr's; the main colour is jt-glogarch's purple. */
 :root { --blue: #5b52e0; --blue-h: #6c63ff; --blue-d: #4338ca; --orange: #ff8a5c;
   --ink: #0f172a; --text: #334155; --muted: #64748b; --bg: #eef2f8; --panel: #fff; --panel-2: #f6f8fc; --border: #e1e7f0;
   --accent: var(--blue); --ok: #1d7a46; --radius: 14px;
@@ -370,7 +370,7 @@ ol.flow + .two, ol.flow + .reccard, ol.flow + h3 { margin-top: 30px; }
 ol.flow li code { overflow-wrap: anywhere; word-break: break-all; }
 @media (max-width: 560px) { .home-top { display: none; } header.top .wrap { gap: 10px; } }
 /* two step strips side by side (export modes): one set of row heights for both, so the cards line up
-   across the columns (owner 2026-11-27: "兩邊的卡片 高度要對齊") */
+   across the columns */
 @media (min-width: 861px) {
   .steps-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto; column-gap: 36px; row-gap: 0; }
   .steps-pair > div { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 12px; }
@@ -378,7 +378,7 @@ ol.flow li code { overflow-wrap: anywhere; word-break: break-all; }
   .steps-pair > div > ol.flow { grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* ai.html: whole screenshots, two side by side, tool table, example questions, FAQ (2026-11-29) */
+/* ai.html: whole screenshots, two side by side, tool table, example questions, FAQ */
 .bigshot { margin: 22px 0 0; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
 .bigshot img { width: 100%; height: auto; display: block; border-bottom: 1px solid var(--border); }
 .bigshot > figcaption { margin: 0; padding: 10px 14px; font-size: 14px; color: var(--muted); }
@@ -402,3 +402,22 @@ details.faq summary { cursor: pointer; font-weight: 600; }
 details.faq p { margin: 10px 0 0; }
 .more-btns { margin-top: 18px; }
 @media (max-width: 860px) { .bigpair, .outrow { grid-template-columns: minmax(0, 1fr); } table.tooltbl td:first-child { white-space: normal; } }
+/* AI chat page layout: steps as a list beside the requirements, examples in two columns, output cards side by side */
+.setup-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.setup-grid > .reccard { margin-top: 0; }
+ol.flow.vlist { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+ol.flow.vlist li { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 14px; row-gap: 2px; padding: 14px 18px;
+    border-top: 1px solid var(--border); border-left: 3px solid var(--c, var(--blue)); }
+ol.flow.vlist li::before { grid-row: 1 / span 2; margin-bottom: 0; }
+ol.flow.vlist li span { line-height: 1.7; }
+ol.flow.vlist li code { word-break: normal; }   /* wide rows: a code word moves whole (`l`+`ocaladmin` was split) */
+.ex-h { margin-top: 34px; }
+ul.qlist.cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.outcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; padding-top: 22px; border-top: 1px solid var(--border); }
+.outcard { display: flex; flex-direction: column; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); }
+section.alt .outcard { background: var(--panel-2); }
+.outcard h3 { margin: 0 0 8px; font-size: 19px; }
+.outcard p { margin: 0; flex: 1; }
+.outcard .bigshot { margin-top: 16px; box-shadow: none; }
+.outmore .ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+@media (max-width: 860px) { .setup-grid, .outcards, ul.qlist.cols, .outmore .ticks { grid-template-columns: minmax(0, 1fr); } }

@@ -46,8 +46,8 @@ log = get_logger("graylog.datanode")
 DEFAULT_ROLES = ["all_access"]
 DEFAULT_LIFETIME_DAYS = 90
 # A scheduled run that cannot REACH the Data Node (restarting, network blip)
-# waits and tries again before archiving through the much slower Graylog API
-# (owner 2026-11-27): 1, 2 and 5 minutes, about 10 minutes in all with the
+# waits and tries again before archiving through the much slower Graylog API:
+# 1, 2 and 5 minutes, about 10 minutes in all with the
 # probes. A refused certificate is not retried this way: it gets one new
 # certificate, as before.
 UNREACHABLE_RETRY_SEC = (60, 120, 300)

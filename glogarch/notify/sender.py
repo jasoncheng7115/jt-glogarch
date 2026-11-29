@@ -328,7 +328,7 @@ def _zulip_escape(text: str) -> str:
 def _zulip_content(title: str, message: str, ts: str, rich: bool = False) -> str:
     """Zulip renders Markdown, one line per line. Until 1.35 the body went into a
     code block (for the padded stat labels): a long line then scrolled sideways
-    and a rich message showed its backticks (owner's screenshot, 2026-11-22).
+    and a rich message showed its backticks.
 
     Now every line is ordinary text, escaped, so a log line full of `*`, `_` or
     `#` is shown as written and cannot mention anyone or start a block. Rich
@@ -1124,8 +1124,8 @@ def _sec_values(vals: list) -> str:
 
 
 def _sec_detail(detector: str, entity: str, external, m: dict, *, size: bool = True) -> list[str]:
-    """The "Label：value" lines of one incident (1.35, owner 2026-11-23: "不夠好看",
-    "要顯示是那個 source 抓到的"): what it is, who reported it, where, how much."""
+    """The "Label：value" lines of one incident (1.35): what it is, which source
+    reported it, where, how much."""
     sep = _t("sec_colon")
     kind = _ENTITY_KIND.get(detector, "entity")
     lines = [f"{_t('sec_e_' + kind)}{sep}{_plain(entity)}{_t('sec_external') if external else ''}"]

@@ -96,7 +96,7 @@ async function secOpenFromLink() {
     secOpenAi(d.id);
 }
 
-// the status strip (owner 2026-11-28: "這區不夠好看 請改善"): one labelled item each, no separators to dangle
+// the status strip: one labelled item each, no separators to dangle
 function secStatTime(s) {
     const full = s ? formatDT(s) : '';
     const m = full.match(/^(.*\S)\s+([+-]\d\d:\d\d|UTC|Z)$/);
@@ -109,7 +109,7 @@ function secStatusHead(d) {
         + `<span class="sec-sc-srv"><span class="sec-stat-l">${esc(t('al_server'))}</span><strong>${esc(d.server || '—')}</strong></span>`;
 }
 
-// three equal tiles under it (owner 2026-11-28, second pass: "有改善 但還不夠好"): last run, next run, open high incidents
+// three equal tiles under it: last run, next run, open high incidents
 function secStatusStrip(d, last) {
     const tile = (label, val, sub) => `<div class="sec-tile"><span class="sec-stat-l">${esc(label)}</span>`
         + `<span class="sec-tile-v">${val}</span>${sub ? `<span class="sec-tile-sub">${sub}</span>` : ''}</div>`;
@@ -183,8 +183,8 @@ function secRow(i) {
     const ext = i.external === 1 ? ` <span class="sec-tag">${esc(t('sec_external'))}</span>`
         : (i.external === 0 ? ` <span class="sec-tag sec-tag-int">${esc(t('sec_internal'))}</span>` : '');
     const isNew = i.is_new ? ` <span class="sec-tag sec-tag-new">${esc(t('sec_new'))}</span>` : '';
-    // icon buttons are all one size; only acknowledge / close carry words (owner 2026-11-27:
-    // buttons of different widths left every row ragged)
+    // icon buttons are all one size; only acknowledge / close carry words
+    // (buttons of different widths left every row ragged)
     const ib = (act, args, ic, tip, extra = '') =>
         `<button type="button" class="btn-sm btn-secondary sec-ic" data-act="${act}" data-args="${esc(JSON.stringify(args))}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon(ic, 15)}${extra}</button>`;
     const acts = [];
@@ -298,7 +298,7 @@ async function secRunNow() {
 }
 
 // The three panels opened from the bar: each has its own Collapse button, and the bar's button
-// shows pressed while its panel is open (owner 2026-11-27: nothing said how to close them).
+// shows pressed while its panel is open, so it is clear how to close them.
 function secPanelHead(title, act) {
     return `<div class="sec-panel-head"><h3>${esc(title)}</h3><button type="button" class="btn-sm btn-secondary" data-act="${act}">${icon('chevron_up', 14)} ${esc(t('btn_collapse'))}</button></div>`;
 }
@@ -315,7 +315,7 @@ function secSyncToggles() {
     });
 }
 
-// one panel at a time under the status card (owner 2026-11-28: "這幾個一次只能切換顯示一個"); opening
+// one panel at a time under the status card; opening
 // one closes the others, and the CSS drops it down into place
 const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-attack'];
 function secOnlyPanel(id) {
@@ -361,7 +361,7 @@ function secRenderCoverage() {
 // ---- MITRE ATT&CK (added 1.23) ---------------------------------------------------------
 
 // ATT&CK names: MITRE publishes English only, so zh-TW / ja show this tool's translation with the
-// official English kept beside it (owner 2026-11-27); an id we have no translation for stays English.
+// official English kept beside it; an id we have no translation for stays English.
 function atkName(id, en) {
     const lang = typeof getLang === 'function' ? getLang() : 'en';
     if (lang === 'en' || !id) return en || '';
@@ -439,7 +439,7 @@ function secRenderSettings() {
                 <input type="number" class="sec-det-blocked" min="1" value="${esc(x.blocked_min_count)}" title="${esc(t('sec_default_is').replace('{v}', x.default_blocked_min_count))}"></label>` : ''}</td>
         <td><input type="text" class="sec-det-ex" value="${esc(x.exclude)}" placeholder="${esc(t('sec_exclude_ph'))}"></td>
     </tr>`).join('');
-    // grouped like a settings page (owner 2026-11-28: "設定區 做得不好看", "欄位標題換行 不好看"):
+    // grouped like a settings page, field titles never wrapping:
     // a title and one line on the left, the fields on the right; the ids are the same as before
     const sw = (id, on, label) => `<label class="tgl-switch sec-set-sw"><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}>`
         + `<span class="tgl-track" aria-hidden="true"></span><span class="tgl-label">${esc(label)}</span></label>`;

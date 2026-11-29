@@ -315,8 +315,8 @@ async def fieldmap_step(srv, tag: str) -> None:
 
 
 async def waf_step(srv, tag: str) -> None:
-    """WAF scans (1.35): a scan the WAF refused entirely stays low (owner: "如果是被擋下的
-    就不用爆了 除非很大量"), one that partly got through keeps its severity; both carry
+    """WAF scans (1.35): a scan the WAF refused entirely stays low
+    unless it is very large, one that partly got through keeps its severity; both carry
     blocked / passed, and the incident context names the reporting host, the site, the
     paths and the responses from Graylog's own aggregations."""
     from dataclasses import asdict

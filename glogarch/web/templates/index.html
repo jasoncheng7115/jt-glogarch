@@ -881,7 +881,7 @@
         </div>
 
         <!-- the tabs first, then each tab's own 24-hour cards, filter card and table: both tabs share one
-             layout (owner 2026-11-28: "這兩個頁籤 怎麼統計卡片位置放得不一樣?? 請統一") -->
+             layout (both tabs place their stat cards the same way) -->
         <div class="arch-tabs" id="audit-tabs">
           <button class="arch-tab active" data-act="auditTab" data-arg="graylog"
                   data-i18n="tab_audit_graylog" data-icon="shield">Graylog operations</button>
@@ -1255,7 +1255,7 @@
         </div>
 
         <div class="hidden" id="sec-sigma-panel">
-            <!-- rules and library behind one switch (owner 2026-11-28: "這兩張也做成可以切換 不然上下要捲很長") -->
+            <!-- rules and library behind one switch (one switch instead of two long cards) -->
             <div class="sub-tabs mb15" id="sigma-subtabs" role="tablist" aria-label="Sigma">
                 <button type="button" class="sub-tab active" role="tab" id="sigma-tab-rules" aria-selected="true" aria-controls="sigma-rules-card" data-act="sigmaSubTab" data-arg="rules">
                     <span class="sub-tab-t"><span class="sub-tab-name"><span data-i18n="sigma_tab_installed" data-icon="shield">Installed rules</span><span class="sub-tab-n" id="sigma-tab-n-rules"></span></span><span class="sub-tab-d" data-i18n="sigma_tab_installed_d">Added to this site</span></span></button>

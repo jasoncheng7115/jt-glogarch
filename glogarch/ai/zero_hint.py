@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """When a query finds nothing, find out WHY before the model concludes "there are none".
 
-Owner 2026-11-28: the model searched `source:dns-01 AND message:blocked` (0) and said AdGuard
-had no blocked records; `action:Blocked` held 35,544 that day. Then: "對 欄位跟 keyword 的部份，
-請你情境要多一點 智慧一點".
+Example: the model searched `source:dns-01 AND message:blocked` (0) and said AdGuard
+had no blocked records; `action:Blocked` held 35,544 that day. Fields and keywords
+therefore need handling that knows the context.
 
 Measured on log4 (Graylog 7.2.2, 2026-11-28, one hour of source:dns-01):
 - `message`, `full_message` and `source` are analysed text: `message:query` = `message:Query`,
@@ -380,7 +380,7 @@ def _prober(ctx: Any, args: dict, limit: int = PROBE_LIMIT) -> Prober:
     return Prober(count, values, sample, fields, limit)
 
 
-# --- the field-finding stage (owner 2026-11-28: "應該有一關是要找出可能的欄位") ------------------------
+# --- the field-finding stage: first find the fields that may hold it ------------------------
 # Before filtering, learn where THIS site keeps a product, a state, a user or an address: the fields the
 # matching messages really have, the real values of the ones that look like a state, and where a word
 # appears. One read of FIND_SAMPLE messages, then at most FIND_AGGS aggregations and FIND_COUNTS counts.

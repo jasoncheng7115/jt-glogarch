@@ -4,9 +4,8 @@
 archiving itself is doing. Read-only over jt-glogarch's own database (and the
 free space of the archive disk); never asks Graylog.
 
-Used by the AI tool `archive_status` (chat and /mcp). The owner asked
-(2026-11-23) whether the AI could answer "how is archiving doing"; the old
-tool only gave totals per server.
+Used by the AI tool `archive_status` (chat and /mcp), so the AI can answer
+"how is archiving doing"; the old tool only gave totals per server.
 
 Archive times (`time_from`/`time_to`) are stored as UTC (measured on .36: the
 03:00 Asia/Taipei export writes archives ending at 19:00Z, file names carry Z).

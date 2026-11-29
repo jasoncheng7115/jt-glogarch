@@ -85,13 +85,13 @@ else
     echo "    python3 scripts/ui-smoke.py https://192.0.2.36:8990"
 fi
 
-# --- SBOM (every release, owner 2026-11-16) ---------------------------------
+# --- SBOM (every release) ---------------------------------
 # github/sbom.cdx.json = CycloneDX 1.5 of the versions this release was built and
 # tested with: read from the INSTALLED distributions, so pip must have installed
 # this very version first (--force-reinstall). A stale install would describe
 # the previous release, so a version mismatch stops the release here.
 # Vendored mcp_graylog must be the published upstream version, unmodified
-# (owner, 2026-11-19: check for a newer version on every change). A network
+# (checked for a newer version on every change). A network
 # failure only warns; a newer upstream or an edited copy refuses the release.
 MCPG_RC=0
 MCPG_OUT=$(python3 scripts/check-mcp-graylog.py 2>&1) || MCPG_RC=$?

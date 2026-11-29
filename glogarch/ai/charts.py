@@ -2,8 +2,7 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """An answer's recorded tool calls -> chart specs -> data -> report widgets (1.37).
 
-Owner 2026-11-27: a Graylog dashboard and a PDF summary made from an answer.
-Both read the SAME specs so their charts agree. A spec is what one call asked
+A Graylog dashboard and a PDF summary made from an answer both read the SAME specs so their charts agree. A spec is what one call asked
 Graylog (query, groupings, metrics, the absolute range it ran with); the rows
 are never stored with the answer, so `run_spec` asks Graylog again, as the
 signed-in user, through the same code the chat tool used (`_aggregate`,
@@ -23,8 +22,8 @@ from glogarch.ai import graylog_tools as G
 # sample lookup with the same query, time range and fields)
 MESSAGE_TOOLS = ("sample_messages", "get_log_sample", "search_logs_paginated")
 CHARTABLE = ("aggregate", "top_values", "count_messages") + MESSAGE_TOOLS
-# a list of the records themselves (owner 2026-11-27: the report had the counts but not the
-# record-by-record list the answer showed); never a Graylog dashboard widget
+# a list of the records themselves (counts alone left out the record-by-record list the
+# answer showed); never a Graylog dashboard widget
 MESSAGE_LIST_MAX = 50
 MAX_SPECS = 12                 # charts per answer
 SERIES_MAX = 8                 # lines in one time chart; the rest are left out and said so
@@ -298,7 +297,7 @@ def local_title(spec: dict, lang: str = "en") -> str:
         word = _w("records", lang)
         return f"{word}（{q}）" if q and lang != "en" else (f"{word} ({q})" if q else word)
     if spec["kind"] == "number":
-        # a count alone says nothing ("筆數" four times, owner 2026-11-27): name what it counts
+        # a bare count label says nothing when several tiles carry it: name what it counts
         q = short_query(spec.get("query") or "")
         return f"{ms}（{q}）" if q and lang != "en" else (f"{ms} ({q})" if q else ms)
     if spec["kind"] == "timeseries":
@@ -315,7 +314,7 @@ FILL_MAX = 500
 def _fill_buckets(keys: list, tname: str, rng: dict) -> list:
     """Every time bucket of the range, not only those with data: Graylog leaves empty
     buckets out, so a week with one busy day came back as ONE point and the chart
-    drew nothing (owner's report 2026-11-27, "怎麼空的"). Missing buckets read 0."""
+    drew nothing. Missing buckets read 0."""
     m = re.search(r"\((\d+)([smhdw])\)", tname)
     a, b = _local(rng.get("from")), _local(rng.get("to"))
     if not (m and keys and a and b):

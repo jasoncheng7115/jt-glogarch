@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """Tool results too big for the model: kept here, shown a page at a time.
 
-Owner 2026-11-26: "如果一次撈比較長範圍資料 llm 不可能全吃 ... 如果過多 是不是也要有分頁機制".
+A long time range can return more than the model can read at once, so results are paged.
 Before 1.36 a result over 12,000 characters was cut there: the model read half
 a JSON document and did not know what was missing.
 

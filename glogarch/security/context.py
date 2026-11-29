@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """What an incident is about, beyond its numbers (added 1.35).
 
-Owner, 2026-11-23, on a WAF-scan notification: "要顯示是那個 source 抓到的 資訊太少".
+A WAF-scan notification said too little, not even which source reported it.
 The detectors count (108 events, 105 paths, 1 site) but do not say which host
 reported it, which site was hit, which paths or what the server answered. Those
 are a few top-value aggregations over the incident's own query and window, run
@@ -18,8 +18,8 @@ from datetime import datetime
 from glogarch.security.fieldmap import FieldMap
 
 # GIM fields per detection, in the order they are shown. `source` (the host that
-# sent the events: the WAF, the sensor, the server where the login failed) is
-# what the owner asked for first.
+# sent the events: the WAF, the sensor, the server where the login failed) comes
+# first: it is what a reader asks first.
 FIELDS: dict[str, tuple[str, ...]] = {
     "waf_scanner": ("source", "vhost", "uri", "http_response_code"),
     "auth_bruteforce": ("source", "user_name"),

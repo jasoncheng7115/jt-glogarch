@@ -2,49 +2,58 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.38.3] - 2026-11-29
+
+### Changed
+
+- **ATT&CK mapping checked against ATT&CK v20.1** (it had been checked against v16). v19 split Defense Evasion: TA0005 is now Stealth and TA0112 Defense Impairment is new; T1562 Impair Defenses was revoked by T1685 Disable or Modify Tools, so "Log source went silent" now maps to T1685 (Defense Impairment). Names in all three languages; the other techniques (T1110, T1078, T1021, T1595, T1190, T1071, T1498) are unchanged. Techniques are worked out when an incident is read, so older incidents show the new mapping too.
+- **Chinese answers, summaries and incident analyses are told to write Taiwan usage only**; models sometimes used mainland China terms. The zh-TW prompt of AI chat, the summary PDF and the incident analysis now ends with one rule: Traditional characters only, Taiwan terms, no mainland China terms, full-width punctuation with a half-width slash, a list of common pairs (記錄 not 日誌, 磁碟 not 盤, 停止送出記錄 not 靜默 …), and log text, field names and queries quoted unchanged.
+- **Project pages**: a shorter top bar on every page (AI chat reached from its section), the AI chat page's set-up, asking and taking-further sections laid out again, the FAQ names OpenAI (ChatGPT models) and Google Gemini through the OpenAI-compatible type, the architecture diagram says 8 notification channels and shows the case evidence folder, the boundaries read one line each, and the home page no longer promises old data back "in minutes" (restore time depends on volume).
+- Wording: 背壓 (backpressure) is now 負載保護 in Chinese text (TCP's is 流量控制), and the terminology checks refuse it.
+
 ## [1.38.2] - 2026-11-28
 
 ### Fixed
 
-- **A Graylog dashboard made from an AI answer opened its widgets at "5 minutes ago"** although the dialog asked for 1 day (owner, 2026-11-28). Each widget and search type now carries the chosen range itself (measured on 7.2.2: widget, search type and query all read back `relative 86400`).
+- **A Graylog dashboard made from an AI answer opened its widgets at "5 minutes ago"** although the dialog asked for 1 day. Each widget and search type now carries the chosen range itself (measured on 7.2.2: widget, search type and query all read back `relative 86400`).
 - **The AI said a source had "no blocked records" after `message:blocked` returned 0** while `action:Blocked` held 35,544 that day (log4). The prompt now says keyword values are case-sensitive, that a state such as blocked is usually a field value, and that 0 on `message:X` only means the text lacks X.
-- **A long AI chat answer failed with "LLM response too large" and was lost** (found while recording the demo videos: an HTML dashboard after twelve minutes of writing). The 4 MB limit counted the bytes of the stream, and a streamed reply is mostly envelope: measured on the owner's model server, 234 bytes per chunk carry about 2 characters, so the limit stopped a reply after about 37,000 characters of reasoning and answer. A streamed reply is now limited by the text it keeps (4 million characters); the bytes read only stop a server that keeps sending without end (256 MB). Plain replies keep the 4 MB limit.
-- **AI chat said "thinking" for minutes while the question was waiting in line** (owner, 2026-11-28, while the demo recordings held the model server's only slot). The 60-second waiting notice (1.35) never appeared: measured on the owner's model server, a queued request receives an empty chunk at once (`role: assistant`, no text) and then a keep-alive line every 10 seconds, and any chunk counted as the model having started. Only a chunk carrying text, reasoning, a tool call, a finish or usage counts now.
+- **A long AI chat answer failed with "LLM response too large" and was lost** (an HTML dashboard after twelve minutes of writing). The 4 MB limit counted the bytes of the stream, and a streamed reply is mostly envelope: measured on a llama.cpp model server, 234 bytes per chunk carry about 2 characters, so the limit stopped a reply after about 37,000 characters of reasoning and answer. A streamed reply is now limited by the text it keeps (4 million characters); the bytes read only stop a server that keeps sending without end (256 MB). Plain replies keep the 4 MB limit.
+- **AI chat said "thinking" for minutes while the question was waiting in line** (while another request held the model server's only slot). The 60-second waiting notice (1.35) never appeared: measured on a llama.cpp model server, a queued request receives an empty chunk at once (`role: assistant`, no text) and then a keep-alive line every 10 seconds, and any chunk counted as the model having started. Only a chunk carrying text, reasoning, a tool call, a finish or usage counts now.
 
-- **Every Japanese PDF report was about 14 MB larger than the same report in Chinese** (found on a demo summary PDF: 16 MB vs 2.6 MB). The header and footer text is stamped with a CJK face, and PyMuPDF cannot cut Noto Sans CJK (CFF outlines; "format error: Index bounds") down to the glyphs used, so the whole 13.7 MB face went into each file. The stamping face is now an installed one PyMuPDF can cut that also has every character of the header, title and date (checked once per font file): a Japanese page's bands are now 65 KB. A Japanese report on a site whose header text is Chinese gets WenQuanYi, since IPA Gothic has no 內 or 哪 (the first try drew boxes there; caught by reading every page of a real summary PDF). Reports in other languages and the tiled watermark are unchanged.
-- **A diagram the model wrote with a syntax error showed Mermaid's own error picture** (a bomb and "Syntax error in text"; 23 seconds of a demo video; owner: "重錄", then "不要讓使用者使用時 想看預期的圖卻出錯"). Three layers now: (1) the model is told that a timeline uses the colon as its separator (the demo's diagram put times such as 23:12 inside events) and that flowchart labels with punctuation go in quotes; (2) a diagram is drawn as written, and only when that fails the usual mistakes are repaired in the browser (a colon between digits in a timeline, an unquoted flowchart label with punctuation, a quote inside a label written as \" instead of #quot;) and it is drawn again, with a note that it was repaired: the demo's real timeline now draws; (3) when that fails too, the chat page asks the model once to fix the diagram (a visible question; only the newest answer, once per diagram, never for the answer to such a request), and the preview says in the reader's language that the diagram cannot be drawn, with the reason and the source. Each diagram is drawn on its own, so the ones beside a broken one still draw. The repairs apply in AI chat, the live preview, case evidence and the summary PDF.
-- **Long flowchart labels were cut off at the box edge under display scaling** (seen in the demo videos, recorded at 133 %; Windows at 125 % or 150 % is the same). Mermaid 11 wraps a label only when it measures exactly its 200 px maximum; under browser or system scaling a long label measured 199.99 px, stayed on one line and ran past its box (12 to 29 labels per diagram in the six recorded flowcharts). The preview now wraps at the maximum whatever the measurement, so the box grows to fit; this applies wherever a diagram is drawn (AI chat, live preview, case evidence, summary PDF).
-- **"Open in Graylog" left out conditions the step searched with** (owner, 2026-11-29, on a demo video: "這一步你挑的條件 還有一個 word=oom，但你在影片接著點進去時 graylog 條件並沒有 oom … 這是嚴重bug"). A link was built from the step's `query` alone, so `find_fields` with `word=oom` opened `*`, an mcp_graylog step filtered by `streams` opened every stream, and a query mcp_graylog had rewritten to `message:` (OpenSearch's 2048-field limit) opened the version that fails on such a Graylog. One function (`graylog_tools.call_search`) now builds the search a step really ran: query AND stream ids, as rewritten; for a word the tool looked for, the fields it was found in (field-scoped, each also with its own link) or the word itself. Streams go in Graylog's own `streams` URL parameter, so its stream picker shows them (measured 7.2.2; owner: "某個stream裡的查詢，用graylog開啟時也會帶stream過去吧"), and the step names them; a stream given by name is resolved to its id before the call (as mcp_graylog does), so it links too (a record from before, by name only, gets no link and says why); event tools and `read_result` get none (their query is not a message search). The step shows, copies and exports (Markdown) that whole search, and a case saved from the conversation fetches the messages of the same search. A condition added to a query with OR is bracketed (`a OR b AND c` reads as `a OR (b AND c)`), which also fixes the ready queries of `find_fields` and the zero-result hints. A step that searched everything (`*`) opens an empty Graylog search: Graylog's search bar marks `*` and `*:*` as a query parsing error although the search runs (measured 7.2.2, found on a re-recorded video); incident links follow the same rule.
-- A flowchart label holding a long token without spaces (`event_category:authentication`) still ran 1 px past its box under display scaling; it now breaks inside the token. All six recorded flowcharts measure 0 labels past their box at 133 %.
+- **Every Japanese PDF report was about 14 MB larger than the same report in Chinese** (16 MB vs 2.6 MB). The header and footer text is stamped with a CJK face, and PyMuPDF cannot cut Noto Sans CJK (CFF outlines; "format error: Index bounds") down to the glyphs used, so the whole 13.7 MB face went into each file. The stamping face is now an installed one PyMuPDF can cut that also has every character of the header, title and date (checked once per font file): a Japanese page's bands are now 65 KB. A Japanese report on a site whose header text is Chinese gets WenQuanYi, since IPA Gothic has no 內 or 哪 (the first try drew boxes there). Reports in other languages and the tiled watermark are unchanged.
+- **A diagram the model wrote with a syntax error showed Mermaid's own error picture** (a bomb and "Syntax error in text"). Three layers now: (1) the model is told that a timeline uses the colon as its separator (a real diagram put times such as 23:12 inside events) and that flowchart labels with punctuation go in quotes; (2) a diagram is drawn as written, and only when that fails the usual mistakes are repaired in the browser (a colon between digits in a timeline, an unquoted flowchart label with punctuation, a quote inside a label written as \" instead of #quot;) and it is drawn again, with a note that it was repaired: that real timeline now draws; (3) when that fails too, the chat page asks the model once to fix the diagram (a visible question; only the newest answer, once per diagram, never for the answer to such a request), and the preview says in the reader's language that the diagram cannot be drawn, with the reason and the source. Each diagram is drawn on its own, so the ones beside a broken one still draw. The repairs apply in AI chat, the live preview, case evidence and the summary PDF.
+- **Long flowchart labels were cut off at the box edge under display scaling** (seen at 133 %; Windows at 125 % or 150 % is the same). Mermaid 11 wraps a label only when it measures exactly its 200 px maximum; under browser or system scaling a long label measured 199.99 px, stayed on one line and ran past its box (12 to 29 labels per diagram in six real flowcharts). The preview now wraps at the maximum whatever the measurement, so the box grows to fit; this applies wherever a diagram is drawn (AI chat, live preview, case evidence, summary PDF).
+- **"Open in Graylog" left out conditions the step searched with.** A link was built from the step's `query` alone, so `find_fields` with `word=oom` opened `*`, an mcp_graylog step filtered by `streams` opened every stream, and a query mcp_graylog had rewritten to `message:` (OpenSearch's 2048-field limit) opened the version that fails on such a Graylog. One function (`graylog_tools.call_search`) now builds the search a step really ran: query AND stream ids, as rewritten; for a word the tool looked for, the fields it was found in (field-scoped, each also with its own link) or the word itself. Streams go in Graylog's own `streams` URL parameter, so its stream picker shows them (measured 7.2.2), and the step names them; a stream given by name is resolved to its id before the call (as mcp_graylog does), so it links too (a record from before, by name only, gets no link and says why); event tools and `read_result` get none (their query is not a message search). The step shows, copies and exports (Markdown) that whole search, and a case saved from the conversation fetches the messages of the same search. A condition added to a query with OR is bracketed (`a OR b AND c` reads as `a OR (b AND c)`), which also fixes the ready queries of `find_fields` and the zero-result hints. A step that searched everything (`*`) opens an empty Graylog search: Graylog's search bar marks `*` and `*:*` as a query parsing error although the search runs (measured 7.2.2); incident links follow the same rule.
+- A flowchart label holding a long token without spaces (`event_category:authentication`) still ran 1 px past its box under display scaling; it now breaks inside the token. All six of those flowcharts measure 0 labels past their box at 133 %.
 - **Summary PDF, query reference: a message list read "0 rows"** beside a table of five messages on the same report (its lines are kept under `messages`, not `rows`).
-- **A question that ended without an answer left no reason in the service log** (a demo question in Japanese showed "no answer" and the log was silent): the reason is now logged as `AI chat ended without an answer` (a stopped question is not).
+- **A question that ended without an answer left no reason in the service log** (a question in Japanese showed "no answer" and the log was silent): the reason is now logged as `AI chat ended without an answer` (a stopped question is not).
 - **Save as investigation stored the same query twice** when the model ran it twice a few seconds apart ("last 24 hours" twice: three queries, 10,000 messages of `*` among them, saved twice each). Runs of one query whose time ranges overlap become one item over both ranges.
 
 ### Changed
 
-- **A query that found nothing says so in the list of queries** (owner, 2026-11-29: "沒資料的卡片 要有不同顏色或顯示 讓人知道這個沒資料 不用點進去看"). A step whose count or row total is 0, or whose word was not found, has a dashed, quiet card and a "No data" tag, so nobody opens Graylog to find an empty page. Only what the step recorded decides it: an older step without that information looks as before.
-- **Dashboards the AI writes look like jt-glogarch** (owner, 2026-11-29, on a dashboard in a demo video: "讓看板風格要跟我們 jt-glogarch 風格與樣式一樣"). The prompt used to ask only for "a light/dark colour scheme", so each dashboard picked its own colours, thick coloured card borders and badges. It now gives the UI's own values for the page's theme: font, page and card colours, border, 10 px radius, shadow, text and label colours, the accent, the danger/warning/success colours as tinted pills, table head and row lines, chart series and grid colours; no gradients, no emoji.
+- **A query that found nothing says so in the list of queries.** A step whose count or row total is 0, or whose word was not found, has a dashed, quiet card and a "No data" tag, so nobody opens Graylog to find an empty page. Only what the step recorded decides it: an older step without that information looks as before.
+- **Dashboards the AI writes look like jt-glogarch.** The prompt used to ask only for "a light/dark colour scheme", so each dashboard picked its own colours, thick coloured card borders and badges. It now gives the UI's own values for the page's theme: font, page and card colours, border, 10 px radius, shadow, text and label colours, the accent, the danger/warning/success colours as tinted pills, table head and row lines, chart series and grid colours; no gradients, no emoji.
 - **mcp_graylog 1.13.0** taken in whole (commit ae1d745, sha256 df042e13…): exact source distribution and totals by one aggregation, `aggregate_logs`, zero-result hints, `discover_fields`, notification titles masked. Its two new tools are not offered by default (our `aggregate` and `find_fields` do the same); an administrator can tick them, and their links follow the rule above. The three opt-in statistics tools stay opt-in until measured again.
-- **Pages: a page of its own for AI chat** (`ai.html`, owner: "pages要做一個獨立的一頁，深入介紹智慧問答 以及詳細用法"): what it does, how a question is answered (diagram), all tools with their names as the UI shows them (read from the UI's translations, so they cannot drift), setup, how to ask, reading an answer, dashboards / summary PDF / previews / cases, MCP, safety, models and a FAQ, with full-size screenshots taken from a real conversation in each language. Reached from the menu ("AI chat guide") and a button in the AI chat section of the home page and of How it works.
+- **Pages: a page of its own for AI chat** (`ai.html`): what it does, how a question is answered (diagram), all tools with their names as the UI shows them (read from the UI's translations, so they cannot drift), setup, how to ask, reading an answer, dashboards / summary PDF / previews / cases, MCP, safety, models and a FAQ, with full-size screenshots taken from a real conversation in each language. Reached from the menu ("AI chat guide") and a button in the AI chat section of the home page and of How it works.
 
 - **AI chat finds the fields before it filters**: a new tool `find_fields` lists the fields of the matching messages, the exact value counts of state-like fields (action, status, outcome...) and where a word appears (field, exact value and case, a ready query with its count); and a query that finds nothing is checked before the model reads it (`zero_result_hints`: unknown field with similar names, wrong case with the real value, a word that is a field value, the values a field really holds). Measured on log4: message/source analysed, every other string field a keyword matched whole and case included. The tool list on the page names it in all three languages and marks it as a jt-glogarch tool (it read as an mcp_graylog tool), and the three opt-in statistics tools now have names too.
-- **/security look, second pass** (owner, 2026-11-28): the status card is a header line plus three equal tiles; Settings, Coverage and ATT&CK open one at a time and drop down into place; analysis settings are grouped (schedule, notifications, incidents, AI analysis, weekly summary, detections) with no wrapped labels and a save bar that stays in view.
+- **/security look, second pass**: the status card is a header line plus three equal tiles; Settings, Coverage and ATT&CK open one at a time and drop down into place; analysis settings are grouped (schedule, notifications, incidents, AI analysis, weekly summary, detections) with no wrapped labels and a save bar that stays in view.
 - **Sigma tabs say installed vs installable**, the installed rules can be filtered (search, log source, level, state incl. "fields missing in Graylog") and paged, a rule whose fields Graylog never saw names them, adding from the library stays on the library, its source menu shows installed/total, and the package in use is shown large with its download settings as cards.
 - **Risk ranking links to the evidence**: the incident count and an Incidents button open that entity's incidents, "Open in Graylog" searches `field:"value"` over the span of its incidents.
 - **Operation Audit**: both tabs share one layout (tabs, then the 24-hour cards, then a filter card); the dashboard's hardware sizing card lays its resources out as tiles; the AI chat bar uses filled tints; AI settings sections light up as a whole strip on hover; the Graylog dashboard dialog's chart rows line up; "Turn on AI chat" explains what it switches.
-- AI chat: the button that folds the conversation list now has a border like the buttons beside it (owner's screenshot), in both themes and when the list is folded.
+- AI chat: the button that folds the conversation list now has a border like the buttons beside it, in both themes and when the list is folded.
 - AI chat: the waiting notice now reads "Waiting in line for the model server: it has not started on this question yet".
 - AI chat: the model name in the bar above the conversation lost the tails of q, p and _ and the tops of f and l ("qwen3.8-flash" read "awen3.8-tlash"); it is shown whole now.
-- Security Incidents: the status card at the top is a strip of labelled items (analysis state, Graylog, last run with its status badge, next run, open high-severity incidents of the last 24 hours as a large number) instead of one wrapped line with a "·" left dangling at its end (owner: "這區不夠好看 請改善"). The number opens the incident list filtered to open, high, last 24 hours. A wrapped line never starts with a divider; on a phone the items form two columns.
-- Security Incidents → Sigma rules: "Sigma rules" and "SigmaHQ rule library" are two tabs with their counts instead of two cards one under the other (owner: "這兩張也做成可以切換 不然上下要捲很長"); the last tab used is remembered, arrow keys move between them, and adding rules from the library switches to the rules tab, where they wait to be enabled.
+- Security Incidents: the status card at the top is a strip of labelled items (analysis state, Graylog, last run with its status badge, next run, open high-severity incidents of the last 24 hours as a large number) instead of one wrapped line with a "·" left dangling at its end. The number opens the incident list filtered to open, high, last 24 hours. A wrapped line never starts with a divider; on a phone the items form two columns.
+- Security Incidents → Sigma rules: "Sigma rules" and "SigmaHQ rule library" are two tabs with their counts instead of two cards one under the other, so the page no longer needs a long scroll; the last tab used is remembered, arrow keys move between them, and adding rules from the library switches to the rules tab, where they wait to be enabled.
 - Security Incidents → Sigma rules: the Enabled column is a switch that stays on one line (it wrapped as 已啟 / 用).
-- Security Incidents → Investigations: "Save as investigation" in AI chat now keeps everything the conversation produced as separate evidence items that open on click (owner: "看起來只有存對話過程 這不夠啊 … 要獨立可以點選檢視 對話過程也要渲染 不要是原始 markdown"): the conversation rendered like the chat page, each HTML dashboard / Mermaid diagram / SVG in the same sandbox as the chat preview, the queries the AI ran with an "Open in Graylog" button, and the summary PDFs made for the conversation (copied, SHA-256 compared). The case keeps its own copy: deleting the conversation or the report does not take it away. The timeline now just says who saved which conversation with how many items; a case saved before shows its old note rendered instead of raw Markdown.
-- The log messages that matched each query are saved with it (owner: "當時相關找到符合的 log 內容 也要存成 .json 並壓縮 附進來"): the same query and absolute time range, fetched again in the background through the signed-in user's own Graylog session, one `.json.gz` per query plus a manifest, each with its SHA-256. At most 10,000 messages per query and 50,000 messages or 50 MB per save; an item that hit a limit says so. A query with more matches keeps the oldest half AND the newest half (owner 2026-11-29: "10 萬筆 … 要怎麼處理"), so the start and the end of what happened are both in the case, and says which span in between was left out. **Save every message** (per item) reads all of them in the background: at most 1,000,000 per save, 2 GB of evidence per case and never below 1 GB of free disk (refused up front with the reason, or stopped and kept as far as it got), with the API export's backpressure guard and pacing (Graylog 7 keeps each result 5 minutes: 100,000 messages held at once is about 1 GB of its heap), one per Graylog server, progress on the page, a pause notice, Cancel (audited `security_case_evidence_full_save` / `_full_cancelled`); a restart drops the half-written file. Each logs item also names the archives that hold its time range (an archive holds every message of its range, not only the matches) and whether they cover it without a gap. Files live in `case-evidence/` next to the database (folder 0700, files 0600, never on the archive path, kept out of git and preserved by `upgrade.sh`); log text is written to those files only, never to a log line, the audit or a job note. Downloads are audited (`security_case_evidence_downloaded`). The case's Markdown report lists the evidence.
+- Security Incidents → Investigations: "Save as investigation" in AI chat now keeps everything the conversation produced as separate evidence items that open on click (before, only the conversation was kept, as raw Markdown): the conversation rendered like the chat page, each HTML dashboard / Mermaid diagram / SVG in the same sandbox as the chat preview, the queries the AI ran with an "Open in Graylog" button, and the summary PDFs made for the conversation (copied, SHA-256 compared). The case keeps its own copy: deleting the conversation or the report does not take it away. The timeline now just says who saved which conversation with how many items; a case saved before shows its old note rendered instead of raw Markdown.
+- The log messages that matched each query are saved with it: the same query and absolute time range, fetched again in the background through the signed-in user's own Graylog session, one `.json.gz` per query plus a manifest, each with its SHA-256. At most 10,000 messages per query and 50,000 messages or 50 MB per save; an item that hit a limit says so. A query with more matches keeps the oldest half AND the newest half (for example 100,000 matches), so the start and the end of what happened are both in the case, and says which span in between was left out. **Save every message** (per item) reads all of them in the background: at most 1,000,000 per save, 2 GB of evidence per case and never below 1 GB of free disk (refused up front with the reason, or stopped and kept as far as it got), with the API export's backpressure guard and pacing (Graylog 7 keeps each result 5 minutes: 100,000 messages held at once is about 1 GB of its heap), one per Graylog server, progress on the page, a pause notice, Cancel (audited `security_case_evidence_full_save` / `_full_cancelled`); a restart drops the half-written file. Each logs item also names the archives that hold its time range (an archive holds every message of its range, not only the matches) and whether they cover it without a gap. Files live in `case-evidence/` next to the database (folder 0700, files 0600, never on the archive path, kept out of git and preserved by `upgrade.sh`); log text is written to those files only, never to a log line, the audit or a job note. Downloads are audited (`security_case_evidence_downloaded`). The case's Markdown report lists the evidence.
 - Upgrade: `upgrade.sh` now also keeps `jt-library/` (a site's own content packs) git-ignored before its git steps, as it did for config and the database.
 
 ## [1.38.1] - 2026-11-27
 
-### Fixed (found by generating a real summary PDF)
+### Fixed
 
 - **Dashboard blocks in the summary PDF showed at twice their size** (the shot is taken at 2x and was shown at its pixel width): a block is now as wide as it was on the page, scaled down to its card.
 - **From-to rows too short to see on the whole span** (nine connections of a few seconds over three hours) were still drawn as dots: they are drawn as a timeline in time order with each duration, in the chat and the PDF.
@@ -91,7 +100,7 @@ All notable changes to jt-glogarch will be documented in this file.
 - **Summary report (PDF) of a conversation.** A button in the conversation's header makes a PDF with the existing report engine (same cover, table of contents, page numbers and Chart.js charts as the other reports, in English, Traditional Chinese or Japanese): the model writes the title, a summary, findings with the reasons, recommendations and limitations as one JSON object; the charts are the conversation's queries asked again from Graylog as you, placed under the finding they support, followed by an appendix of every query with its time range. Every number and address in the model's text is checked against the conversation and the data, and what is not found is listed on the first page ("check before use"). If the model cannot write the text, the report still has the charts and queries and says why. It runs as a report job (progress, cancel, Job History) and lands in the report history with its SHA-256.
 - **Timeline from a table.** A table in an answer whose cells hold times (a start, and an end when there is one) gets a "Timeline" button that draws it under the table, from the table's own values: bars from start to end, points when there is no end, round time steps, both themes. The model is told to give events in time order as such a table.
 
-- **The summary report (owner review on a real conversation, same day).** Pictures the conversation drew go in too: Mermaid diagrams (sequence, flow ...), HTML dashboards and SVG drawings are drawn exactly as the chat's preview draws them, in a headless browser that is offline with every request refused, and placed as images (a long dashboard is cut between its widgets); a table with start / end times becomes a timeline. The model names every chart by what it shows and marks the key facts, which are highlighted; times it copies in UTC / ISO form are turned into short local times by the code (`11/26 08:00–23:13`), not by the model. Sections have formal names (Key findings, Supporting charts, Recommended actions and limitations, Query reference), findings are numbered cards, counts sit two to a row, tables keep numbers and addresses whole with readable column names, a week with one busy day draws every day (empty time buckets read 0). "Look": the dialog borrows an existing report's cover logo, header logo, colours, author and watermark. The cover can name the LLM server and model (AI settings, on by default). The dialog says the window can be closed (the job keeps running) and where the PDF lands; the job says what it is doing now (asking Graylog again chart n of m, waiting for the LLM server, the model thinking or writing n characters, drawing, rendering), and the model's answer is streamed, so a long one no longer hits the request timeout.
+- **The summary report, further work.** Pictures the conversation drew go in too: Mermaid diagrams (sequence, flow ...), HTML dashboards and SVG drawings are drawn exactly as the chat's preview draws them, in a headless browser that is offline with every request refused, and placed as images (a long dashboard is cut between its widgets); a table with start / end times becomes a timeline. The model names every chart by what it shows and marks the key facts, which are highlighted; times it copies in UTC / ISO form are turned into short local times by the code (`11/26 08:00–23:13`), not by the model. Sections have formal names (Key findings, Supporting charts, Recommended actions and limitations, Query reference), findings are numbered cards, counts sit two to a row, tables keep numbers and addresses whole with readable column names, a week with one busy day draws every day (empty time buckets read 0). "Look": the dialog borrows an existing report's cover logo, header logo, colours, author and watermark. The cover can name the LLM server and model (AI settings, on by default). The dialog says the window can be closed (the job keeps running) and where the PDF lands; the job says what it is doing now (asking Graylog again chart n of m, waiting for the LLM server, the model thinking or writing n characters, drawing, rendering), and the model's answer is streamed, so a long one no longer hits the request timeout.
 - **AI settings:** five cards (General, LLM servers, Limits, MCP, mcp_graylog), each folding from its title (kept per browser), each with Save. **Chat page:** the open conversation is tinted so it no longer matches the group bands; chip text centred on its icon; the server picker is square-cornered; timeline tables are asked for in local time.
 - **Report editor:** a close button in its title bar. Cover labels: "資料期間", full-width colons in Chinese and Japanese.
 
@@ -103,7 +112,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 - **Security incidents list:** filters by detection, time range (24 hours / 7 / 30 / 90 days) and text (source, target, detection or a Sigma rule's title); an Export menu with CSV, Excel (.xlsx), OpenDocument (.ods), JSON and Markdown, all following the filters (the spreadsheets are written by the standard library: log text is always a text cell, never a formula; audited with the format). Each row has a severity edge, the status is a coloured pill, the detection bold, and the action buttons are one block of a fixed width (icons in equal cells over Acknowledge / Close in equal halves). The export button and the filters share one height.
 - **The AI summary PDF is named after its title** (`<title>_<time>.pdf`).
-- **Six more Jason Tools packs ship in the library** (owner's consent, pack by pack): FortiADC, FortiWAN, Proxmox VE, Microsoft DNS Server, NetFlow and PCAP 封包分析 (PCAP packet analysis), with their install / upgrade / uninstall guide notes; 13 in all.
+- **Six more Jason Tools packs ship in the library** (each approved for publication): FortiADC, FortiWAN, Proxmox VE, Microsoft DNS Server, NetFlow and PCAP 封包分析 (PCAP packet analysis), with their install / upgrade / uninstall guide notes; 13 in all.
 - **Pages:** the project logo beside its name in the header; the languages are one menu; the installation section moved to the end of the page; the shipped packs are a titled card of name chips.
 
 ### Changed
@@ -130,7 +139,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Added (AI chat)
 
-- **Statistics and summaries are computed by jt-glogarch, not by the model.** Two new tools: `aggregate` groups by up to 3 fields (or time buckets) and returns count, distinct values, min/max (first/last seen), sum, average, latest, percentiles per group, all computed by Graylog over up to 31 days, nothing sampled; `summarize_messages` reads up to 10,000 of the newest matching messages and returns their patterns (times, addresses, ids and numbers replaced, lines that differ in one word merged), each with a count, first/last time, top sources and one example. The model is told to let the tools count and never to pull messages to count them. With the owner's model on a test Graylog, one question about failed logins per account (count, distinct source IPs, first and last time) took one `aggregate` call and 37 s, and the patterns of 391 messages came back as one SSH template.
+- **Statistics and summaries are computed by jt-glogarch, not by the model.** Two new tools: `aggregate` groups by up to 3 fields (or time buckets) and returns count, distinct values, min/max (first/last seen), sum, average, latest, percentiles per group, all computed by Graylog over up to 31 days, nothing sampled; `summarize_messages` reads up to 10,000 of the newest matching messages and returns their patterns (times, addresses, ids and numbers replaced, lines that differ in one word merged), each with a count, first/last time, top sources and one example. The model is told to let the tools count and never to pull messages to count them. With a local model on a test Graylog, one question about failed logins per account (count, distinct source IPs, first and last time) took one `aggregate` call and 37 s, and the patterns of 391 messages came back as one SSH template.
 - **A result too big for the model is kept and paged, not cut.** Until now a tool result over 12,000 characters was cut there, and the model read half a JSON document without knowing what was missing. Now it gets the rows that fit, the total, and a summary of every column of the whole result (distinct values, the most common ones with counts, min/max of numbers); `read_result` reads more of it (a page, the rows where a field has a value, sorted, or counted by one column) without asking Graylog again. Kept results stay in memory for 30 minutes, for the same user, channel and Graylog server only, and are never written to disk.
 - **Graylog's and OpenSearch's limits are respected.** Time buckets are made coarser when there would be more than 500, a breakdown over more than 10,000 rows is refused with what to change (OpenSearch stops at 65,535 buckets), paging past Graylog's 10,000-message window is refused, and a Graylog request that times out says to narrow the range or the query.
 - **Budgets follow the connected model.** jt-glogarch asks the LLM server how much it can take (llama.cpp `/props`, vLLM and others `/v1/models`, LM Studio, Ollama, the Claude Models API; or set it per server) and sizes the answer length, how much of each tool result, how many earlier turns and which tools go into one request: a small model gets fewer tool definitions and smaller pages, and the chat stops calling tools and answers when the context is nearly full. The progress line shows the model and its context.
@@ -159,7 +168,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Added (content packs)
 
-- **Three more packs in the Jason Tools library:** SQL Server (rev 3), Windows 登入事件 (Windows logon events, rev 1) and Synology NAS (rev 3), each with its translated guide. SQL Server and Synology are the revisions with the claim gate, so they never parse a record another pack already took. The owner agreed to publish these three by name (2026-11-27).
+- **Three more packs in the Jason Tools library:** SQL Server (rev 3), Windows 登入事件 (Windows logon events, rev 1) and Synology NAS (rev 3), each with its translated guide. SQL Server and Synology are the revisions with the claim gate, so they never parse a record another pack already took. Each of the three was approved for publication by name.
 
 ### Changed
 
@@ -178,9 +187,9 @@ All notable changes to jt-glogarch will be documented in this file.
 - **AI chat says when the model server has not started on the question.** When the model server sends nothing for 60 seconds (a server with one processing slot busy with another client's request, or still reading a long prompt), the progress line reads "The model server has not started answering yet (it may be busy with another request)" instead of "thinking", and returns to the step it was on as soon as the server starts. Only for streamed replies: a plain request gives nothing to measure.
 - **AI chat: opening the list of queries brings it into view.** A click on "N queries" under an answer scrolls the thread so that line sits at the top and the list reads downward from there.
 
-- **AI chat and /mcp can read Graylog alerts.** mcp_graylog is updated to 1.12.0 (taken whole, unmodified), whose five new read-only tools are offered by default: event definitions (list, one in full, with schedule and last run), triggered events over a time range, the messages behind one event, and event notifications. Notifications come back with only which settings are set: never recipients, URLs, tokens, passwords or headers, and e-mail addresses, URLs and IPs in their descriptions are masked (checked against our own Graylog's 8 notifications and in the end-to-end test, which puts a token in a notification URL). Searching triggered events reads the events index, not messages, so it may cover 31 days instead of the 24-hour limit for tools that pull messages. 1.12.0 also answers log statistics and level analysis by aggregation, stops retrying endpoints Graylog does not offer, and no longer sets up logging or a log file when imported.
+- **AI chat and /mcp can read Graylog alerts.** mcp_graylog is updated to 1.12.0 (taken whole, unmodified), whose five new read-only tools are offered by default: event definitions (list, one in full, with schedule and last run), triggered events over a time range, the messages behind one event, and event notifications. Notifications come back with only which settings are set: never recipients, URLs, tokens, passwords or headers, and e-mail addresses, URLs and IPs in their descriptions are masked (checked against a Graylog with 8 notifications and in the end-to-end test, which puts a token in a notification URL). Searching triggered events reads the events index, not messages, so it may cover 31 days instead of the 24-hour limit for tools that pull messages. 1.12.0 also answers log statistics and level analysis by aggregation, stops retrying endpoints Graylog does not offer, and no longer sets up logging or a log file when imported.
 - **Field mapping for the built-in detections.** The detections were written for GIM field names (`event_category`, `source_ip`, `user_name`, ...), which is what the Jason Tools parsing packs write. A site whose logs keep these things under other names saw every detection as "no data". Security → Settings → Field mapping now says, per site, which Graylog query selects failed and successful logins, IDS alerts that were not blocked and web attacks, and which fields hold the peer address, the account, the host, the alert name and severity, the path and the site. An empty box keeps the default, so a site that sets nothing runs exactly the same searches as before. The detections, the AI analysis of an incident (its evidence), the coverage on the page and the machine-account exclusion all read the same mapping. Export and Import move a mapping to another site; saving it is audited.
-- **Find fields.** For each group, the button looks at the last 7 days of matching events in Graylog: it samples events from up to 8 hosts, lists the fields that could hold each item (by name and by what the values look like) with examples and the exact number of events that have each one, and says how many events have none of them and which Graylog input they come from: those events need a parsing rule, which no mapping can replace. It only reads; nothing changes until you save. On our own production site it found the peer of 42% of the failed sshd logins in `sourceip` and the account in `user` (an older extractor), and showed that the other 58% came from one input with nothing extracted at all.
+- **Find fields.** For each group, the button looks at the last 7 days of matching events in Graylog: it samples events from up to 8 hosts, lists the fields that could hold each item (by name and by what the values look like) with examples and the exact number of events that have each one, and says how many events have none of them and which Graylog input they come from: those events need a parsing rule, which no mapping can replace. It only reads; nothing changes until you save. On a production Graylog it found the peer of 42% of the failed sshd logins in `sourceip` and the account in `user` (an older extractor), and showed that the other 58% came from one input with nothing extracted at all.
 
 - **The export and schedule dialogs say when a small Graylog heap limits an API export.** Graylog keeps every API search result in its heap for 5 minutes, so on one Graylog the heap sets how fast an API export can read: measured at about 200 records/s per GB (3 GB: 622/s; 1.5 GB: 281/s, with full garbage collections and pauses). With Graylog API mode chosen and a heap under 4 GB, the dialog shows this Graylog's heap and the rough speed (1 GB: about 200/s, 17 million a day) and suggests OpenSearch Direct or more heap. The Hardware Sizing card shows the same line when the default server's exports use API mode. The heap is read from Graylog (`/api/system/jvm`, read-only) at most every 10 minutes; nothing is shown when it cannot be read.
 
@@ -191,7 +200,7 @@ All notable changes to jt-glogarch will be documented in this file.
 - **AI chat page, plainer.** The answer is text on the page instead of a framed box (a table in it fits its columns), your question is a quiet grey bubble instead of solid colour, the selected conversation is a grey row without the coloured bar, delete buttons show on hover, the message box holds its buttons in one frame, and the status bar is one row again (token use moved under the conversation list); Settings opens inside that bar, under its button, with a close button; the chat fills the window down to its bottom edge.
 - **Login and setup: the theme button has the same frame as the language select next to it** (it was a bare icon in the light theme).
 - **Security notifications say who saw it, where, and what the WAF did.** Each incident is now a heading (severity mark, severity, detection) and one labelled line per item: the attacker or account, the host that reported the events (the WAF, the sensor, the server where the logins failed), the site, the paths and HTTP responses most seen, the size, the status and ATT&CK. These come from a few top-value searches over the incident's own events, are stored with the incident and shown on the Security page too. Labels and headings are bold on Telegram, Zulip, e-mail, Discord, Slack and Teams; log values stay in code spans. The AI-verdict notification uses the same lines.
-- **A web scan the WAF blocked is no longer an alarm.** A scan whose requests the WAF refused (what got through is below the detection's minimum) is recorded as low severity, so it is on the page but not notified at the default threshold, unless it reaches 1,000 events in the window (Settings, per detection); then it keeps its severity and the notification says it was blocked. A scan that partly got through keeps its severity and says how many were blocked and how many let through. "Blocked" is a field-mapping query; the default reads GIM `event_action:blocked` and ModSecurity's `waf_would_block:true AND engine:Enabled` (measured on our own site: exactly the 403s; detection-only mode marks would-block but lets the request through). A site with neither sees no change.
+- **A web scan the WAF blocked is no longer an alarm.** A scan whose requests the WAF refused (what got through is below the detection's minimum) is recorded as low severity, so it is on the page but not notified at the default threshold, unless it reaches 1,000 events in the window (Settings, per detection); then it keeps its severity and the notification says it was blocked. A scan that partly got through keeps its severity and says how many were blocked and how many let through. "Blocked" is a field-mapping query; the default reads GIM `event_action:blocked` and ModSecurity's `waf_would_block:true AND engine:Enabled` (measured: exactly the 403s; detection-only mode marks would-block but lets the request through). A site with neither sees no change.
 - **Zulip notifications read like the other channels.** The body was one code block (to keep the padded figures aligned), so a long line scrolled sideways and a security notification showed its backticks. Each figure is now a line of its own with the label in bold, an error is a list item, and log values in security notifications stay in code spans. Text from logs can no longer format, mention (`@**all**`), link or make emoji: Zulip has no backslash escapes, so those characters are sent as entities (checked with Zulip's own renderer).
 
 - **AI chat writes Graylog queries by measured rules, and a wrong one is refused before it runs.** The model is told how Graylog Open really reads a query: AND / OR / NOT only in upper case, an operator inside `field:( )`, which fields match case and whole values (`source` is the whole host name in any case, never part of it), no leading wildcard, regex without flags, CIDR only on address fields of type ip, and what is Enterprise only (search parameters `$name$`, search filters, Data Lake search, Illuminate). Each rule was measured on Graylog Open 7.2.2 with 3.9 million real messages, and several differ from Graylog's own documentation for the REST search the tools use: `source:/.*mail.*/i` reads the `/i` as one more search word (599,559 instead of 582,711), lower-case `and` is searched as a word (151,622 instead of 0), `source:(mail mg1)` finds nothing, `a OR NOT b` means `a AND NOT b`, and `$host$` on Open finds nothing without an error. A tool now refuses those forms and says how to write them, so the model retries instead of reporting a wrong count.
@@ -203,9 +212,9 @@ All notable changes to jt-glogarch will be documented in this file.
 - **A redeploy of the same version is seen without a hard refresh.** Static files are sent with `Cache-Control: no-cache` (revalidated with their ETag, a 304 when unchanged); a browser's heuristic cache kept the previous stylesheet.
 - **The AI chat page no longer shows a scroll bar at the right.** The chat was sized to the window minus 24 px while the page kept 48 px of padding below it, so every window was 23 px too tall; it now subtracts what is really below it (the page's padding, 24 px here), and a window down to 700 px tall fits.
 
-- **The Dashboard's Hardware Sizing card was never shown since 1.13.93.** The card starts hidden by a CSS class (the Content Security Policy cleanup in 1.13.93 replaced inline styles with classes), and the code that shows it only cleared an inline style, so the class kept it hidden. It now removes the class. Found while checking the new heap hint on our own site.
+- **The Dashboard's Hardware Sizing card was never shown since 1.13.93.** The card starts hidden by a CSS class (the Content Security Policy cleanup in 1.13.93 replaced inline styles with classes), and the code that shows it only cleared an inline style, so the class kept it hidden. It now removes the class.
 
-- **A scheduled API export now archives again what an earlier run failed to.** A scheduled run starts where the newest archive ends, so a chunk that failed in the middle of an earlier run was never tried again, although the note said "will retry next run". On our own site a Graylog full garbage collection made four requests in a row time out on 2026-11-22, and the hour 2026-11-21 03:00–04:00 UTC was never archived while every later run reported success. Each scheduled API run now first looks for holes between archives in the last 7 days (`export.gap_refill_hours`, 168; also never further back than the schedule's own days; 0 turns it off) and exports them in the same job, before the new range (Run now on the Schedules page does the same); the job note says how many gaps it refilled and how many records it found. Any completed archive counts as coverage, the same rule as the per-chunk skip, so nothing already archived is fetched again. A site with no holes runs exactly as before. A hole Graylog has no logs for (Graylog was down) is looked at again each night until it is older than 7 days; an archive deleted by hand within those 7 days is exported again too.
+- **A scheduled API export now archives again what an earlier run failed to.** A scheduled run starts where the newest archive ends, so a chunk that failed in the middle of an earlier run was never tried again, although the note said "will retry next run". A Graylog full garbage collection made four requests in a row time out on 2026-11-22, and the hour 2026-11-21 03:00–04:00 UTC was never archived while every later run reported success. Each scheduled API run now first looks for holes between archives in the last 7 days (`export.gap_refill_hours`, 168; also never further back than the schedule's own days; 0 turns it off) and exports them in the same job, before the new range (Run now on the Schedules page does the same); the job note says how many gaps it refilled and how many records it found. Any completed archive counts as coverage, the same rule as the per-chunk skip, so nothing already archived is fetched again. A site with no holes runs exactly as before. A hole Graylog has no logs for (Graylog was down) is looked at again each night until it is older than 7 days; an archive deleted by hand within those 7 days is exported again too.
 - **A failed chunk says why.** A timeout has no message of its own, so the note read "Chunk 9 failed: " and the log "Retrying error=". The class name is used when the message is empty ("Chunk 9 failed: ReadTimeout"), in the export note, the retry and search log lines, and the OpenSearch export's "Index … failed".
 
 ## [1.34.0] - 2026-11-21
@@ -225,7 +234,7 @@ All notable changes to jt-glogarch will be documented in this file.
 ### Fixed
 
 - **The notification language could not be changed in Notification Settings.** The form sent it, but the server never stored it, so English or Japanese chosen there stayed Traditional Chinese (only editing config.yaml worked). It is saved now.
-- **Settings that the server silently dropped or overrode** (found by checking every settings form against its handler):
+- **Settings that the server silently dropped or overrode** (every settings form checked against its handler):
   - **AI settings: a stored API key followed a URL change to the new LLM server.** The rule "a stored key is never sent to a different server" only applied when the form left the key out, but the form always sends it (masked). Now a masked key after a URL change is dropped; enter the key again for the new server.
   - **Setup wizard: a custom archive path could not be saved** (the wizard sent a field name the server did not read, and the step answered "base_path is required").
   - **Graylog server: switching from API token to username/password did not take effect**; the old token stayed and was used first. The edit form now says which one you chose, and a password is required for it.
@@ -235,39 +244,39 @@ All notable changes to jt-glogarch will be documented in this file.
   - **Schedules: an export schedule could not be set back to "default server"**, and a refused save closed the dialog as if it had worked.
   - **Security settings: an empty number box (run every / time window) saved as 5 minutes**; an empty box now keeps the stored value.
   - **The "security incidents" notification switch** existed but was not on the Notification Settings page; it is now.
-- **Signing in again in the same browser kept the previous user's Graylog identities** (from an independent review). A second sign-in replaced the first user's Graylog session only on the servers the second user could reach; on the others, Alerting and AI chat still acted as the first user. Every successful login now starts from an empty session with a new identity handle. A login whose Graylog identity came only from another server is also signed out by a service restart now.
-- **Suppressions and the weekly summary** (from an independent review):
+- **Signing in again in the same browser kept the previous user's Graylog identities.** A second sign-in replaced the first user's Graylog session only on the servers the second user could reach; on the others, Alerting and AI chat still acted as the first user. Every successful login now starts from an empty session with a new identity handle. A login whose Graylog identity came only from another server is also signed out by a service restart now.
+- **Suppressions and the weekly summary**:
   - A summary schedule edited by hand to an invalid weekday (`0 8 * * 8`) also stopped the security analysis from being scheduled. Each part is now registered on its own, and a bad summary schedule falls back to Monday 08:00.
   - A summary schedule must name one minute and one hour, and must run within a year: `* 8 * * 1` would have sent 60 summaries.
   - The summary is no longer marked healthy when analysis is switched off, or when no run has succeeded in the last day.
   - An IPv6 network covering IPv4-mapped addresses (`::ffff:0:0/96`, `::/32`) could silence every IPv4 address; it is refused (give the IPv4 network), and a mapped address is matched as its IPv4 address.
   - Exact entities are compared in canonical form (IPv6 case, surrounding spaces), and an entity with a "/" that is not a network (a URL path) can be suppressed.
   - "Close the incident" on a new suppression only closes an incident the suppression covers.
-- **MCP endpoint** (from an independent review; off by default):
+- **MCP endpoint** (off by default):
   - Refused tokens are limited per address (each new token cost two Graylog calls, so rotating fake tokens could drive unlimited requests at Graylog), the per-token limit uses the whole token, and the tables stay bounded.
   - A batch holds at most 20 messages and every tool call in it counts against the limit; a request body is capped at 1 MB.
   - Number arguments of the tools are kept within each tool's own maximum (`top_n=1000000` reached a Graylog aggregation).
   - A malformed message gets its own JSON-RPC error instead of a 500 for the whole batch; an unknown `X-Graylog-Server` is refused instead of reading the default server.
-- **Alerting** (from an independent review; Alerting writes to Graylog):
+- **Alerting** (Alerting writes to Graylog):
   - When Graylog stores a different enabled state than it was sent, the original state is put back once; only if that fails too is the change reported as failed.
   - A definition whose state is missing or unknown is skipped instead of being sent as "disabled".
   - Undo also covers changes reported as failed: a write can land and still time out. A definition whose notifications are no longer what that batch left is skipped, as before.
   - Applying a preview whose server was renamed or removed meanwhile is refused instead of going to the default server; a notification id is checked before it goes into a Graylog URL; duplicate ids are dropped.
-- **Data Node certificates** (from an independent review):
+- **Data Node certificates**:
   - Two Connects at once (a double click, two admins) could freeze the whole service; the second one is now told to try again.
   - Server names that reduce to the same certificate folder or principal (`台北` and `高雄`, `log 3` and `log_3`) are refused at Connect: one would have overwritten or revoked the other's certificate.
   - A Graylog that replaced its CA is now recovered by issuing a new certificate (as documented) instead of falling back to API mode on every run.
   - A server with a connected Data Node can no longer be deleted before Disconnect, which removes its key and its access in Graylog.
   - A scheduled run that starts while the Data Node is being disconnected uses the Graylog API instead of failing.
-- **Threat intelligence** (from an independent review):
+- **Threat intelligence**:
   - A feed line naming a huge or private network (`0.0.0.0/0`, `::/0`, `10.0.0.0/8`) is skipped: one such line would have marked every address as listed.
   - A download that suddenly shrinks a list to under a tenth keeps the previous list.
   - The download is read with its size limit as it arrives, and has an overall deadline.
   - Lists are matched through an index: about 2.4 ms per address before with 1,500 networks.
   - The refresh is scheduled from the last one, so a site that restarts (or saves settings) more often than the interval still refreshes.
-- **Sigma rules and the SigmaHQ library, hardened** (from an independent review): YAML anchors and aliases are refused (a few nested aliases expand into gigabytes when a value is turned into text, also in a rule pasted by hand); a `version.txt` in the package is read 2,000 bytes at a time instead of decompressed whole; one odd rule (tags that are not a list, a condition nested thousands deep) is kept with a reason instead of stopping the whole update; a `|re` regex with unbalanced parentheses or brackets is refused instead of producing a broken query; the download has an overall deadline and redirects stay on port 443. Measured on release r2026-07-01: all 1,376 rules convert exactly as before.
+- **Sigma rules and the SigmaHQ library, hardened**: YAML anchors and aliases are refused (a few nested aliases expand into gigabytes when a value is turned into text, also in a rule pasted by hand); a `version.txt` in the package is read 2,000 bytes at a time instead of decompressed whole; one odd rule (tags that are not a list, a condition nested thousands deep) is kept with a reason instead of stopping the whole update; a `|re` regex with unbalanced parentheses or brackets is refused instead of producing a broken query; the download has an overall deadline and redirects stay on port 443. Measured on release r2026-07-01: all 1,376 rules convert exactly as before.
 - **The web UI on a phone.** Since 1.18.0 a phone got the menu labels as vertical text and every page 600–990 px wide, so pages had to be scrolled sideways. The sidebar is icons only again, wide tables scroll inside their own box, tab rows and tool bars fit, and every page fits a 390 px screen. Nothing changes above 768 px. `scripts/ui-phone-width-check.py` checks every page.
-- **AI chat, from a review of this release's changes:** the page no longer stays busy after deleting the conversation it is following or after one failed poll; a stream cut off by a proxy or the network goes back to following the answer instead of offering to ask again; Stop pressed in the first second stops the answer on the server too; an answer that cannot be stored ends with that error instead of leaving the conversation "answering" for good; an absurd time range written by the model no longer fails the whole answer; another user's conversation reads as not found even while it is answering; streamed tool calls from servers that leave out the index or repeat the name are put together correctly, and a server that refuses only the size of a request (not streaming) keeps streaming.
+- **AI chat, further fixes to this release's changes:** the page no longer stays busy after deleting the conversation it is following or after one failed poll; a stream cut off by a proxy or the network goes back to following the answer instead of offering to ask again; Stop pressed in the first second stops the answer on the server too; an answer that cannot be stored ends with that error instead of leaving the conversation "answering" for good; an absurd time range written by the model no longer fails the whole answer; another user's conversation reads as not found even while it is answering; streamed tool calls from servers that leave out the index or repeat the name are put together correctly, and a server that refuses only the size of a request (not streaming) keeps streaming.
 
 ### Changed
 
@@ -362,7 +371,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Changed
 
-- The AI analysis of an incident may now use 4,096 output tokens (was 2,048) and asks once more with 8,192 when the answer is cut off at the limit: with the owner's reasoning model a real analysis took 5,700 tokens and the server returned "structured output was incomplete (finish_reason=length)". Such a 502 is no longer retried as if the server were down.
+- The AI analysis of an incident may now use 4,096 output tokens (was 2,048) and asks once more with 8,192 when the answer is cut off at the limit: with a reasoning model a real analysis took 5,700 tokens and the server returned "structured output was incomplete (finish_reason=length)". Such a 502 is no longer retried as if the server were down.
 - Whether an ATT&CK technique is "watched" now looks at the analyses of the last 24 hours, not only the last one: a single quiet hour (no web traffic at 3 a.m.) turned the web-scanner detection into "no data" on a test site.
 
 ## [1.28.0] - 2026-11-20
@@ -409,7 +418,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Added
 
-- **AI analysis of security incidents (off by default).** An AI button on each incident asks the model for a verdict (malicious, suspicious, benign or unclear), its confidence, the key findings, recommended actions and what would make it harmless. The evidence comes from fixed queries about that incident, not from queries the model writes: exact counts and top values in the incident's time window (at most its last 24 hours), successful logins by the same source or account, 8 example messages, and the entity's earlier incidents, about ten Graylog searches in all. With the owner's local model, a model that picked its own queries dropped conditions from them in the chat; here it cannot. The evidence goes to the model in a data block it cannot close from within. Example messages are sent to the model but not stored; the counts, the answer and the model name are kept with the incident and deleted with it. The answer must be the requested JSON (json_schema, then json_object when the server refuses that, then plain text; asked again once), and an address the answer names that is not in the evidence is flagged on the page. Optionally (`security.ai_auto`), the incidents a run opens or escalates are analysed after the notification is sent, at most 3 per run, stopping at the first failure. Advice only: it changes nothing. "Ask in AI chat" opens the chat with a question about the incident. Same LLM server, timeout and token budget as the chat; every analysis is audited (`security_ai_analysis`).
+- **AI analysis of security incidents (off by default).** An AI button on each incident asks the model for a verdict (malicious, suspicious, benign or unclear), its confidence, the key findings, recommended actions and what would make it harmless. The evidence comes from fixed queries about that incident, not from queries the model writes: exact counts and top values in the incident's time window (at most its last 24 hours), successful logins by the same source or account, 8 example messages, and the entity's earlier incidents, about ten Graylog searches in all. With a local model, a model that picked its own queries dropped conditions from them in the chat; here it cannot. The evidence goes to the model in a data block it cannot close from within. Example messages are sent to the model but not stored; the counts, the answer and the model name are kept with the incident and deleted with it. The answer must be the requested JSON (json_schema, then json_object when the server refuses that, then plain text; asked again once), and an address the answer names that is not in the evidence is flagged on the page. Optionally (`security.ai_auto`), the incidents a run opens or escalates are analysed after the notification is sent, at most 3 per run, stopping at the first failure. Advice only: it changes nothing. "Ask in AI chat" opens the chat with a question about the incident. Same LLM server, timeout and token budget as the chat; every analysis is audited (`security_ai_analysis`).
 - `sample_messages` tool for the chat and MCP: a few of the newest matching messages, chosen fields, long text cut (at most 20, within the time-range cap).
 
 ### Changed
@@ -423,8 +432,8 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Added
 
-- **AI Chat page and an MCP server (both off by default).** Ask about the logs and the security incidents in plain language: the model looks things up with read-only tools and answers with the query it used. The tools are exact counts and top values through Graylog's aggregation API, the security incidents, archive coverage, and the tools of the owner's [mcp_graylog](https://github.com/jasoncheng7115/jasontools-mcp/tree/main/mcp_graylog), which is vendored unmodified (version, commit and SHA-256 in `glogarch/vendor/mcp_graylog.json`; `run-tests.sh` fails the release when GitHub has a newer version, and `scripts/check-mcp-graylog.py --update` takes it in whole). The chat reads Graylog with the signed-in user's own Graylog session, so Graylog's permissions apply; every tool call is audited (`ai_tool_call`, with user and address). Tool results go back to the model inside a data block it cannot close from within, with instructions to treat them as untrusted. Any OpenAI-compatible LLM server works; one outside the private network is refused unless an administrator allows it (audited), because the log data the tools return is sent to it. Daily and monthly token limits, a time-range cap for tools that pull messages, at most 6 tool rounds per question. Conversations are private to their user and keep questions, answers and the names of the tools used. External AI clients (Claude Desktop, Open WebUI, opencode) reach the same tools at `/mcp` with their user's Graylog API token. Tested against Graylog 7.2.2 with a real local LLM (`scripts/e2e-ai-test.py`).
-- mcp_graylog 1.9.44 does not compile before Python 3.12 (an f-string with a backslash in its expression, line 2499). On Ubuntu 22.04's Python 3.10 its tools are unavailable and the settings page says why; the built-in tools still work. Reported to its developer.
+- **AI Chat page and an MCP server (both off by default).** Ask about the logs and the security incidents in plain language: the model looks things up with read-only tools and answers with the query it used. The tools are exact counts and top values through Graylog's aggregation API, the security incidents, archive coverage, and the tools of [mcp_graylog](https://github.com/jasoncheng7115/jasontools-mcp/tree/main/mcp_graylog), which is vendored unmodified (version, commit and SHA-256 in `glogarch/vendor/mcp_graylog.json`; `run-tests.sh` fails the release when GitHub has a newer version, and `scripts/check-mcp-graylog.py --update` takes it in whole). The chat reads Graylog with the signed-in user's own Graylog session, so Graylog's permissions apply; every tool call is audited (`ai_tool_call`, with user and address). Tool results go back to the model inside a data block it cannot close from within, with instructions to treat them as untrusted. Any OpenAI-compatible LLM server works; one outside the private network is refused unless an administrator allows it (audited), because the log data the tools return is sent to it. Daily and monthly token limits, a time-range cap for tools that pull messages, at most 6 tool rounds per question. Conversations are private to their user and keep questions, answers and the names of the tools used. External AI clients (Claude Desktop, Open WebUI, opencode) reach the same tools at `/mcp` with their user's Graylog API token. Tested against Graylog 7.2.2 with a real local LLM (`scripts/e2e-ai-test.py`).
+- mcp_graylog 1.9.44 does not compile before Python 3.12 (an f-string with a backslash in its expression, line 2499). On Ubuntu 22.04's Python 3.10 its tools are unavailable and the settings page says why; the built-in tools still work. This is an upstream mcp_graylog issue.
 - The SBOM and THIRD-PARTY-LICENSES list the vendored mcp_graylog.
 
 ## [1.20.0] - 2026-11-19
@@ -467,7 +476,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Changed
 
-- **A downloaded content pack comes with an SOP for all three cases.** The ZIP now holds the pack's `.json` and one Markdown SOP in the page's language with three parts: a new install, an upgrade from an earlier version, and an uninstall. The upgrade part says why an earlier version has to come off first (Graylog cannot update an installed pack, and a pipeline or rule with the same title fails the whole install), what to write down before (an uninstall deletes the customer's changes too), and a checklist of what this pack leaves behind if anything is still there: its pipelines, its rules by their shared prefix, its dashboards, streams and alerts, each by title. The uninstall part says to cancel when Graylog's removal list holds an Input that still receives logs. Packs in the library can add their own upgrade notes, such as the names earlier versions went by. It replaces the HTML guide; titles from the pack are escaped so they cannot become markup.
+- **A downloaded content pack comes with an SOP for all three cases.** The ZIP now holds the pack's `.json` and one Markdown SOP in the page's language with three parts: a new install, an upgrade from an earlier version, and an uninstall. The upgrade part says why an earlier version has to come off first (Graylog cannot update an installed pack, and a pipeline or rule with the same title fails the whole install), what to write down before (an uninstall deletes local changes too), and a checklist of what this pack leaves behind if anything is still there: its pipelines, its rules by their shared prefix, its dashboards, streams and alerts, each by title. The uninstall part says to cancel when Graylog's removal list holds an Input that still receives logs. Packs in the library can add their own upgrade notes, such as the names earlier versions went by. It replaces the HTML guide; titles from the pack are escaped so they cannot become markup.
 
 ## [1.18.2] - 2026-11-03
 
@@ -488,7 +497,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Added
 
-- **Four content packs ship in the Jason Tools library:** Windows Active Directory (rev 2), Linux 登入與 SSH (rev 2, SSH and sudo logins), Apache HTTP Server and QNAP NAS (rev 2), each with a translated guide. The owner agreed to publish these four by name; `tests/test_packs.py` fails on any other pack in `glogarch/jt_library/`. A site whose local library holds the same revision keeps showing its local copy.
+- **Four content packs ship in the Jason Tools library:** Windows Active Directory (rev 2), Linux 登入與 SSH (rev 2, SSH and sudo logins), Apache HTTP Server and QNAP NAS (rev 2), each with a translated guide. Each of the four was approved for publication by name; `tests/test_packs.py` fails on any other pack in `glogarch/jt_library/`. A site whose local library holds the same revision keeps showing its local copy.
 
 ### Changed
 
@@ -529,7 +538,7 @@ All notable changes to jt-glogarch will be documented in this file.
   the old revision stays and nothing installed changes. If someone saved a newer revision
   meanwhile, the save is refused rather than burying theirs.
 - **Streams can be started from the install result.** Graylog creates a pack's streams paused
-  whatever the pack says, which left a customer's dashboards empty. The result lists them and
+  whatever the pack says, which leaves the pack's dashboards empty. The result lists them and
   offers a button; it is not done automatically, because starting one begins processing.
 - **Nothing leaves with an address or credential in it unless someone decides so.** A pack exports whatever its notifications hold, and Graylog says nothing about it. Every pack is scanned for e-mail addresses (anywhere, including inside a widget's query), passwords, tokens, API keys and webhooks, and endpoints in notifications, outputs and lookup adapters. A flagged pack carries a badge in the list and shows the values, masked, on opening it. A download, an upload to a Graylog or an install from the library stops and asks: remove them and continue, or keep them, which is recorded in the audit log. Internal addresses and links are shown but do not stop anything. Graylog's own default packs are not flagged, so a warning still means something.
 - **Download for a chosen Graylog version: 6.3, 7.0 or 7.1, or as stored.** Rewriting the version a pack claims is not enough, because Graylog rejects any field it does not know with a bare HTTP 500 and rolls the install back. Each conversion was found by installing real packs on those versions: 7.0 loses three fields a 7.1 export carries, and 6.3 loses four more, such as widget descriptions and thresholds.
@@ -595,7 +604,7 @@ All notable changes to jt-glogarch will be documented in this file.
   replaced an inline `display:none` for the CSP), and the toggle only changed the
   inline style, which cannot override that rule — so Discord, Slack, Teams,
   Nextcloud Talk or Email could not be filled in from the page once they had been
-  saved as off. Caught by the new UI check for the Zulip card.
+  saved as off. The new UI check for the Zulip card covers this.
 
 ### Changed
 
@@ -691,7 +700,7 @@ All notable changes to jt-glogarch will be documented in this file.
   sets.** A schedule that selects only the log index sets (for example Default)
   put "⚠ 2 index set(s) not covered … NOT covered: Graylog Events, Graylog System
   Events — their logs are not archived" on every run, so a healthy nightly export
-  looked like it was losing data (customer question). Those two sets are created by
+  looked like it was losing data. Those two sets are created by
   Graylog itself and hold event-definition results and Graylog's system
   notifications, not ingested logs. They now get a plain line instead: "Covered all
   N log index set(s); Graylog internal event index sets not included: …", and the
@@ -705,7 +714,7 @@ All notable changes to jt-glogarch will be documented in this file.
 
 - **Password fields in the server-rendered pages set `autocomplete="off"`**: the
   login form (username and password) and the import dialog's target Graylog and
-  OpenSearch credentials. A customer's vulnerability scan reported "Web Server
+  OpenSearch credentials. A vulnerability scan flags "Web Server
   Allows Password Auto-Completion" (Low) on `/login`. Secret fields that the
   browser script renders (Settings, notifications, reports) already use
   `autocomplete="new-password"`, which scanners do not see and which also stops
@@ -716,7 +725,7 @@ All notable changes to jt-glogarch will be documented in this file.
 - `tests/test_index_set_coverage.py` (5 new): internal sets are reported apart from
   skipped ones, a real log set left out still warns next to them, the prefix rule is
   the same one the clear guard uses, and node runs the real `coverageChip()`.
-- `tests/test_srv_messages.py`: the customer's old note and the new note both
+- `tests/test_srv_messages.py`: the old note and the new note both
   translate into zh-TW and ja.
 - `tests/test_password_autocomplete.py` (2); on staging, every logged-in page's served
   HTML has no password input without `autocomplete="off"`, and a real browser login
@@ -729,8 +738,7 @@ All notable changes to jt-glogarch will be documented in this file.
 - **Retry on a failed import did nothing.** In Job History, Retry → Confirm left
   the confirm box open and opened nothing: the import dialog exists only on the
   Archives page, and the confirm step threw on the missing element. It never
-  worked from Job History since Retry was added in 1.13.35 (reported by a
-  customer). Confirm now switches to the Archives page and opens the import
+  worked from Job History since Retry was added in 1.13.35. Confirm now switches to the Archives page and opens the import
   dialog there with the job's archives, target (Graylog API URL, GELF
   host/port/protocol) and mode. Credentials still come from the saved import
   defaults, as before.
@@ -812,9 +820,9 @@ All notable changes to jt-glogarch will be documented in this file.
 
 ### Fixed
 
-- **Server messages appeared in English in the Chinese and Japanese UI.** A customer
-  saw "錯誤：Preflight aborted: Target health check failed: No GELF input found on
-  target Graylog port 32202 …" in the import dialog. The server writes job notes,
+- **Server messages appeared in English in the Chinese and Japanese UI.** The import dialog
+  showed "錯誤：Preflight aborted: Target health check failed: No GELF input found on
+  target Graylog port 32202 …". The server writes job notes,
   refusals and errors in English — a job row is stored once and read by
   administrators in different languages — and the page printed them as they came.
   The UI now translates them: 193 sentences the backend writes (import preflight
@@ -861,7 +869,7 @@ All notable changes to jt-glogarch will be documented in this file.
   for `health_max_pause_min` (30 minutes), the guard's stop was caught as a CHUNK
   failure (API) or an INDEX failure (OpenSearch-direct), so the next chunk or index
   paused another 30 minutes; the run then failed and the scheduler retried a minute
-  later into the same load. One staging night ran three attempts of 1.5–2.5 h each
+  later into the same load. One night ran three attempts of 1.5–2.5 h each
   and sent four notifications. Now the stop ends the run once: whole hours already
   archived stay archived, the open hour is discarded and the next run continues
   from it, and the job row says how many records were archived before the stop. A
@@ -946,7 +954,7 @@ and 256,458 OpenSearch-direct messages):
 
 - **A heap pause could never end, so the export stopped after 30 minutes.** Graylog
   drops expired search results only while serving a later search; once an export
-  paused nothing searched, and on a real site the heap stayed at 90–91 % after GC
+  paused nothing searched, and the heap stayed at 90–91 % after GC
   through whole 30-minute pauses (the collector ran dozens of cycles and found it
   all in use), then fell to 74 % within five minutes of four small searches. A
   heap-bound pause longer than `health_search_cache_flush_sec` (310 s) now sends a
@@ -1004,8 +1012,8 @@ and 256,458 OpenSearch-direct messages):
 ### Fixed
 
 - **Administrators saw different states for the same job — and cancelled work in
-  progress.** A customer reported that one account saw a backup job "archiving"
-  while another saw it stopped. The Task Log and the dashboard's Recent Jobs were
+  progress.** One account saw a backup job "archiving" while another saw it
+  stopped. The Task Log and the dashboard's Recent Jobs were
   rendered once, when the page was opened, so each administrator was looking at
   the moment THEY loaded it. A healthy job's counter stood still on screen and
   read as a hang, and a job that had already ended still offered Cancel. Both
@@ -1025,8 +1033,8 @@ and 256,458 OpenSearch-direct messages):
   The import dialog's Cancel handles that answer instead of sitting on
   "Cancelling…".
 
-A review of every place with the same shape — an action that depends on state the
-page shows, or a server that trusts the client — found more:
+Other places with the same shape — an action that depends on state the
+page shows, or a server that trusts the client — fixed in this release:
 
 - **Editing a schedule switched it back on and forgot its server.** The edit
   form has no enabled switch, and the server defaulted `enabled` to true, so an
@@ -1162,7 +1170,6 @@ page shows, or a server that trusts the client — found more:
   Operation Audit title — so that entry, and its clickable link and PDF
   bookmark, pointed at the summary page. A page where the title is a line of its
   own now wins; a plain text match is only the fallback for a wrapped heading.
-  Both were found while checking a rendered Japanese report.
 
 ### Not yet in Japanese
 
@@ -1303,9 +1310,8 @@ page shows, or a server that trusts the client — found more:
   was consistent) and the pre-scan reconciliation never ran (early exit).
   Scheduled runs, which have no progress callback, ALWAYS took this path; Web
   UI cancels took it whenever the click landed during a page fetch, which is
-  most of the time. Pre-existing for years; found by review after 1.14.6 —
-  whose new note ("the archives written before the cancel are kept; re-run to
-  continue") described exactly the opposite of what happened to that hour.
+  most of the time. Pre-existing for years; 1.14.6's new note ("the archives
+  written before the cancel are kept; re-run to continue") described exactly the opposite of what happened to that hour.
   Every checkpoint now RAISES `ExportCancelled` instead of breaking: the
   partial writer is deleted on the way up, only whole hours stay recorded, and
   the next run resumes from the discarded hour. `test_export_cancel_paths.py`
@@ -1368,8 +1374,8 @@ page shows, or a server that trusts the client — found more:
 
 ### Fixed
 
-- **A cancelled export was reported as a successful one.** A customer pressed
-  Cancel six minutes into an OpenSearch-direct run; the job row came back as
+- **A cancelled export was reported as a successful one.** Cancel was pressed
+  six minutes into an OpenSearch-direct run; the job row came back as
   **completed, 100%, "0 筆"** — next to a note reading "54.2 MB compressed" and
   "1 index(es) failed — data may be incomplete, will retry next run: Index
   graylog_5474 failed: Job cancelled by user". Nothing in that row let an
@@ -1440,7 +1446,7 @@ page shows, or a server that trusts the client — found more:
 
 - **Air-gapped FIRST INSTALL (`deploy/install-offline.sh`).** There was no such
   path: `upgrade-offline.sh` aborts when `/opt/jt-glogarch/glogarch` is absent
-  and `install.sh` always reached for PyPI, so a new customer on an isolated
+  and `install.sh` always reached for PyPI, so a new install on an isolated
   network had nothing to run — the offline bundle could only ever upgrade a
   host that had once been online. `install.sh` now takes `--offline
   <bundle-dir>` (pip pinned with `--no-index --find-links`, so it can never
@@ -1474,8 +1480,7 @@ page shows, or a server that trusts the client — found more:
   which it does on hosts with no `systemctl` at all (containers, minimal
   images) — so the script died on the very last command and read as a failed
   install. It now requires `systemctl` itself and says plainly that the unit was
-  not installed. Found by running the new air-gapped install for real, with the
-  network removed, rather than reading the script.
+  not installed.
 - **The render check could report "no Chromium installed" while it sat right
   there.** The `ldd` lookup hardcoded `chromium-*/chrome-linux/chrome`; current
   Playwright uses `chrome-linux64/` and a separate headless-shell build, so the
@@ -1522,7 +1527,7 @@ page shows, or a server that trusts the client — found more:
   already-recorded chunk cannot be recovered without deleting that archive.
   Reading *more* than the count is drift, not loss, and is only logged; a
   cancel or backpressure stop closes the generator and is never reported as
-  loss. Found by external review.
+  loss.
 - **The upgrade claimed to add `op_audit.retention_days` and did not.** The
   `sed` appended after a `listen_port` line, which the minimal block the Web UI
   writes (`op_audit:` + `enabled:`) does not have — so it matched nothing,
@@ -1558,9 +1563,8 @@ page shows, or a server that trusts the client — found more:
 ### Fixed
 
 - **PRC vocabulary in the Traditional Chinese documentation.** `高亮` reached a
-  release note and was caught by eye during review — which is exactly the kind
-  of check that should not depend on someone noticing. The term is now
-  醒目提示 (語法上色 for code colouring), and the same sweep cleaned 腳本 →
+  release note, and keeping such terms out should not depend on someone
+  noticing. The term is now 醒目提示 (語法上色 for code colouring), and the same sweep cleaned 腳本 →
   指令碼, 自適應 → 自動調節, 靜默 → 無聲, 日誌 → 記錄 and 刷新 → 重新整理
   from README / CONFIG / TESTING / DEFECTS-zh_TW.
 
@@ -1568,7 +1572,7 @@ page shows, or a server that trusts the client — found more:
 
 - **Taiwanese terminology is now a build gate**
   (`test_zh_docs_use_taiwanese_terminology`): 37 PRC terms fail the build if
-  they appear in any customer-facing zh_TW document or in `i18n.js`. CHANGELOG
+  they appear in any published zh_TW document or in `i18n.js`. CHANGELOG
   is deliberately excluded — it is a dated record, and several entries quote
   the PRC term on purpose because they document the replacement
   (`日誌 → 記錄`); rewriting those would make them nonsense. `用戶端` (client)
@@ -1773,8 +1777,8 @@ page shows, or a server that trusts the client — found more:
 
 - **Long dashboard numbers were cut off, not shrunk.** `.stat-card` sets
   `overflow:hidden` for its sparkline, and `.card-value` had a fixed 1.8em, so
-  a value wider than the 200px card was silently clipped — a site at
-  1,060,702,960 records displayed `1,060,702,96`. The value now steps down
+  a value wider than the 200px card was silently clipped — a count of
+  1,060,702,960 records displayed as `1,060,702,96`. The value now steps down
   through size tiers and stays on one line; measured in a real browser, every
   magnitude up to 10^18 records fits.
 - **Two elements meant to start hidden were visible until script hid them.**
@@ -1803,9 +1807,9 @@ page shows, or a server that trusts the client — found more:
   per-server lock refuses a run by raising, but the job row is created INSIDE
   the exporter, AFTER that lock — so a refused run left no row at all, and the
   failure was recorded only in an in-memory list the Job History page does not
-  read. `POST /api/export` had already answered 200. A customer cancelled a
-  stuck scheduled export, pressed Run now, was told it started, and found
-  nothing anywhere. The route now answers **409** with the reason, and any
+  read. `POST /api/export` had already answered 200. After a stuck scheduled
+  export was cancelled, Run now said it had started, and nothing appeared
+  anywhere. The route now answers **409** with the reason, and any
   failure that happens before the exporter writes its own row still leaves a
   failed row in Job History (secrets sanitized).
 - **`verify_for_url()` read a field that does not exist**, so the setting it
@@ -1881,7 +1885,7 @@ page shows, or a server that trusts the client — found more:
 
 ### Added
 
-- **Running jobs show how much longer they have.** A site sat at "4% · 58h26m"
+- **Running jobs show how much longer they have.** A job sat at "4% · 58h26m"
   on an 11.58-billion-record backlog with no way to tell whether that meant
   another day or another two months — it was 53. Job History and the sidebar now
   show a remaining estimate derived from the rate the job has actually averaged
@@ -1943,7 +1947,7 @@ page shows, or a server that trusts the client — found more:
   "cancelled" in the UI while the coroutine kept running and kept the
   per-server lock; every run afterwards logged an info-level "Previous export
   still holds lock, skipping this scheduled run", the Schedules page still
-  showed a healthy cron-computed next run, and a customer's archiving stopped
+  showed a healthy cron-computed next run, and archiving stopped
   for ~4 weeks (recovered only by a service restart, which clears the
   in-memory lock). Both exporters now register themselves in a
   `job_id -> exporter` registry (mirroring the import side's
@@ -2514,7 +2518,7 @@ Two earlier audit claims were investigated and **deliberately not changed**:
   log stream. Two consequences, both silent:
   - **Data loss** — those logs were skipped every run and never archived.
   - **The "0%" stall** — the query-level filter (1.13.53) did NOT share that
-    rule, so the scan still pulled the whole index: in a customer log, 13.9M
+    rule, so the scan still pulled the whole index: 13.9M
     documents fetched from one index and every chunk discarded, the job showing
     `0%` for eight hours while it was in fact working hard on nothing.
 
@@ -2604,7 +2608,7 @@ Two earlier audit claims were investigated and **deliberately not changed**:
   about whether the SCHEDULES were registered. An enabled schedule that failed to
   register never fires, while the Schedules page still shows a plausible "next
   run" computed from its cron expression, so the UI looks correct while archiving
-  has quietly stopped (one site's export sat un-run for about six weeks exactly
+  has quietly stopped (an export sat un-run for about six weeks exactly
   this way, and an unrecognised `job_type` is skipped with only a log warning).
   Health now compares enabled schedules against the jobs actually registered,
   reports `schedules_registered: "<registered>/<enabled>"`, and turns UNHEALTHY —
@@ -2646,7 +2650,7 @@ Two earlier audit claims were investigated and **deliberately not changed**:
 
 - **A cleanup schedule ignored the retention it was saved with.**
   `POST /api/schedules` stores `{"retention_days": N}` in the schedule and the
-  Schedules page displays it — one site showed "200 Days" — but the scheduler
+  Schedules page displays it — for example "200 Days" — but the scheduler
   always applied `settings.retention.retention_days` from config.yaml instead
   (default **1095**, i.e. 3 years). The displayed value was decorative. Either
   direction is damaging and silent: a larger effective retention keeps archives
@@ -2663,8 +2667,8 @@ Two earlier audit claims were investigated and **deliberately not changed**:
   same hours, one index's real gap read as ">=95% covered". The heuristic is also
   obsolete: since 1.13.53 the exporter excludes already-archived ranges in the
   OpenSearch query and skips an index only when the filtered count is exactly 0,
-  which is precise and costs one `_count`. Removed. Found by the new e2e step [5]
-  on its first real run — it punches a gap and demands it back.
+  which is precise and costs one `_count`. Removed. The new e2e step [5]
+  punches a gap and demands it back.
 
 ## [1.13.55] - 2026-07-26
 
@@ -2720,8 +2724,8 @@ Two earlier audit claims were investigated and **deliberately not changed**:
 
 ### Fixed
 
-- **OpenSearch export appearing stuck at "0%" for many hours.** Reported from
-  several unrelated sites — e.g. `export 0% · 14h2m — querying filesrv_36
+- **OpenSearch export appearing stuck at "0%" for many hours.** Typical progress
+  lines: `export 0% · 14h2m — querying filesrv_36
   (344,688,080 docs)...` and `0 / 983,871,258`. Cause: de-duplication ran only
   AFTER a document had been fetched and parsed, so re-running an export dragged
   the ENTIRE index across the network just to discover each hour was already
@@ -2806,7 +2810,7 @@ Two earlier audit claims were investigated and **deliberately not changed**:
 
 ## [1.13.50] - 2026-07-25
 
-Closing test gaps found while reviewing 1.13.49's own coverage.
+Closing test gaps in 1.13.49's own coverage.
 
 ### Fixed
 
@@ -2883,7 +2887,7 @@ throttle mechanisms.
 - **Bulk import now STREAMS archives (was the single largest peak-memory source).**
   `BulkImporter` still did `json.load()` on the whole `.json.gz` — the GELF path
   was converted to a streaming reader long ago, but bulk was missed. One archive
-  was fully materialized as Python objects; real customer archives reach **1.2 GB
+  was fully materialized as Python objects; real archives reach **1.2 GB
   compressed / 14.3M messages**, which expands to many GB and OOM-kills the
   co-located VM. Bulk now uses the same `ArchiveIterator` as GELF, holding only
   one `batch_docs` batch at a time.
@@ -2894,7 +2898,7 @@ throttle mechanisms.
 - **A corrupt/truncated archive no longer aborts a bulk run** — streaming surfaces
   the error mid-iteration, which is now recorded per archive and skipped.
 - **Archive list pages in SQL.** `GET /api/archives` materialized EVERY matching
-  row (70K+ at customer scale) just to slice out one page; `list_archives()` now
+  row (70K+ on a large install) just to slice out one page; `list_archives()` now
   takes `limit`/`offset` and the total comes from a new `count_archives()`.
 - **Cancel responsiveness**: the post-import reconciliation wait is now
   interruptible (was a flat 5 s ignoring cancel), and a backpressure auto-pause
@@ -2920,8 +2924,8 @@ throttle mechanisms.
   against the archive corpus. Output: recommended RAM + cores + a heap setting
   for each JVM, plus specific findings — swap in use, RAM/cores below
   recommendation, both heaps over 60% of RAM (OpenSearch needs page cache ≈ its
-  heap), Graylog heap under 4 GB. Calibrated against the field: a 24.5K-archive
-  co-located site on 16 GB/16 cores that only became healthy at 32 GB now gets
+  heap), Graylog heap under 4 GB. Calibrated so that a 24.5K-archive
+  co-located install on 16 GB/16 cores, which only became healthy at 32 GB, gets
   exactly "32 GB / 16 cores".
 - **Deployment sizing guidance in both READMEs** (Performance & Tuning), incl.
   the never-swap and "both heaps ≤ 50% of RAM" rules.
@@ -2945,7 +2949,7 @@ throttle mechanisms.
 - **Cancel now takes effect mid-batch.** `GelfSender.send_batch()` sent an entire
   batch (default 500 messages) with no cancel check, so a cancel could only land
   *between* batches — on a loaded/swapping box one batch takes tens of seconds and
-  the Cancel button looked dead (customer report). `send_batch()` now accepts
+  the Cancel button looked dead. `send_batch()` now accepts
   `cancel_check` and polls it every 25 messages plus before each inter-batch
   delay; the importer passes `fc.cancelled`. Cancel lands in well under a second.
 
@@ -2956,7 +2960,7 @@ throttle mechanisms.
   `field_schema` JSON (avg ~2.5 KB, max 41 KB/row) purely to discard it —
   `_row_to_archive()` never copied it into `ArchiveRecord` and no caller reads it
   (preflight queries the column itself). Measured on a real DB: peak for a 2,643-
-  archive listing dropped **14.2 MB → 6.9 MB (−51%)**; at customer scale that is
+  archive listing dropped **14.2 MB → 6.9 MB (−51%)**; at large scale that is
   ~68 MB off an import of 24.5K archives and ~192 MB off a 69K-archive export
   dedup scan. Peak RSS is what trips the OOM killer on the common co-located
   single-VM deployment. `include_schema=True` restores the old behaviour; the
@@ -3197,8 +3201,6 @@ throttle mechanisms.
 ## [1.13.30] - 2026-07-23
 
 ### Fixed
-
-Found during a full-application test + logic-review pass:
 
 - **CSP violation on the Archives / Import pages.** The import modal's "Close"
   button carried a static `style="display:none;…"` attribute, which the strict
@@ -4185,7 +4187,7 @@ A per-widget-type audit against Graylog drove a broad set of rendering fixes:
 
 ## [1.10.3] - 2026-07-05
 
-### Fixed — upgrade tooling (found during full .83 upgrade testing)
+### Fixed — upgrade tooling
 
 - **Offline bundle Chromium revision mismatch.** The bundle installed Chromium using the build host's (possibly older) Playwright, while shipping a newer Playwright *wheel* — so the target installed playwright-X, looked for `chromium-<rev-for-X>`, and couldn't find the bundled browser (PDF rendering failed offline). The bundle now installs Chromium via the exact bundled wheel in an isolated venv, so the revision always matches.
 - **Repository `.gitignore` added.** `config.yaml`, `*.db`(+`-wal`/`-shm`), `.session_secret`, `certs/`, `.playwright/`, and report/backup output are now ignored, so an upgrade's `git` operations can never touch user data.
@@ -4251,16 +4253,16 @@ A per-widget-type audit against Graylog drove a broad set of rendering fixes:
 - **Offline upgrade now refreshes the `/opt/jt-glogarch` source tree, not just dist-packages.** A pip wheel install only updates dist-packages (which the systemd service uses); the `/opt` source is what `python -m glogarch` loads when the CLI is run from `/opt` (Python imports the CWD first). Leaving it stale meant a post-upgrade CLI run from `/opt` silently executed the *old* code. The offline installer now syncs the source in place, mirroring what the online git-pull does.
 - **`upgrade.sh` / `upgrade-offline.sh` DB backup** now runs from the install dir so `db-backup` finds `config.yaml` (and thus the DB), and the "continue without a fresh backup?" prompt no longer hangs when run non-interactively (scripted SOP) — it falls back to a loud warning + continue.
 
-### Verified in the field
+### Verified
 
-- Full **offline SOP dry-run** on a Graylog-7.1.2 customer VM: 1.7.9 → 1.9.2 with `pip --no-index` (zero network), healthy.
-- Reproduced the customer's 1.7.9 `500 Result window is too large` (scheduled backup completing green with **0 messages archived**), then confirmed 1.9.2 exports the **same** dataset with no 500 and archives written.
+- Full **offline SOP dry-run** on a Graylog-7.1.2 VM: 1.7.9 → 1.9.2 with `pip --no-index` (zero network), healthy.
+- Reproduced 1.7.9's `500 Result window is too large` (scheduled backup completing green with **0 messages archived**), then confirmed 1.9.2 exports the **same** dataset with no 500 and archives written.
 
 ## [1.9.1] - 2026-07-04
 
 ### Fixed — export data-integrity sweep (Graylog API + OpenSearch Direct)
 
-A full audit of both export paths for customers upgrading from 1.7.9. Every finding below could, under load, silently lose or duplicate messages while still reporting a green "Completed" job.
+A full audit of both export paths for installs upgrading from 1.7.9. Every finding below could, under load, silently lose or duplicate messages while still reporting a green "Completed" job.
 
 - **Graylog API — same-millisecond boundary data loss (HIGH).** When a time window filled the 10,000-result ceiling, the next window advanced by `last_timestamp + 1ms`, silently dropping every message that shared that exact millisecond beyond the ceiling. The window now advances to the *exact* last timestamp and de-duplicates the boundary millisecond by `gl2_message_id`, so no message is lost or duplicated. This required sending the search window at **millisecond precision** (it was truncated to whole seconds, which also caused duplicate re-fetching of the boundary second).
 - **Graylog API — early window termination (HIGH).** Pagination stopped on the mutable per-request `total_results`, which can shrink mid-export if an index rotates/retention-deletes, dropping the window's tail. It now ends on a short page (the reliable end-of-data signal).
@@ -4311,7 +4313,7 @@ A full audit of both export paths for customers upgrading from 1.7.9. Every find
 - **First-run setup wizard.** A fresh install ships with an empty `servers:` list; the Web UI detects the unconfigured state and redirects to `/setup`, a 5-step wizard: (1) set an admin password, (2) add a Graylog server (with test), (3) OpenSearch (optional — skip for API-mode), (4) archive path, (5) done. `install.sh` now writes a minimal bootstrap `config.yaml` instead of a dummy example, so the wizard drives first-time configuration.
 - **Bootstrap auth.** Because login authenticates against Graylog, a fresh install (no server yet) had no way in. The wizard's step 1 sets a local admin password (username `localadmin`) and opens an authenticated session; the setup endpoints are the only pre-auth write path and are hard-gated — they return 403 the moment a server exists.
 
-### Changed — Upgrade path (existing customers)
+### Changed — Upgrade path (existing installs)
 
 - **Zero-migration and fully backward compatible.** Existing installs already have `servers:` configured, so the wizard never triggers — they simply gain the new Settings page. `upgrade.sh` never overwrites `servers:` / `opensearch:`. Editing a server does a partial update that preserves fields the UI doesn't surface (e.g. a server carrying both username/password and a token) and unrelated top-level config keys.
 - Secrets are masked (`***`) in every GET and reconciled on save — saving without changing a secret keeps the stored value (fixes a latent bug where the notification config could overwrite real secrets with their masked form on restart).
@@ -4358,7 +4360,7 @@ A full audit of both export paths for customers upgrading from 1.7.9. Every find
 
 ### Fixed — Sensitive-operation notification omits the source IP
 
-- A customer reported receiving `[jt-glogarch] ⚠️ 偵測到 1 個敏感行為` with body `admin — auth.login [admin] → 200` and no IP information. For a login alert the whole point is to know *where* the login came from — without the IP the operator can't tell whether it's themselves on the office network or someone on the wild internet.
+- A sensitive-operation alert arrived as `[jt-glogarch] ⚠️ 偵測到 1 個敏感行為` with body `admin — auth.login [admin] → 200` and no IP information. For a login alert the whole point is to know *where* the login came from — without the IP the operator can't tell whether it's themselves on the office network or someone on the wild internet.
 - Two bugs in `glogarch/audit/listener.py::_notify_sensitive`:
   1. The line format only printed `user — op [target] → status`, dropping `remote_addr` even though it's already on every audit entry.
   2. The dedup key was `(username, operation, target_name, status_code)`. The same user appearing from two different IPs in the same flush window got merged into a single line with `×2`, *hiding the security-relevant signal* that two distinct IPs were involved.
@@ -4370,8 +4372,8 @@ A full audit of both export paths for customers upgrading from 1.7.9. Every find
 
 ### Fixed — `deploy/install.sh` failed on a clean Ubuntu 24.04 install with `externally-managed-environment`
 
-- A customer doing a fresh install on Ubuntu 24.04.4 LTS (Python 3.12) reported `sudo bash deploy/install.sh` aborted at "Installing jt-glogarch and dependencies..." with `error: externally-managed-environment` / "This environment is externally managed", suggesting `apt install python3-xyz`, a venv, or `pipx`. The installer never reached the systemd / directories / SSL-cert steps, so the system was left half-configured.
-- Root cause: Ubuntu 24.04 (and Debian 12+) ship `/usr/lib/python3.12/EXTERNALLY-MANAGED` per PEP 668. With that marker present, `pip install <pkg>` against the system Python refuses by default and requires `--break-system-packages` to override. `deploy/install.sh`, `deploy/upgrade.sh`, and `deploy/uninstall.sh` were written before PEP 668 was widely enforced and never passed the flag. Ubuntu 22.04 (Python 3.10/3.11) does not ship the marker, so the same scripts worked there — the breakage only surfaced when a customer installed on 24.04.
+- On a fresh install on Ubuntu 24.04.4 LTS (Python 3.12), `sudo bash deploy/install.sh` aborted at "Installing jt-glogarch and dependencies..." with `error: externally-managed-environment` / "This environment is externally managed", suggesting `apt install python3-xyz`, a venv, or `pipx`. The installer never reached the systemd / directories / SSL-cert steps, so the system was left half-configured.
+- Root cause: Ubuntu 24.04 (and Debian 12+) ship `/usr/lib/python3.12/EXTERNALLY-MANAGED` per PEP 668. With that marker present, `pip install <pkg>` against the system Python refuses by default and requires `--break-system-packages` to override. `deploy/install.sh`, `deploy/upgrade.sh`, and `deploy/uninstall.sh` were written before PEP 668 was widely enforced and never passed the flag. Ubuntu 22.04 (Python 3.10/3.11) does not ship the marker, so the same scripts worked there — the breakage only shows on 24.04.
 - jt-glogarch is a dedicated single-purpose service install: it runs as its own system user, the systemd unit invokes `/usr/local/bin/glogarch`, and there is no expectation that the host runs other Python applications side-by-side. Writing into the system Python is the intended deployment model, so `--break-system-packages` is the correct flag here. (Migrating to a venv would change the systemd unit path, every reference in docs, the upgrade flow, and is not in scope.)
 - Fix: detect the EXTERNALLY-MANAGED marker at the top of each deploy script and add `--break-system-packages` to every `pip install` / `pip uninstall` call when present. On older distros without the marker, behavior is unchanged. Detection is portable:
   ```bash
@@ -4383,13 +4385,13 @@ A full audit of both export paths for customers upgrading from 1.7.9. Every find
   fi
   ```
   Applied to `deploy/install.sh` (setuptools/wheel upgrade + both jt-glogarch installs), `deploy/upgrade.sh` (the `pip install --force-reinstall`), and `deploy/uninstall.sh` (the `pip uninstall`).
-- Customer workaround if they cannot wait for v1.7.14 to land in their checkout: re-run pip manually with the flag explicitly, e.g. `sudo pip install --break-system-packages --no-build-isolation --no-cache-dir --force-reinstall --no-deps /opt/jt-glogarch` (then the second pip with deps), then re-run `sudo bash deploy/install.sh` — the user / dirs / SSL / systemd steps that the script aborted before are idempotent and complete cleanly on the second pass.
+- Workaround for an install that cannot wait for v1.7.14 to land in its checkout: re-run pip manually with the flag explicitly, e.g. `sudo pip install --break-system-packages --no-build-isolation --no-cache-dir --force-reinstall --no-deps /opt/jt-glogarch` (then the second pip with deps), then re-run `sudo bash deploy/install.sh` — the user / dirs / SSL / systemd steps that the script aborted before are idempotent and complete cleanly on the second pass.
 
 ## [1.7.13] - 2026-05-12
 
 ### Fixed — Random "cannot start a transaction within a transaction" failure aborts one index in long OpenSearch exports
 
-- A customer's overnight scheduled OpenSearch export reported `匯出區段: 9 / 略過區段: 0 / 錯誤: 1` after 12h15m, with the error `Index graylog_1254 failed: cannot start a transaction within a transaction`. That string is a literal SQLite error message, not from OpenSearch, and it means the index was silently skipped — no archive file produced, no DB record for the time window — even though the export itself was reported as "completed (with errors)". The other nine chunks finished fine, so the symptom appears intermittent.
+- An overnight scheduled OpenSearch export reported `匯出區段: 9 / 略過區段: 0 / 錯誤: 1` after 12h15m, with the error `Index graylog_1254 failed: cannot start a transaction within a transaction`. That string is a literal SQLite error message, not from OpenSearch, and it means the index was silently skipped — no archive file produced, no DB record for the time window — even though the export itself was reported as "completed (with errors)". The other nine chunks finished fine, so the symptom appears intermittent.
 - Root cause: `glogarch/core/database.py` uses a single shared `sqlite3.Connection` and serialises writes with `self._lock`. Four code paths were writing through the connection directly with `db.conn.execute(UPDATE ...); db.conn.commit()` without holding `_lock`:
   1. `glogarch/audit/listener.py::_refresh_ip_user_cache` — runs every ~5 min from the asyncio event loop while exports run for hours, doing per-IP `UPDATE api_audit` + `commit` on the shared connection.
   2. `glogarch/web/routes/api.py` (4 sites) — `UPDATE schedules SET last_run_at` issued by the "run now" schedule endpoint and by the export run finally-block in a worker thread.
@@ -4435,18 +4437,18 @@ A full audit of both export paths for customers upgrading from 1.7.9. Every find
 
 ### Fixed — Schedules with day-of-week fired one day off (critical correctness)
 
-- A customer reported that auto-verify, configured to run "every first Saturday of the month at 03:00" via the UI preset (cron `0 3 1-7 * 6`), did NOT fire on Saturday 2026-05-02. Instead the next-fire was 2026-05-03 Sunday.
-- Root cause: APScheduler's `CronTrigger.from_crontab` numbers the day-of-week field as `0=Mon, 6=Sun`, while POSIX cron — which everything in this project's UI presets, README, and customer mental model assumes — uses `0=Sun, 6=Sat`. The off-by-one meant `* * * * 6` executed on Sunday rather than Saturday, and `* * * * 0` executed on Monday rather than Sunday. The two affected built-in UI presets:
+- Auto-verify, configured to run "every first Saturday of the month at 03:00" via the UI preset (cron `0 3 1-7 * 6`), did NOT fire on Saturday 2026-05-02. Instead the next-fire was 2026-05-03 Sunday.
+- Root cause: APScheduler's `CronTrigger.from_crontab` numbers the day-of-week field as `0=Mon, 6=Sun`, while POSIX cron — which everything in this project's UI presets, README, and documentation assume — uses `0=Sun, 6=Sat`. The off-by-one meant `* * * * 6` executed on Sunday rather than Saturday, and `* * * * 0` executed on Monday rather than Sunday. The two affected built-in UI presets:
   - `0 0 * * 0` labelled "Weekly (Sunday 00:00)" actually fired Mondays.
   - `0 3 1-7 * 6` labelled "Monthly (1st Saturday 03:00)" actually fired the first Sunday.
 - Fix: added `posix_cron_to_apscheduler()` in `glogarch/scheduler/scheduler.py` that translates the dow field before handing it to APScheduler. Single numbers, ranges, lists, wildcards, step expressions, and named days are all handled; ranges that wrap after conversion (e.g. POSIX Fri-Mon `5-1` → APS `4-6,0`) are split at the week edge. Both `apply_schedule()` (runtime registration) and `_schedule_to_dict()` (UI's "next run" column computed from cron) route through the same helper, so what the user sees and what fires now agree. Existing schedules in the DB are stored as POSIX and interpreted correctly on next service start. 17 new unit tests in `tests/test_posix_cron.py`.
-- **Impact on existing schedules**: any schedule that had a numeric dow field will now fire on the day a POSIX user would expect. Schedules without dow numbers (`0 3 * * *`, `0 0 * * *`, etc.) are unaffected. Customers who were unknowingly relying on the off-by-one should not see any harm — the actual fire day shifts to match what the cron string literally says.
+- **Impact on existing schedules**: any schedule that had a numeric dow field will now fire on the day a POSIX user would expect. Schedules without dow numbers (`0 3 * * *`, `0 0 * * *`, etc.) are unaffected. Sites that were unknowingly relying on the off-by-one should not see any harm — the actual fire day shifts to match what the cron string literally says.
 
 ## [1.7.8] - 2026-04-30
 
 ### Fixed — Schedule page mirrored running progress to every export schedule
 
-- When one export schedule was running, every other export-type row on the schedules page showed the same progress bar / percentage / message count. The customer report case: an `api-export` schedule (mode=API, manually triggered) and an `auto-export` schedule (mode=OpenSearch, cron-fired) — running either one decorated both rows with identical progress.
+- When one export schedule was running, every other export-type row on the schedules page showed the same progress bar / percentage / message count. For example: an `api-export` schedule (mode=API, manually triggered) and an `auto-export` schedule (mode=OpenSearch, cron-fired) — running either one decorated both rows with identical progress.
 - Root cause: `loadSchedules()` in `web/static/js/app.js` did `(jobsData.items || []).find(j => j.status === 'running' && j.job_type === 'export' ...)` to locate "the" running export job, then attached its progress bar to **every** row whose `job_type === 'export'`. There was no way to tell which schedule had triggered the job because the `source` column was only `"manual:api"` / `"scheduled:opensearch"` etc. — no schedule name.
 - Fix: extended the `source` field format to a third segment carrying the schedule name. New format: `"{manual|scheduled}:{api|opensearch}:{schedule_name}"`.
   - `scheduler.py::_run_export_once` and `web/routes/api.py::run_schedule_now` now write the third segment.
@@ -4471,7 +4473,7 @@ A full audit of both export paths for customers upgrading from 1.7.9. Every find
 
 ### Fixed — Scheduled verify and cleanup did not appear in Job History
 
-- `_run_verify` and `_run_cleanup` in `glogarch/scheduler/scheduler.py` never wrote a row to the `jobs` table. Only export was tracked, so users running auto-verify or auto-cleanup saw the schedule's `last_run_at` update but found nothing in `/jobs` (作業歷程).
+- `_run_verify` and `_run_cleanup` in `glogarch/scheduler/scheduler.py` never wrote a row to the `jobs` table. Only export was tracked, so auto-verify and auto-cleanup updated the schedule's `last_run_at` but left nothing in `/jobs` (作業歷程).
 - `_run_export`'s rare failure-path also tried to call `db.create_job(job_id, "export", source="scheduled")` — that signature has not existed since `create_job()` was changed to accept a `JobRecord`. The call was wrapped in `try/except`, so it silently swallowed every error and never recorded the failed export.
 - Fix: added `_create_run_job()` / `_finish_run_job()` helpers on `ArchiveScheduler` and routed all three scheduled handlers through them. Each scheduled run now creates a `RUNNING` job at start, then transitions to `COMPLETED` (with summary in the notes column) or `FAILED` (with sanitized error) at the end. Verify with corrupted/missing files is recorded as `FAILED` so it stands out in the UI.
 
@@ -4727,7 +4729,7 @@ Schedule table enable/disable buttons now show play/pause icons.
 
 ## [1.6.0] - 2026-04-14
 
-### Fixed — Code review findings
+### Fixed — Correctness and security fixes
 
 - **Security: XSS in OpenSearch test** — `testOpenSearch()` inserted OS
   cluster_name/version/status into innerHTML without `esc()`. Fixed.
@@ -4857,7 +4859,7 @@ README install instructions now include `sudo git clone`.
 
 ## [1.5.3] - 2026-04-13
 
-### Fixed — Customer install fails: pyproject.toml not found
+### Fixed — Install from git fails: pyproject.toml not found
 
 `git clone` + `pip install /opt/jt-glogarch` failed because the GitHub
 repo had `pyproject.toml` and `glogarch/` inside a `src/` subdirectory.
@@ -4961,7 +4963,7 @@ Non-transient errors (4xx) still raise immediately.
 - Import notifications now include duration
 - Title examples: `✅ 匯出成功`, `⚠️ 匯出完成（有錯誤）`, `❌ 驗證失敗`
 
-### Fixed — Preflight `collect_field_schema` failed on compressed schemas (code review)
+### Fixed — Preflight `collect_field_schema` failed on compressed schemas
 
 `json.loads()` was called directly on the raw `field_schema` column, but
 `ArchiveDB.record_archive()` compresses large schemas as `zlib:…`. This
@@ -4971,7 +4973,7 @@ mixed-type field conflict detection ineffective. Now uses
 instead of silently swallowing. Backfill path also uses
 `_maybe_compress_schema()` for consistency.
 
-### Fixed — `_dt_to_str()` / `_str_to_dt()` timezone handling (code review)
+### Fixed — `_dt_to_str()` / `_str_to_dt()` timezone handling
 
 `replace(tzinfo=None)` stripped timezone info without first converting to
 UTC. A `+08:00` datetime would be stored as if it were UTC, shifting the
@@ -4979,7 +4981,7 @@ absolute time by 8 hours. Now calls `astimezone(timezone.utc)` before
 stripping. All internal code uses `datetime.utcnow()` (naive UTC) so
 existing DB data is unaffected.
 
-### Fixed — Cross-conflict detection missed auto-created numeric mappings (code review)
+### Fixed — Cross-conflict detection missed auto-created numeric mappings
 
 `get_current_custom_mapping()` only read Graylog's custom field mappings
 API. Numeric mappings auto-created by OpenSearch on first document were
@@ -4996,7 +4998,7 @@ cleanup race guard (3), bulk import mechanics (7), concurrent import
 lock (5), notification format (7), OpenSearch `_doc` sort (1),
 `/api/health` structure (2), preflight conflict computation (4).
 
-### Fixed — Document / implementation consistency (reported by reviewer)
+### Fixed — Document / implementation consistency
 
 - **FastAPI `version` was hardcoded `"1.3.1"`** in `web/app.py` instead of
   reading `glogarch.__version__`. Now uses the single source of truth.
@@ -5032,8 +5034,8 @@ alignment.
 
 The import-modal "live controls" bar (Pause + Speed slider) was being
 shown for both GELF and bulk imports, even though bulk mode honors
-neither. Reported via screenshot showing 50-archive bulk import in
-preflight phase with the slider visible at "100ms".
+neither: a 50-archive bulk import in preflight phase showed the slider
+at "100ms".
 
 - Wrapped Pause + Speed slider in `#import-gelf-controls` and hid them
   in bulk mode (`doImportSingle` → `gelfControls.style.display='none'
@@ -5057,16 +5059,16 @@ stops the bulk loop between batches.
 
 ## [1.4.2] - 2026-04-10
 
-End-to-end test of the v1.4.0 hardening release on a Graylog 7 target
-(.83) surfaced two latent architectural bugs in bulk import mode plus
-several UX issues. All fixed in this release.
+Two latent architectural bugs in bulk import mode of the v1.4.0
+hardening release on a Graylog 7 target, plus several UX issues. All
+fixed in this release.
 
 ### Fixed — Bulk mode imports were invisible to Graylog Search
 
 Symptom: bulk import reported "completed, 159,286 messages" and the
 data was confirmed in OpenSearch (`jt_restored_2026_04_09` index, 166 MB),
 but searching the `jt-glogarch Restored (jt_restored)` stream in Graylog
-returned 0 results. Found that 32 万筆 messages had accumulated as
+returned 0 results. 320,000 messages had accumulated as
 orphan indices invisible to the UI.
 
 Root cause: `BulkImporter._index_name_for_doc()` derived the target
@@ -5154,7 +5156,7 @@ The deflector-alias bulk write fix landed here originally.
 
 ## [1.4.0] - 2026-04-09
 
-Hardening release. End-to-end test of v1.3.1 surfaced a 20-item risk list
+Hardening release: a 20-item risk list of v1.3.1
 across disaster recovery, secret leakage, retention, race conditions,
 reserved field handling, concurrency control, and operational concerns.
 This release addresses every item.
@@ -5276,7 +5278,7 @@ This release addresses every item.
 
 ### Fixed — Bulk-mode imports were not visible in Graylog UI
 
-End-to-end test of v1.3.0 bulk mode found that imported documents were
+In v1.3.0 bulk mode, imported documents were
 written to OpenSearch correctly but **not searchable from the Graylog UI**.
 Root cause: Graylog Search filters by `streams` → index sets, and our docs
 had `streams` field containing UUIDs from the SOURCE cluster which don't
@@ -5454,7 +5456,7 @@ start or DB connect.
   containing "Compliance violation". Hover shows the full violation
   message. Pure frontend logic (no DB schema change).
 
-### Fixed — bugs found during v1.3.0 CLI testing
+### Fixed — v1.3.0 CLI bugs
 
 - **`def list(...)` shadowing Python builtin** in `cli/main.py` — the
   `list` CLI command was defined as `def list(...)`, which placed a click
@@ -5568,7 +5570,7 @@ hourly archives spanning 2 days.
 - Notification test endpoint bypasses event-type check (always sends if channel enabled)
 - "操作" → "動作" (Taiwan terminology, throughout UI)
 
-### Fixed — Compliance Pipeline Bugs Found During Validation
+### Fixed — Compliance Pipeline Bugs
 - **OpenSearch exporter cross-index data loss** — `is_time_range_covered()` was blocking sister indices in the same OpenSearch run from writing data for hours that span an index rotation boundary. Symptom: visibly low message counts on certain hours. Fixed by adding `exclude_stream_id_prefix` so cross-mode dedup only applies across mode boundaries, not within an OpenSearch run. **This was causing ~17% data loss on affected hours**.
 - **Web UI import dialog state leak** — `_batchImportIds` was being cleared immediately after the POST returned (success or fail), so retry attempts after a failed first import silently did nothing. Fixed by deferring cleanup until `closeImportModal()`.
 - **Web UI import dialog progress residue** — failed import progress bar/text persisted into the next attempt visually. Fixed by resetting bar width and text content at the start of `watchJob()`.
