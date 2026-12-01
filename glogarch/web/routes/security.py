@@ -1069,7 +1069,7 @@ def get_case(request: Request, case_id: int):
         _with_link(request, i)
         i["ai"] = verdicts.get(i["id"])
     from glogarch.security import case_evidence as CE
-    c["artifacts"] = CE.settle_interrupted(_db(request), _db(request).list_case_artifacts(case_id))
+    c["artifacts"] = CE.with_progress(CE.settle_interrupted(_db(request), _db(request).list_case_artifacts(case_id)))
     return c
 
 
@@ -1114,6 +1114,7 @@ def get_case_artifact(request: Request, case_id: int, aid: int):
                 if x["kind"] == "logs" and (x.get("meta") or {}).get("full") and (x.get("meta") or {}).get("of") == aid
                 and x["state"] in ("collecting", "done")]
         a["full_item"] = full[-1]["id"] if full else None
+        CE.with_progress([a])
     return a
 
 

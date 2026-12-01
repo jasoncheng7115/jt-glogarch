@@ -322,6 +322,9 @@ def ask():
         t("<b>Follow up.</b> The conversation is kept, so “now only the blocked ones” works. Under the last answer are 2 or 3 suggested next questions; one click asks them.",
           "<b>接著問。</b>對話會保留，所以「只看被擋下的」這種追問可以直接問。最後一則答案下方有 2 到 3 個建議的下一個問題，點一下就會詢問。",
           "<b>続けて聞く。</b>会話は保持されるので「ブロックされたものだけ」のような追加の質問が通じます。最後の回答の下に次の質問の候補が 2〜3 個あり、クリックで質問します。"),
+        t("<b>Draw it.</b> Under the last answer, besides the suggested questions, are up to three requests to draw the result as a chart, each a different kind (heatmap, scatter, links, percentiles, this period against the last). One click asks it.",
+          "<b>畫成圖表。</b>最後一則回答下方除了建議的追問，還有最多 3 個把結果畫成圖表的提示詞，每個是不同圖種（熱力圖、散佈圖、關係圖、百分位、本期對前期）。點一下就會送出。",
+          "<b>グラフにする。</b>最後の回答の下には次の質問の候補のほか、結果をグラフにする依頼が最大 3 つ、それぞれ別の種類（ヒートマップ、散布図、関係図、パーセンタイル、前期との比較）で出ます。クリックで質問します。"),
     ])
     ex = [
         ("Which sources failed to log in most in the last 24 hours, and which accounts did they try?",
@@ -353,17 +356,25 @@ def ask():
         t("<b>Stop</b>, <b>answer again</b>, <b>edit and ask again</b>. An answer keeps running when you leave the page; come back and it is there.",
           "<b>停止</b>、<b>重新回答</b>、<b>編輯後再問一次</b>。離開頁面時答案仍在進行，回來就看得到。",
           "<b>停止</b>、<b>もう一度回答</b>、<b>編集してもう一度質問</b>。ページを離れても回答は続き、戻れば表示されます。"),
+        t("<b>Prompt ideas</b>: the light-bulb button left of Send opens common questions by topic and tips on asking; a click puts one in the box to adjust before sending.",
+          "<b>問題範例</b>：送出鈕左邊的燈泡按鈕會開啟依主題分類的常用問題與寫問題的訣竅；點一下會帶進輸入框，可以先修改再送出。",
+          "<b>質問の例</b>：送信ボタンの左の電球ボタンで、テーマ別のよく使う質問と質問のコツを開きます。クリックすると入力欄に入り、直してから送れます。"),
         t("When the model server is busy with someone else, the page says it is waiting for the server instead of looking stuck.",
           "模型伺服器正在處理其他人的請求時，頁面會顯示正在等候伺服器，不會看起來像卡住。",
           "モデルサーバーが他の人の処理中なら、止まって見えないよう「サーバー待ち」と表示します。"),
     ])
-    # one long column beside a short one: two lists of four side by side,
+    # one long column beside a short one: two lists of five side by side,
     # then the examples in two columns and the suggested-questions picture (cropped to them) full width
     exl = exl.replace('<ul class="qlist">', '<ul class="qlist cols">')
     body = (f'<div class="two top"><div><h3>{t("Questions that work well", "好問題的寫法", "うまくいく質問")}</h3>{good}</div>'
             f'<div><h3>{t("Controls", "操作", "操作")}</h3>{ctl}</div></div>'
             f'<h3 class="ex-h">{t("Examples", "範例", "例")}</h3>{exl}'
-            + bigshot("ai_followups", t("Suggested next questions under the last answer", "最後一則答案下方的建議問題", "最後の回答の下に出る次の質問の候補")))
+            + bigshot("ai_followups", t("Under the last answer: suggested next questions, then chart ideas, each a different kind",
+                                        "最後一則回答下方：建議的追問，以及不同圖種的畫圖提示詞",
+                                        "最後の回答の下：次の質問の候補と、種類の違うグラフの提案"))
+            + bigshot("ai_tips", t("Prompt ideas: common questions by topic and tips on asking; a click fills the box without sending",
+                                   "問題範例：依主題分類的常用問題與寫問題的訣竅，點一下會帶進輸入框、不直接送出",
+                                   "質問の例：テーマ別のよく使う質問と質問のコツ。クリックで入力欄に入り、すぐには送信しません")))
     return section("ask", t("How to ask", "怎麼問", "質問のしかた"),
                    t("Any language works; the answer comes back in the language you asked in.", "用任何語言都可以，答案會用您發問的語言回覆。",
                      "どの言語でも質問でき、回答は質問した言語で返ります。"), body)

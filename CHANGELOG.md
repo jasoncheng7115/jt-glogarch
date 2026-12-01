@@ -2,6 +2,19 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.38.5] - 2026-12-01
+
+### Added
+
+- **Chart ideas under an AI answer**: besides the suggested next questions, the last answer offers three requests to draw what it found as charts, each a different kind picked for that data (a heatmap of hour against host or account, a scatter of count against distinct ports or hosts per source to single out scanners, links from sources to targets, percentiles over time, this period against the previous one, a line over time, stacked bars, countries as bars). One click asks it; the answer draws it in the preview pane. They come in the same reply as the next questions, so no extra request is made.
+- **Prompt ideas on the AI chat page**: a light-bulb button left of Send opens common, useful questions by topic (security investigation, operations and outages, charts, reports and write-ups) and a few tips on asking. A click puts the question in the box to adjust the host, account or time range before sending it.
+
+### Fixed
+
+- **A table in an AI answer fell out of shape when a cell held a `|`**: a filter rule such as `||dns.google^` in a code span split the row into extra columns, so the header was narrower than the rows and values sat one column off. A `|` inside a code span or written as `\|` now stays in its cell, a short row is padded and extra cells stay in the last one; the chat page, the preview pane and the summary PDF split rows the same way. Text inside a code span (log content) is no longer read as bold or as a link.
+- **Saving matching logs to a case showed every query as "Collecting…" for minutes**: the queries are read one after another, so most of them were only waiting. A waiting query now says so, and the one being read shows how many messages of how many it has read.
+- **Chart suggestions used mainland Chinese terms, or English kind names in Japanese**: the model is given the chart kinds by name in the answer's language (散佈圖, 熱力圖, 堆疊長條圖… / 散布図, ヒートマップ…) and told the Taiwanese chart terms for its own text; suggestions in Traditional Chinese are checked for those terms, and are plain text without code marks.
+
 ## [1.38.4] - 2026-12-01
 
 ### Added

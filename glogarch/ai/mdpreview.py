@@ -38,13 +38,41 @@ def _inline(s: str) -> str:
     return re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], s)
 
 
-def _cells(row: str) -> list[str]:
+def split_row(row: str) -> list[str]:
+    """One Markdown table row -> its cells. A | inside a code span or written as \\| belongs to the cell
+    (an AdGuard rule `||dns.google^` must not split the row); with an odd number of backticks there is
+    no code span to protect. The same rule as the chat page's _aiCells (ai.js)."""
     row = row.strip()
     if row.startswith("|"):
         row = row[1:]
-    if row.endswith("|"):
+    if row.endswith("|") and not row.endswith("\\|"):
         row = row[:-1]
-    return [c.strip() for c in row.split("|")]
+    guard = row.count("`") % 2 == 0
+    out, cur, in_code, k = [], [], False, 0
+    while k < len(row):
+        ch = row[k]
+        if ch == "\\" and row[k + 1:k + 2] == "|":
+            cur.append("|")
+            k += 2
+            continue
+        if ch == "`" and guard:
+            in_code = not in_code
+        if ch == "|" and not in_code:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        k += 1
+    out.append("".join(cur))
+    return [c.strip() for c in out]
+
+
+def _cells(row: str, width: int = 0) -> list[str]:
+    """With `width`, as wide as the header: a missing cell is empty, extra ones stay in the last cell."""
+    c = split_row(row)
+    if width and len(c) > width:
+        c = c[:width - 1] + [" | ".join(c[width - 1:])]
+    return c + [""] * (width - len(c))
 
 
 def render(src: str) -> tuple[str, bool]:
@@ -88,7 +116,7 @@ def render(src: str) -> tuple[str, bool]:
             i += 2
             rows = []
             while i < len(lines) and "|" in lines[i] and lines[i].strip():
-                rows.append(_cells(lines[i]))
+                rows.append(_cells(lines[i], len(head)))
                 i += 1
             out.append("<table><thead><tr>" + "".join(f"<th>{_inline(c)}</th>" for c in head) + "</tr></thead><tbody>"
                        + "".join("<tr>" + "".join(f"<td>{_inline(c)}</td>" for c in r) + "</tr>" for r in rows)
