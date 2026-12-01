@@ -53,7 +53,11 @@ function aixChartTitle(c) {
         if (f === 'timestamp' && (fn === 'max' || fn === 'latest')) return t('ai_ct_last');
         return f ? `${fn}(${f})` : fn;
     };
-    const ms = (c.metrics || ['count']).map(metric).join(sep);
+    // a title names at most two metrics (charts.py TITLE_METRICS); the rest are the table's columns
+    const names = (c.metrics || ['count']).map(metric);
+    const ms = names.length <= 2 ? names.join(sep)
+        : t('ai_ct_more').replace('{m}', names[0])
+            .replace('{n}', String(getLang() === 'zh-TW' ? names.length : names.length - 1));  // 「等 N 項」 counts all
     const gs = (c.group_by || []).map(fieldOf).filter(f => f !== 'timestamp');
     if (c.kind === 'messages') {
         const q = (c.query || '').length > 40 ? c.query.slice(0, 39) + '…' : (c.query || '');
@@ -71,14 +75,16 @@ function aixChartTitle(c) {
     return t('ai_ct_by').replace('{m}', ms).replace('{g}', gs.join(sep));
 }
 
+// A chart whose step found nothing starts unticked on a dashboard (an empty tile or a big 0);
+// it can still be ticked.
 function _aixChartRows(withVis) {
     return _aix.charts.map((c, k) => {
         const vis = (AIX_VIS[c.kind] || ['table']).map(v => `<option value="${v}">${esc(t('ai_dash_vis_' + v))}</option>`).join('');
         return `<div class="aix-chart">
-            <label class="sec-chk aix-pick"><input type="checkbox" id="aix-on-${k}" checked></label>
+            <label class="sec-chk aix-pick"><input type="checkbox" id="aix-on-${k}"${withVis && c.empty ? '' : ' checked'}></label>
             <div class="aix-chart-main">
                 <input type="text" class="pk-input aix-title" id="aix-t-${k}" maxlength="120" value="${esc(aixChartTitle(c))}" aria-label="${esc(t('ai_chart_title'))}">
-                <div class="aix-chart-meta">${_aixKind(c)}${AIX_PICTURES.includes(c.kind) ? '' : `<code class="aix-q">${esc(c.query || '*')}</code>`}</div>
+                <div class="aix-chart-meta">${_aixKind(c)}${c.empty ? `<span class="aix-empty">${esc(t('ai_chart_empty'))}</span>` : ''}${AIX_PICTURES.includes(c.kind) ? '' : `<code class="aix-q">${esc(c.query || '*')}</code>`}</div>
             </div>
             ${withVis ? `<select id="aix-v-${k}" aria-label="${esc(t('ai_dash_vis'))}">${vis}</select>` : ''}
         </div>`;

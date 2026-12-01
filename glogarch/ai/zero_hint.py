@@ -62,6 +62,15 @@ def _quote(v: str) -> str:
     return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _phrase(v: str) -> str:
+    """A word searched without a field. Quoted when it holds anything but letters and digits: unquoted,
+    message/source split pc-108 into pc OR 108 (measured on log4: Pc-108 matched 1,228,044 messages,
+    "pc-108" none); a keyword field matches the quoted form exactly as before."""
+    if re.fullmatch(r"\w+", v):
+        return v
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def clauses(query: str) -> list[dict]:
     """`field:value` terms we can reason about: no wildcard, regex, range or fuzzy value, no _exists_."""
     out = []
@@ -98,6 +107,8 @@ def and_(rest: str | None, term: str) -> str:
     rest = (rest or "").strip()
     if not rest or rest == "*":
         return term
+    if term.strip() == rest or term.strip() == f"({rest})":
+        return rest            # the same condition twice (`message:order AND message:order`) reads as a slip
     return f"{rest} AND {term}" if not re.search(r"\s", rest) else f"({rest}) AND {term}"
 
 
@@ -246,8 +257,8 @@ async def _word_elsewhere(word: str, rest: str | None, p: Prober, hints: list, w
         variants = [x for x in variants if x != word]
     base = rest if where is not None else None
     for x in variants:
-        q = and_(base, _quote(x)) if where is not None else re.sub(
-            rf'(?<![\w.@:"-]){re.escape(word)}(?![\w.@:-])', _quote(x), query or "", count=1)
+        q = and_(base, _phrase(x)) if where is not None else re.sub(
+            rf'(?<![\w.@:"-]){re.escape(word)}(?![\w.@:-])', lambda _m: _phrase(x), query or "", count=1)
         n = await p.count(q)
         if n is None:
             return
@@ -257,7 +268,7 @@ async def _word_elsewhere(word: str, rest: str | None, p: Prober, hints: list, w
         found = fields_holding(x, msgs)
         if found:
             f, val = found[0]
-            exact = and_(base, f"{f}:{_quote(val)}") if where is not None else q.replace(_quote(x), f"{f}:{_quote(val)}", 1)
+            exact = and_(base, f"{f}:{_quote(val)}") if where is not None else q.replace(_phrase(x), f"{f}:{_quote(val)}", 1)
             m = await p.count(exact)
             hints.append({"kind": "value_in_field", "field": f, "try": exact, "count": m if m is not None else n,
                           "text": (f"{word!r} is not in the {where} text; it is the value {val!r} of the field {f}."
@@ -349,19 +360,29 @@ def _prober(ctx: Any, args: dict, limit: int = PROBE_LIMIT) -> Prober:
     from glogarch.ai import graylog_tools as G
     tr = G._timerange(args)
 
+    async def scoped(q: str) -> str:
+        # the same rule as call_tool: on a Graylog over the field limit a bare word is searched in message
+        if q.strip() in ("", "*", "*:*"):
+            return q
+        lim = await G.server_limits(ctx)
+        return G.scope_bare_words(q) if lim.get("bare_words") == "message" else q
+
     async def count(q: str) -> int:
+        q = await scoped(q)
         res = await G._graylog_post(ctx, "/api/search/aggregate", {
             "query": q, "timerange": tr, "group_by": [{"field": "gl2_source_input", "limit": 1000}],
             "metrics": [{"function": "count"}]})
         return sum(int(r[1]) for r in res.get("datarows") or [])
 
     async def values(field: str, q: str) -> list[tuple[str, int]]:
+        q = await scoped(q)
         res = await G._graylog_post(ctx, "/api/search/aggregate", {
             "query": q, "timerange": tr, "group_by": [{"field": field, "limit": VALUES_LIMIT}],
             "metrics": [{"function": "count"}]})
         return [(r[0], int(r[1])) for r in res.get("datarows") or []]
 
     async def sample(q: str, n: int = SAMPLE_SIZE) -> list[dict]:
+        q = await scoped(q)
         res = await G._graylog_get(ctx, "/api/search/universal/absolute", {
             "query": q, "from": tr["from"], "to": tr["to"], "limit": max(1, min(int(n), FIND_SAMPLE)),
             "sort": "timestamp:desc", "decorate": "false"})

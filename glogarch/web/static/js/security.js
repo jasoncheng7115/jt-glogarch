@@ -485,9 +485,56 @@ function secRenderSettings() {
         ${group(t('sec_grp_detectors'), t('sec_grp_detectors_d'), `<div class="table-wrap"><table class="sec-det-table"><thead><tr><th>${esc(t('sec_th_detector'))}</th>
             <th>${esc(t('sec_s_min_count'))}</th><th>${esc(t('sec_s_det_exclude'))}</th></tr></thead><tbody>${dets}</tbody></table></div>`)}
         </div>
-        <div class="sec-save-row sec-set-save"><button class="btn-primary" data-act="secSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>
+        <div class="sec-save-row sec-set-save"><span id="sec-set-status" class="sec-set-status" role="status" aria-live="polite"></span>
+            <button class="btn-primary" id="sec-set-save-btn" data-act="secSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>
         ${typeof fmPanelHtml === 'function' ? fmPanelHtml() : ''}`;
     if (typeof initCustomSelects === 'function') initCustomSelects();
+    secApplyNeeds();
+    secBindSettings();
+}
+
+// A field that only matters while its switch is on is greyed out and locked while it is off
+// (its value is kept and still saved). The Graylog and look-back fields stay open: Run now uses them.
+const SEC_NEEDS = {
+    'sec-s-enabled': ['#sec-s-interval'],
+    'sec-s-ai-auto': ['#sec-s-ai-min', '#sec-s-ai-max', '.sec-ai-notify'],
+    'sec-s-dg': ['#sec-s-dg-cron'],
+};
+
+function secApplyNeeds() {
+    for (const [sw, deps] of Object.entries(SEC_NEEDS)) {
+        const box = document.getElementById(sw);
+        if (!box) continue;
+        const on = box.checked;
+        deps.forEach(q => document.querySelectorAll('#sec-settings ' + q).forEach(el => {
+            el.disabled = !on;
+            const f = el.closest('.sec-set-f');
+            if (f) f.classList.toggle('is-off', !on);
+            if (typeof el._skinRepaint === 'function') el._skinRepaint();
+        }));
+    }
+}
+
+function secBindSettings() {
+    const el = document.getElementById('sec-settings');
+    if (!el || el.dataset.bound) return;
+    el.dataset.bound = '1';
+    const edited = e => {
+        if (e.target && SEC_NEEDS[e.target.id]) secApplyNeeds();
+        // the saved note is about what was saved: an edit after it makes it stale
+        if (e.target && e.target.closest('.sec-set')) secSetStatus('');
+    };
+    el.addEventListener('change', edited);
+    el.addEventListener('input', edited);
+}
+
+// The result of Save next to the button: the page message is at the top, out of sight
+// when the button is reached at the bottom of the form.
+function secSetStatus(text, level) {
+    const el = document.getElementById('sec-set-status');
+    if (!el) return;
+    el.className = 'sec-set-status' + (text ? (level === 'err' ? ' pk-err' : ' pk-ok') : '');
+    el.innerHTML = text ? `${icon(level === 'err' ? 'warning' : 'check', 16)}<span>${esc(text)}</span>` : '';
 }
 
 async function secSaveSettings() {
@@ -524,11 +571,26 @@ async function secSaveSettings() {
         digest_cron: v('sec-s-dg-cron'),
         detectors,
     };
-    const d = await fetchJSON(`${API}/security/settings`, {method: 'POST',
-        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
-    secMsg(t(d.registered ? 'sec_saved_on' : 'sec_saved_off'), 'ok');
+    const btn = document.getElementById('sec-set-save-btn');
+    if (btn) btn.disabled = true;
+    secSetStatus(t('sec_saving'));
+    let d;
+    try {
+        d = await fetchJSON(`${API}/security/settings`, {method: 'POST',
+            headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+    if (!d || d.error) {
+        const msg = (d && d.error) || t('sec_save_failed');
+        secMsg(msg, 'err');
+        secSetStatus(msg, 'err');
+        return;
+    }
+    const done = t(d.registered ? 'sec_saved_on' : 'sec_saved_off');
+    secMsg(done, 'ok');
     await secLoadOverview();
+    secSetStatus(done, 'ok');     // after the reload, which may re-render the form
 }
 
 async function secDigestPreview() {

@@ -384,6 +384,8 @@ async function loadDashboard() {
         console.error('Failed to load dashboard stats:', e);
     }
 
+    loadArchiveAlerts();
+
     // ---- Hardware sizing advice (computed from this box's real readings) ----
     // One row per resource (what this host has / what it needs / enough or not),
     // then only the actions; paragraphs were hard to read.
@@ -634,6 +636,59 @@ async function testOpenSearch() {
         }
     } catch (e) {
         resultEl.innerHTML = `<span class="status-failed">${t('test_error')}</span> ${esc(e.message)}`;
+    }
+}
+
+// ---- Dashboard warnings: archiving blocked by the disk, nobody hearing alerts, Graylog
+// about to delete logs that were never archived (GET /api/archive-alerts; advisory) ----
+function _alertDate(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return iso || '';
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function renderArchiveAlerts(a) {
+    const box = (level, title, body, link) => `<div class="archive-alert archive-alert-${level}">
+        <span class="archive-alert-icon">${icon('warning', 18)}</span>
+        <div><div class="archive-alert-title">${esc(title)}</div><div class="archive-alert-body">${esc(body)}</div>${link || ''}</div></div>`;
+    const out = [];
+    const sp = getLang() === 'en' ? ' ' : '';     // no space after a full-width full stop
+    const d = a.disk || {};
+    if (d.blocked) {
+        out.push(box('danger', t('arch_alert_blocked_title'), t('arch_alert_blocked_body')
+            .replace('{free}', formatMB(d.free_mb || 0)).replace('{min}', formatMB(d.min_mb || 0))));
+    }
+    for (const h of (a.horizons || [])) {
+        const lag = h.lag_hours >= 48 ? t('arch_alert_days').replace('{n}', formatNumber(Math.floor(h.lag_hours / 24)))
+                                       : t('arch_alert_hours').replace('{n}', formatNumber(Math.round(h.lag_hours)));
+        const base = t('arch_alert_behind').replace('{server}', h.server).replace('{to}', _alertDate(h.archived_to)).replace('{lag}', lag);
+        if (h.lost_from) {
+            out.push(box('danger', t('arch_alert_lost_title'), base + sp + t('arch_alert_lost_body')
+                .replace('{set}', h.title).replace('{from}', _alertDate(h.lost_from)).replace('{to}', _alertDate(h.lost_to))));
+        } else {
+            const n = Math.max(0, Math.floor(h.days_left));
+            out.push(box(n <= 7 ? 'danger' : 'warn', t('arch_alert_horizon_title').replace('{n}', formatNumber(n)),
+                base + sp + t('arch_alert_horizon_body').replace('{set}', h.title)
+                    .replace('{span}', formatNumber(Math.round(h.span_days))).replace('{n}', formatNumber(n))));
+        }
+    }
+    if (a.unheard) {
+        const r = a.receivers || {};
+        out.push(box('warn', t('arch_alert_unheard_title'),
+            t((r.channels || []).length ? 'arch_alert_unheard_off' : 'arch_alert_unheard_none'),
+            `<a class="archive-alert-link" href="/notify-settings">${icon('bell', 14)} ${esc(t('arch_alert_unheard_link'))}</a>`));
+    }
+    return out.join('');
+}
+
+async function loadArchiveAlerts() {
+    const el = document.getElementById('archive-alerts');
+    if (!el) return;
+    try {
+        el.innerHTML = renderArchiveAlerts(await fetchJSON(`${API}/archive-alerts`));
+    } catch (e) {
+        console.warn('archive alerts unavailable', e);
     }
 }
 

@@ -42,6 +42,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import types as _pytypes
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -447,6 +448,140 @@ async def _graylog_post(ctx: Ctx, path: str, body: dict) -> dict:
         return r.json()
 
 
+# --- what a Graylog refuses, learnt before the first query ----------------------
+# A word without a field makes OpenSearch expand it to every field of each index; an
+# index with more than 2048 fields refuses the whole search ("field expansion for [*]
+# matches too many fields, limit: 2048"). Measured on log4 (7.2.2, OpenSearch 2.19.7,
+# 3,566 fields in all): a bare word over 24 h ran, over 7 days it was refused because
+# older indices held 2,310-2,785 fields each. So a server whose field list is over the
+# limit has every bare word scoped to `message` from the start, and the model is told so.
+FIELD_EXPANSION_LIMIT = 2048
+LIMITS_TTL_SEC = 3600
+LIMITS_RETRY_SEC = 300          # the field list could not be read: ask again sooner
+_FIELD_LIMIT_MARKERS = ("field expansion for [*]", "matches too many fields",
+                        "too_many_nested_clauses", "too many nested clauses")
+_LIMITS: dict[str, tuple[float, dict]] = {}
+# Fields OpenSearch cannot group by: analyzed full text. Graylog's /api/views/fields marks every
+# other field `enumerable` (measured 7.2.2: log4 3,530 fields and the throwaway stack 40 fields,
+# both only message + full_message without it). A group_by on one of them is refused with
+# "script_exception - runtime error"; these two are full text on every Graylog.
+ALWAYS_FULL_TEXT = ("message", "full_message")
+
+
+def is_field_limit_error(text: str) -> bool:
+    t = str(text or "").lower()
+    return any(m in t for m in _FIELD_LIMIT_MARKERS)
+
+
+def mark_bare_words_scoped(ctx: Ctx) -> None:
+    """A search was refused for the field limit although the field list did not say so
+    (the list could not be read, or fields were added since): remember it for this server."""
+    key = _base_url(ctx.server)
+    lim = dict((_LIMITS.get(key) or (0.0, {}))[1])
+    lim["bare_words"] = "message"
+    _LIMITS[key] = (time.monotonic(), lim)
+
+
+async def server_limits(ctx: Ctx) -> dict:
+    """{fields, bare_words: "all" | "message"} for ctx's Graylog, read once an hour per server
+    (GET /api/system/fields, about 2 s on log4). Never raises: an unreadable list is {"fields": None}."""
+    try:
+        key = _base_url(ctx.server)
+    except Exception:
+        return {"fields": None, "bare_words": "all"}
+    hit = _LIMITS.get(key)
+    now = time.monotonic()
+    if hit and now - hit[0] < (LIMITS_TTL_SEC if hit[1].get("fields") is not None else LIMITS_RETRY_SEC):
+        return hit[1]
+    lim = {"fields": None, "bare_words": (hit[1].get("bare_words") if hit else None) or "all",
+           "no_group": list(ALWAYS_FULL_TEXT)}
+    try:
+        got = await _graylog_get(ctx, "/api/system/fields", {})
+        n = len(got.get("fields") or [])
+        lim["fields"] = n
+        lim["bare_words"] = "message" if n > FIELD_EXPANSION_LIMIT else lim["bare_words"]
+    except Exception as e:
+        log.info("Graylog field list not readable; bare words left as they are", server=key, error=str(e)[:200])
+    try:
+        types = await _graylog_get(ctx, "/api/views/fields", {})
+        if isinstance(types, list):
+            text = {str(f.get("name")) for f in types if isinstance(f, dict) and f.get("name")
+                    and "enumerable" not in ((f.get("type") or {}).get("properties") or [])}
+            lim["no_group"] = sorted(text | set(ALWAYS_FULL_TEXT))
+    except Exception as e:
+        log.info("Graylog field types not readable; message and full_message treated as full text",
+                 server=key, error=str(e)[:200])
+    _LIMITS[key] = (now, lim)
+    return lim
+
+
+async def no_group_fields(ctx: Ctx) -> set[str]:
+    """Fields of ctx's Graylog that cannot be grouped by (full text)."""
+    return set((await server_limits(ctx)).get("no_group") or ALWAYS_FULL_TEXT)
+
+
+async def _patterns_as_rows(args: dict, ctx: Ctx, fld: str, labels: list[str]) -> dict:
+    """A grouping by a full-text field, which OpenSearch refuses: the message patterns of the
+    newest matching messages instead (the same reading as summarize_messages), as rows."""
+    s = await _summarize({"query": args.get("query"), "range_from": args.get("range_from"),
+                          "range_to": args.get("range_to")}, ctx)
+    name = f"{fld} (pattern)"
+    have = {"count": "count", "min(timestamp)": "first", "max(timestamp)": "last"}
+    keep = [lb for lb in labels if lb in have] or ["count"]
+    rows = [{name: p["pattern"], **{lb: p[have[lb]] for lb in keep}} for p in s["patterns"]]
+    read = (f"all {s['messages_read']:,}" if s["covers"] == "all of them" else s["covers"])
+    notes = [f"{fld} is full text: OpenSearch cannot group by it, so these are the message patterns of "
+             f"{read} matching messages (counts within those read, not exact totals). For an exact "
+             f"count of one kind, count_messages with {fld}:\"<phrase>\"."]
+    gone = [lb for lb in labels if lb not in have]
+    if gone:
+        notes.append(f"not available for patterns: {', '.join(gone)}")
+    return {"query": s["query"], "timerange": s["timerange"], "group_by": [name], "metrics": keep,
+            "exact": False, "rows_total": len(rows), "rows": rows, "notes": notes,
+            "total_matching": s["total_matching"], "messages_read": s["messages_read"],
+            "note": "Message patterns (times, addresses, ids and numbers replaced), newest messages first."}
+
+
+def scope_bare_words(q: str) -> str:
+    """mcp_graylog's own rewrite (bare terms and phrases -> message:...), so both kinds of tool
+    send the same search. The query unchanged when mcp_graylog cannot be loaded."""
+    try:
+        return mcpg().scope_unqualified_terms(q, "message")
+    except Exception as e:
+        log.info("Bare-word rewrite not available", error=str(e)[:200])
+        return q
+
+
+def _rewrite_note(rw: dict) -> dict:
+    """Same shape as mcp_graylog's `query_rewritten`, which chat.call_record keeps for the link."""
+    return {"note": (f"This Graylog has indices with more than {FIELD_EXPANSION_LIMIT:,} fields, so bare words "
+                     "were searched in the message field. Name a field (source:..., user_name:...) to search it."),
+            "rewrites": [rw]}
+
+
+def limits_note(lim: dict, capped: list[str], cap_hours: float) -> str:
+    """What the model is told about this Graylog before its first query."""
+    parts = []
+    if lim.get("bare_words") == "message":
+        n = lim.get("fields")
+        parts.append(
+            ("This Graylog has " + (f"{n:,} fields, " if isinstance(n, int) else "")
+             + f"more than the {FIELD_EXPANSION_LIMIT:,} OpenSearch can search at once for a word without a field. "
+             "So here a bare word or phrase is searched in `message` only (the tools rewrite swap as message:swap). "
+             "To find a host, user, address or value, name its field: source:pc-108, user_name:admin, "
+             "source_ip:192.0.2.10; never a bare \"pc-108\"."))
+    ng = [f for f in (lim.get("no_group") or ALWAYS_FULL_TEXT)][:12]
+    parts.append(f"{', '.join(ng)} {'is' if len(ng) == 1 else 'are'} full text: never group_by or top_values on "
+                 "them (OpenSearch cannot group full text). For the kinds of messages use summarize_messages; "
+                 "to count one kind, count_messages with message:\"<phrase>\".")
+    if capped:
+        parts.append(f"{', '.join(capped)} read messages and cover at most {cap_hours:g} h (a longer range is "
+                     f"narrowed to its last {cap_hours:g} h). count_messages, "
+                     "top_values and aggregate cover up to 31 days. For a longer period, count or aggregate over "
+                     f"it first, then read messages from the last {cap_hours:g} h or from the busiest hours it showed.")
+    return ("Limits of this Graylog (apply them from your first call): " + " ".join(parts)) if parts else ""
+
+
 def _timerange(args: dict) -> dict:
     now = datetime.now(timezone.utc)
     a = _point(args.get("range_from") or "now-1h", now)
@@ -462,6 +597,12 @@ async def _top_values(args: dict, ctx: Ctx):
     if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,100}", fld):
         raise ValueError("field: a Graylog field name, e.g. source_ip")
     limit = max(1, min(int(args.get("limit") or 10), 50))
+    if fld in await no_group_fields(ctx):
+        r = await _patterns_as_rows(args, ctx, fld, ["count", "min(timestamp)", "max(timestamp)"])
+        rows = [{"value": x[r["group_by"][0]], "count": x["count"], "first": x["min(timestamp)"],
+                 "last": x["max(timestamp)"]} for x in r["rows"][:limit]]
+        return {"field": f"{fld} (pattern)", "query": r["query"], "timerange": r["timerange"], "exact": False,
+                "rows": rows, "notes": r["notes"], "note": r["note"]}
     body = {"query": str(args.get("query") or "*"), "timerange": _timerange(args),
             "group_by": [{"field": fld, "limit": limit}], "metrics": [{"function": "count"}]}
     if args.get("distinct_field"):
@@ -655,6 +796,15 @@ async def _aggregate(args: dict, ctx: Ctx):
         if lb not in labels or order not in ("asc", "desc"):
             raise ValueError("sort: one of the metrics and asc|desc, e.g. \"count desc\" or \"card:user_name desc\"")
         specs[labels.index(lb)]["sort"] = order
+    text = await no_group_fields(ctx)
+    bad = [i for i, g in enumerate(groups) if g["field"] in text]
+    if bad:
+        if len(bad) == len(groups):
+            return await _patterns_as_rows(args, ctx, groups[0]["field"], labels)
+        for i in reversed(bad):
+            notes.append(f"{groups[i]['field']} is full text: OpenSearch cannot group by it, so it was left out "
+                         "(summarize_messages shows the kinds of messages)")
+            del groups[i], names[i]
     # how many matching messages have each metric field: a field nobody has reads 0
     probe_fields = sorted({sp["field"] for sp in specs if sp.get("field")})
     hidden = [{"function": "count", "field": f} for f in probe_fields]
@@ -891,7 +1041,7 @@ def _own_tools() -> list[Tool]:
         Tool("count_messages", "EXACT number of messages matching a Graylog query in a time range (aggregation, nothing is sampled). Use this for any 'how many' question.",
              {"type": "object", "properties": {**q, **rng}}, _count),
         Tool("top_values", "EXACT top values of one field for a query, with counts (and optionally the number of distinct values of another field per row, e.g. distinct user_name per source_ip). Use this for top-N questions.",
-             {"type": "object", "properties": {"field": {"type": "string", "description": "Field to group by, e.g. source_ip, user_name, source, alert_signature."},
+             {"type": "object", "properties": {"field": {"type": "string", "description": "Field to group by, e.g. source_ip, user_name, source, alert_signature. Not message or full_message (full text; use summarize_messages)."},
                                                **q, **rng,
                                                "limit": {"type": "integer", "description": "Rows, 1-50. Default 10."},
                                                "distinct_field": {"type": "string", "description": "Optional: count distinct values of this field per row."}},
@@ -911,7 +1061,7 @@ def _own_tools() -> list[Tool]:
              {"type": "object", "properties": {
                  **q, **rng,
                  "group_by": {"type": "array", "items": {"type": "string"},
-                              "description": "1-3 fields. 'field' or 'field:<rows>' (default 10 for the first, 5 for the others, at most 1000); 'timestamp:<step>' for time buckets (1m 5m 15m 30m 1h 3h 6h 12h 1d 1w; too fine a step is made coarser). E.g. [\"user_name\", \"source_ip:5\"] or [\"timestamp:1h\", \"event_outcome\"]."},
+                              "description": "1-3 fields. 'field' or 'field:<rows>' (default 10 for the first, 5 for the others, at most 1000); 'timestamp:<step>' for time buckets (1m 5m 15m 30m 1h 3h 6h 12h 1d 1w; too fine a step is made coarser). E.g. [\"user_name\", \"source_ip:5\"] or [\"timestamp:1h\", \"event_outcome\"]. Not message or full_message: full text cannot be grouped (use summarize_messages)."},
                  "metrics": {"type": "array", "items": {"type": "string"},
                              "description": "Default [\"count\"]. Any of: count, count:<field> (messages having it), card:<field> (distinct values), min:<field>, max:<field> (min:timestamp / max:timestamp = first / last seen), sum:<field>, avg:<field>, latest:<field>, stddev:<field>, p95:<field> (any percentile)."},
                  "sort": {"type": "string", "description": "One metric and asc|desc, e.g. \"count desc\" (default) or \"card:user_name desc\"."},
@@ -1039,6 +1189,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
     if problem:
         return {"ok": False, "error": problem}
     cap = float(getattr(_cfg(ctx.settings), "max_range_hours", 24) or 24)
+    narrowed = None
     if t.range_capped or "range_from" in allowed:
         rf = args.get("range_from") or (t.schema["properties"].get("range_from") or {}).get("default") or "now-1h"
         hrs = range_hours(rf, args.get("range_to") or "now")
@@ -1046,9 +1197,10 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         if hrs is None:
             return {"ok": False, "error": "range_from / range_to: use now, now-<N><s|m|h|d|w> or an ISO-8601 UTC time"}
         if hrs > limit:
-            return {"ok": False, "error": f"time range {hrs:.0f} h is over the {limit:.0f} h limit for {name}"
-                                          + (" (it pulls messages); use count_messages or top_values for longer ranges"
-                                             if t.range_capped else "")}
+            # not refused (a refused step reads as a failure): the last `limit` hours before range_to,
+            # said in the result, and the record and the link show the range that really ran
+            narrowed = narrow_range(args, rf, hrs, limit, t.range_capped)
+            args = {**args, "range_from": narrowed["range_from"]}
     if "lookback_hours" in allowed:
         try:
             lb = int(args.get("lookback_hours") or 0)
@@ -1074,14 +1226,45 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
             args, resolved = await _resolve_streams(args, ctx)
         except Exception as e:      # mcp_graylog resolves (or refuses) them itself
             log.info("Stream names could not be resolved before the call", tool=name, error=str(e))
+    rewrite = None
+    q0 = args.get("query") if "query" in allowed else None
+    if isinstance(q0, str) and q0.strip() and not _ALL_WILDCARD.fullmatch(q0):
+        lim = await server_limits(ctx)
+        if lim.get("bare_words") == "message":
+            q1 = scope_bare_words(q0)
+            if q1 != q0:
+                rewrite = {"from": q0, "to": q1}
+                args = {**args, "query": q1}
     try:
-        result = await t.run(args, ctx)
+        try:
+            result = await t.run(args, ctx)
+        except Exception as e:
+            # refused for the field limit although the field list said otherwise: once, scoped, and remembered
+            q1 = scope_bare_words(q0) if isinstance(q0, str) and rewrite is None and is_field_limit_error(e) else None
+            if not q1 or q1 == q0:
+                raise
+            mark_bare_words_scoped(ctx)
+            rewrite = {"from": q0, "to": q1}
+            args = {**args, "query": q1}
+            result = await t.run(args, ctx)
     except Exception as e:
         log.info("AI tool failed", tool=name, channel=ctx.channel, error=str(e))
         out = {"ok": False, "error": str(e)[:500]}
         if resolved:
             out["streams"] = resolved
+        if narrowed:
+            out["range_narrowed"] = narrowed
+        if rewrite:
+            out["query_rewritten"] = _rewrite_note(rewrite)
         return out
+    if rewrite and isinstance(result, dict):
+        qr = result.get("query_rewritten") if isinstance(result.get("query_rewritten"), dict) else None
+        if qr and isinstance(qr.get("rewrites"), list):
+            qr["rewrites"] = [rewrite, *qr["rewrites"]]
+        else:
+            result["query_rewritten"] = _rewrite_note(rewrite)
+    if narrowed and isinstance(result, dict):
+        result["range_narrowed"] = narrowed["note"]
     if name in ZERO_HINT_TOOLS and isinstance(result, dict):
         # an empty result is checked before the model can read it as "there are none"
         from glogarch.ai import zero_hint
@@ -1096,7 +1279,26 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
     out = {"ok": True, "result": text, "truncated": partial}
     if resolved:
         out["streams"] = resolved
+    if narrowed:
+        out["range_narrowed"] = narrowed
     return out
+
+
+def narrow_range(args: dict, rf: str, hrs: float, limit: float, reads_messages: bool) -> dict:
+    """A range longer than the tool's limit becomes its last `limit` hours before range_to:
+    relative when it ends now (so a link keeps reading "the last 24 h"), absolute otherwise."""
+    rt = args.get("range_to")
+    span = f"{int(limit)}h" if float(limit).is_integer() else f"{int(round(limit * 60))}m"
+    if not rt or str(rt).strip().lower() == "now":
+        new_from = f"now-{span}"
+    else:
+        end = _point(str(rt), datetime.now(timezone.utc))
+        new_from = (end - timedelta(hours=limit)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    why = ("it reads messages, at most " if reads_messages else "at most ") + f"{limit:g} h per call here"
+    note = (f"time range narrowed: {rf} asked for {hrs:.0f} h; {why}, so this covers the last {limit:g} h "
+            f"before the end of the range (range_from {new_from}). For the whole period count or aggregate "
+            "with count_messages / aggregate (up to 31 days).")
+    return {"from": str(rf)[:60], "range_from": new_from, "hours": round(hrs, 1), "limit": limit, "note": note}
 
 
 async def _resolve_streams(args: dict, ctx: Ctx) -> tuple[dict, list[dict]]:

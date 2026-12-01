@@ -110,6 +110,9 @@ def spec_from_call(call: dict, index: int) -> dict | None:
             spec["kind"] = "bar"
         else:
             spec["kind"] = "table"     # 3 groupings, several metrics per group, or time not first
+    # the step found nothing (a count of 0, no rows): a dashboard tile of it would be empty or 0
+    if call.get("count") == 0 or call.get("rows") == 0:
+        spec["empty"] = True
     spec["title"] = default_title(spec)
     return spec
 
@@ -261,7 +264,10 @@ _WORDS = {
     "split": {"en": " by {g}", "zh-TW": "（依 {g}）", "ja": "（{g} 別）"},
     "top": {"en": "Top {g} ({m})", "zh-TW": "{g} 排行（{m}）", "ja": "{g} の上位（{m}）"},
     "by": {"en": "{m} by {g}", "zh-TW": "{m}（依 {g}）", "ja": "{m}（{g} 別）"},
+    "more": {"en": "{m} and {n} more", "zh-TW": "{m}等 {n} 項", "ja": "{m}ほか {n} 項目"},
 }
+# A title names at most this many metrics; the rest are the table's own columns.
+TITLE_METRICS = 2
 
 
 def _w(key: str, lang: str) -> str:
@@ -290,7 +296,10 @@ def column_label(name: str, lang: str = "en") -> str:
 def local_title(spec: dict, lang: str = "en") -> str:
     """The same default title the page's dialog shows (ai_export.js aixChartTitle)."""
     sep = ", " if lang == "en" else "、"
-    ms = sep.join(column_label(G._metric_spec(m)[1], lang) for m in spec.get("metrics") or ["count"])
+    names = [column_label(G._metric_spec(m)[1], lang) for m in spec.get("metrics") or ["count"]]
+    ms = sep.join(names) if len(names) <= TITLE_METRICS else \
+        _w("more", lang).replace("{m}", names[0]).replace(
+            "{n}", str(len(names) if lang == "zh-TW" else len(names) - 1))
     gs = [_group_field(g) for g in spec.get("group_by") or [] if _group_field(g) != "timestamp"]
     if spec["kind"] == "messages":
         q = short_query(spec.get("query") or "")

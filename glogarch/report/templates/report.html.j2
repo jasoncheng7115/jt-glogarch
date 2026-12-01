@@ -153,6 +153,9 @@
   .svg-wrap svg { display: block; width: 100%; height: auto; }
   /* a drawing from the conversation: its own proportions, centred, never wider than the card */
   img.pic { display: block; max-width: 100%; height: auto; margin: 1mm auto 0; }
+  /* one drawing taller than a page (a long flowchart) is shrunk to fit one, so it stays with its
+     title instead of leaving the title alone on a page and running over the next two */
+  img.pic.pic-fit { max-height: 215mm; object-fit: contain; }
   /* recommendations: the same number badges */
   ol.text-list { list-style: none; counter-reset: rec; padding-left: 0; }
   ol.text-list li { counter-increment: rec; position: relative; padding: 2.2mm 0 2.2mm 10mm; margin: 0;
@@ -261,7 +264,7 @@
         {% elif w.kind == 'text' %}
           <div class="text-body">{% if w.html %}{{ w.html|safe }}{% else %}{{ w.text }}{% endif %}</div>
         {% elif w.kind == 'image' %}
-          {% for sl in w.slices %}<img class="pic" src="{{ sl }}" alt="" style="width:{{ [w.img_width, 640]|min }}px">{% if not loop.last %}<div class="page-break"></div>{% endif %}{% endfor %}
+          {% for sl in w.slices %}<img class="pic{% if w.slices|length == 1 %} pic-fit{% endif %}" src="{{ sl }}" alt="" style="width:{{ [w.img_width, 640]|min }}px">{% if not loop.last %}<div class="page-break"></div>{% endif %}{% endfor %}
         {% elif w.kind == 'svg' %}
           <div class="svg-wrap">{{ w.svg | safe }}</div>
         {% elif w.kind == 'map' %}

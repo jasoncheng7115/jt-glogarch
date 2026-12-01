@@ -1724,6 +1724,82 @@ def get_status(request: Request):
     }
 
 
+# Graylog index ranges per server for the dashboard's deletion estimate: read-only, cached
+# 10 minutes (the dashboard reloads often; ranges move once per rotation).
+_HORIZON_CACHE: dict[str, tuple[float, list, list]] = {}
+_HORIZON_TTL = 600
+
+
+async def _graylog_index_ranges(settings, srv) -> tuple[list, list]:
+    import time as _time
+    hit = _HORIZON_CACHE.get(srv.name)
+    if hit and _time.monotonic() - hit[0] < _HORIZON_TTL:
+        return hit[1], hit[2]
+    from glogarch.graylog.client import GraylogClient
+    from glogarch.ratelimit.limiter import RateLimiter
+    async with GraylogClient(srv, RateLimiter(settings.rate_limit)) as client:
+        sets = (await client.get("/api/system/indices/index_sets", params={"stats": "false"})).get("index_sets") or []
+        ranges = (await client.get("/api/system/indices/ranges")).get("ranges") or []
+    _HORIZON_CACHE[srv.name] = (_time.monotonic(), sets, ranges)
+    return sets, ranges
+
+
+@router.get("/archive-alerts")
+async def get_archive_alerts(request: Request):
+    """Dashboard warnings: archiving blocked by the archive disk (the exporters' own start
+    rule), nobody receiving alerts, and when Graylog starts deleting logs that were never
+    archived. Reads Graylog only (index sets + ranges); every part is advisory."""
+    import asyncio as _asyncio
+    from glogarch.core import archive_alerts as AA
+    from glogarch.core.retention_estimate import estimate_archive_retention
+    from glogarch.graylog.maintenance import is_graylog_internal_prefix
+    settings = _settings(request)
+    db = _db(request)
+
+    def _local():
+        storage_stats = ArchiveStorage(settings.export).get_storage_stats()
+        stats = db.get_archive_stats()
+        free_mb = float(storage_stats.get("available_mb") or 0)
+        est = estimate_archive_retention(
+            total_compressed_bytes=stats.get("total_bytes") or 0,
+            earliest=stats.get("earliest"), latest=stats.get("latest"),
+            available_bytes=int(free_mb * 1024 * 1024))
+        latest = {s.name: db.latest_archived_to(s.name) for s in settings.servers}
+        return free_mb, est, latest
+
+    free_mb, est, latest = await _asyncio.to_thread(_local)
+    min_mb = float(settings.export.min_disk_space_mb or 0)
+    alert_m = float(settings.retention.disk_alert_months or 0)
+    blocked = AA.disk_blocked(free_mb, min_mb)
+    low = bool(est.get("available")) and alert_m > 0 and est.get("remaining_months", 99) < alert_m
+
+    now = datetime.utcnow()
+    horizons = []
+    for srv in settings.servers:
+        if not latest.get(srv.name):
+            continue
+        try:
+            sets, ranges = await _graylog_index_ranges(settings, srv)
+        except Exception as e:
+            log.warning("Graylog index ranges unavailable - no deletion estimate on the dashboard",
+                        server=srv.name, error=str(e) or type(e).__name__)
+            continue
+        h = AA.deletion_horizon(AA.log_index_sets(sets, is_graylog_internal_prefix), ranges,
+                                latest[srv.name], now)
+        if h:
+            h["server"] = srv.name
+            horizons.append(h)
+
+    rcv = AA.receivers(settings.notify)
+    return {
+        "disk": {"blocked": blocked, "low": low, "free_mb": round(free_mb, 1), "min_mb": min_mb,
+                 "remaining_months": est.get("remaining_months") if est.get("available") else None},
+        "receivers": rcv,
+        "unheard": (blocked or low or bool(horizons)) and not rcv["anyone"],
+        "horizons": sorted(horizons, key=lambda h: h["days_left"]),
+    }
+
+
 @router.get("/sizing")
 def get_sizing(request: Request):
     """Hardware sizing advice for THIS box, computed from real readings:

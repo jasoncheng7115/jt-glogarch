@@ -18,6 +18,7 @@ from typing import Awaitable, Callable
 
 from glogarch.ai import llm, loopguard, model_profile
 from glogarch.ai.model_profile import chars_for_tokens, estimate_tokens
+from glogarch.ai import graylog_tools as GT
 from glogarch.ai.graylog_tools import Ctx, available_tools, call_scope, call_tool
 from glogarch.ai.query_syntax import GUIDE
 from glogarch.utils.logging import get_logger
@@ -207,14 +208,15 @@ def local_tz_label() -> str:
     return f"{name}, UTC{off[:3]}:{off[3:]}" if name else f"UTC{off[:3]}:{off[3:]}"
 
 
-def system_prompt(server: str, lang: str, now: datetime | None = None, theme: str = "light") -> str:
+def system_prompt(server: str, lang: str, now: datetime | None = None, theme: str = "light", limits: str = "") -> str:
     now = now or datetime.now(timezone.utc)
     theme = theme if theme in THEME_COLOURS else "light"
     # GUIDE is appended, not formatted: it holds { } of range syntax
     return SYSTEM.format(server=server, now=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                          language=LANG_NAMES.get(lang, LANG_NAMES["en"]), theme=theme,
                          theme_colours=THEME_COLOURS[theme],
-                         tz=local_tz_label()) + "\n\n" + GUIDE + (("\n\n" + language_rule(lang)) if language_rule(lang) else "")
+                         tz=local_tz_label()) + "\n\n" + GUIDE + (("\n\n" + limits) if limits else "") \
+        + (("\n\n" + language_rule(lang)) if language_rule(lang) else "")
 
 
 def _args(raw) -> tuple[dict | None, str]:
@@ -312,7 +314,11 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         tools_tokens = estimate_tokens(json.dumps(tool_defs, ensure_ascii=False))
     schemas = {t.name: t.schema for t in tools}
     kept, earlier = build_history(history, int(ctx_tokens * HISTORY_SHARE))
-    sysmsg = system_prompt(ctx.server.name, lang, theme=theme)
+    # this Graylog's limits are learnt (cached per server) and stated before the first call, so the model
+    # writes queries that run here instead of learning from refused ones
+    limits = GT.limits_note(await GT.server_limits(ctx), [t.name for t in tools if t.range_capped],
+                            float(getattr(GT._cfg(ctx.settings), "max_range_hours", 24) or 24))
+    sysmsg = system_prompt(ctx.server.name, lang, theme=theme, limits=limits)
     if earlier:
         sysmsg += ("\n\nEarlier questions in this conversation (their answers are not repeated here):\n"
                    + "\n".join(f"- {q}" for q in earlier))
@@ -441,6 +447,11 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
                                                          min(RESULT_MAX_TOKENS, int(left * 0.5 / share))))
                 res = await call_tool(c["name"], args, ctx)
                 seen_calls[key] = c["name"]
+                nr = res.get("range_narrowed")
+                if isinstance(nr, dict) and isinstance(nr.get("range_from"), str) and isinstance(args, dict):
+                    # longer than the tool may read: the record and its link show the range that ran
+                    args = {**args, "range_from": nr["range_from"]}
+                    scope = call_scope(schemas.get(c["name"]) or {}, args)
             used.append(c["name"])
             ms = int((time.monotonic() - t_call) * 1000)
             rec = call_record(c["name"], args, res, ms, scope)
@@ -555,6 +566,11 @@ def call_record(name: str, args, res: dict, ms: int, scope: dict | None = None) 
         rec["args"][str(k)[:60]] = v[:_ARG_CHARS] if isinstance(v, str) else v
     if not rec["ok"]:
         rec["error"] = str(res.get("error") or "")[:200]
+        qr = res.get("query_rewritten")       # the query it really sent (bare words scoped by call_tool)
+        if isinstance(qr, dict) and isinstance(qr.get("rewrites"), list) and qr["rewrites"]:
+            r0 = qr["rewrites"][0]
+            if isinstance(r0, dict) and isinstance(r0.get("to"), str):
+                rec["query"] = r0["to"][:_ARG_CHARS]
         return _scope_fallback(rec, scope)   # a failed call still shows what it asked
     try:
         out = json.loads(res.get("result") or "")
