@@ -1331,6 +1331,14 @@ class ArchiveDB:
         ).fetchone()
         return dict(row) if row else {}
 
+    def latest_archived_to(self, server_name: str) -> str | None:
+        """End of the newest completed archive of one server (naive UTC text), None when none."""
+        row = self.conn.execute(
+            "SELECT MAX(time_to) FROM archives WHERE status = 'completed' AND server_name = ?",
+            (server_name,),
+        ).fetchone()
+        return row[0] if row and row[0] else None
+
     def get_archive_day_coverage(self, max_ranges: int = 20) -> dict:
         """How many calendar days (host local time) the completed archives hold.
 

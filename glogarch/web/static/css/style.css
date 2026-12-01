@@ -1753,6 +1753,18 @@ button:disabled:hover, .btn-primary:disabled:hover, .btn-danger:disabled:hover {
 /* Import "paused/waiting" banner — a stalled progress bar during backpressure
    should read as "waiting for the target to drain", not "stuck/failed". Amber,
    not red: this is a normal protective pause, not an error. */
+/* Dashboard warnings above the cards (archiving blocked / logs about to be deleted / unheard) */
+.archive-alerts { display: flex; flex-direction: column; gap: 10px; margin: 0 0 16px; }
+.archive-alerts:empty { display: none; }
+.archive-alert { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border); border-left: 4px solid var(--warning); background: var(--tint-warning); }
+.archive-alert-danger { border-left-color: var(--danger); background: var(--tint-danger); }
+.archive-alert-icon { flex: none; margin-top: 1px; color: var(--warning); }
+.archive-alert-danger .archive-alert-icon { color: var(--danger); }
+.archive-alert-title { font-weight: 600; margin-bottom: 2px; }
+.archive-alert-body { color: var(--text-muted); line-height: 1.5; }
+.archive-alert-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--accent); font-weight: 500; text-decoration: none; }
+.archive-alert-link:hover { text-decoration: underline; }
+
 .import-pause-banner {
     margin: 8px 0;
     padding: 8px 12px;
@@ -2311,6 +2323,9 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .ai-block { position: relative; }
 .ai-block-copy { position: absolute; top: 6px; right: 6px; background: var(--card-bg); border-color: var(--border); opacity: 0; transition: opacity 0.12s; }
 .ai-block:hover .ai-block-copy, .ai-block-copy:focus-visible { opacity: 1; }
+.ai-block-copies { display: inline-flex; gap: 2px; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+.ai-block-copies .ai-act { border: 0; }
+.ai-block-copies:focus-within { opacity: 1; }
 @media (hover: none) { .ai-block-copy { opacity: 1; } }
 .ai-clip { position: fixed; top: -1000px; left: -1000px; }
 .ai-truncated { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--warning); font-size: 0.85em; }
@@ -3114,6 +3129,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .aix-chart-meta { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 0.8em; }
 .aix-kind { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--hover-bg); color: var(--text-muted); }
 .aix-q { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aix-empty { flex: none; padding: 1px 6px; border-radius: 4px; background: var(--tint-warning); color: var(--text-muted); white-space: nowrap; }
 .aix-done { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-right: auto; }
 /* the dialog's button row: a status line next to a button sits on the button's middle, not its top edge */
 #aix-btns { align-items: center; }
@@ -3217,6 +3233,15 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
     background: var(--card-bg); border-radius: 0 0 10px 10px; }
 @media (max-width: 900px) { .sec-set-g { grid-template-columns: 1fr; gap: 10px; } }
 @media (max-width: 768px) { .sec-set-save { margin: 0 -14px; padding: 12px 14px; } }
+.sec-set-save { align-items: center; gap: 12px; }
+.sec-set-status { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9em; min-width: 0; }
+.sec-set-status svg { flex: none; }
+/* a field whose switch is off: kept and saved, but locked */
+.sec-set-f.is-off > label, .sec-set-f.is-off .sec-set-note { opacity: 0.5; }
+.sec-set-f.is-off input, .sec-set-f.is-off .custom-select-trigger { opacity: 0.5; cursor: not-allowed; }
+.sec-set-checks .sec-chk:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.custom-select.is-disabled .custom-select-trigger { cursor: not-allowed; }
+.custom-select.is-disabled .custom-select-trigger:hover { border-color: var(--border-strong); }
 @media (max-width: 900px) { .sec-tiles { grid-template-columns: 1fr 1fr; } .sec-tiles > .sec-stat-btn { grid-column: span 2; } }
 @media (max-width: 768px) {
     .sec-tiles { grid-template-columns: 1fr; } .sec-tiles > .sec-stat-btn { grid-column: auto; }

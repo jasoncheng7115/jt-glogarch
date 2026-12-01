@@ -343,6 +343,23 @@ async def ai_test(request: Request):
             "tokens": rep.tokens, "private": llm.host_is_private(url), "context": prof}
 
 
+TITLE_CHARS = 80
+
+
+def conversation_title(question: str, limit: int = TITLE_CHARS) -> str:
+    """A new conversation's title from its question: whole when it fits, else cut at the last
+    space before the limit (text with spaces between words) and marked with an ellipsis, so a
+    title (and a dashboard named after it) never ends in half a word."""
+    q = re.sub(r"\s+", " ", question or "").strip()
+    if len(q) <= limit:
+        return q
+    cut = q[:limit - 1]
+    sp = cut.rfind(" ")
+    if sp >= limit // 2:
+        cut = cut[:sp]
+    return cut.rstrip(" ,.;:-") + "…"
+
+
 def _user(request: Request) -> str:
     return request.session.get("username", "")
 
@@ -546,7 +563,7 @@ async def ai_chat(request: Request):
     elif retry:
         return JSONResponse({"error": "Nothing to answer again"}, status_code=409)
     else:
-        cid = db.ai_create_conversation(user, srv.name, question[:80])
+        cid = db.ai_create_conversation(user, srv.name, conversation_title(question))
     if retry:
         # a question left without an answer (a restart, an error): answer it, once,
         # without storing it a second time
@@ -625,6 +642,7 @@ async def ai_chat(request: Request):
 
     async def stream():
         yield _sse("start", {"conversation_id": int(cid), "model": cfg.model, "llm": cfg.name,
+                             "title": conversation_title(question),
                              "private": llm.host_is_private(cfg.url or ANTHROPIC_URL)})
         # A browser that goes away ends only this stream: the answer goes on and is
         # stored (Stop is POST .../stop). Measured with a real uvicorn in test_ai.py.

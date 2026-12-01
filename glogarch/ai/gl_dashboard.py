@@ -142,23 +142,64 @@ def build_widget(spec: dict, vis: str) -> tuple[dict, dict, list[str]]:
     return widget, stype, notes
 
 
+# Graylog's grid: 12 columns; heights in grid rows.
+GRID = 12
+H_NUMBER, H_CHART, H_TABLE, H_TABLE_LONG = 2, 4, 4, 5
+KPI_PER_ROW = 4
+WIDE_TABLE_COLUMNS = 4
+
+
+def _layout_item(w: dict, kind: str) -> dict:
+    """What the layout needs to know about one widget: its role and its height."""
+    cfg = w["config"]
+    vis = cfg.get("visualization")
+    if vis == "numeric":
+        return {"role": "kpi", "height": H_NUMBER}
+    if kind == "timeseries" and vis != "table":
+        return {"role": "wide", "height": H_CHART}
+    if vis == "table":
+        cols = sum(len(p.get("fields") or []) for p in cfg.get("row_pivots") or []) + len(cfg.get("series") or [])
+        rows = max([int((p.get("config") or {}).get("limit") or 0) for p in cfg.get("row_pivots") or []] or [0])
+        h = H_TABLE_LONG if rows > 10 else H_TABLE
+        return {"role": "wide" if cols >= WIDE_TABLE_COLUMNS else "half", "height": h}
+    return {"role": "half", "height": H_CHART}
+
+
 def positions(widgets: list[dict], kinds: list[str]) -> dict:
-    """Two per row (a number takes a third), time charts full width."""
-    pos, row, col = {}, 1, 1
-    for w, k in zip(widgets, kinds):
-        if k == "timeseries":
-            if col != 1:
-                row, col = row + 4, 1
-            pos[w["id"]] = {"col": 1, "row": row, "height": 4, "width": "Infinity"}
-            row += 4
+    """A tidy grid: the single numbers first, side by side in one row (up to four, sharing the
+    width, short so the figure is not blown up); then the rest in the picked order, two per row
+    with both of a row given the taller height (a half-width widget is paired with the next
+    half-width one, even past a wide one), while a time chart or a table with many columns takes
+    the whole width. A half-width widget left without a partner takes the whole width, so no row
+    ends in an empty gap."""
+    items = [(w, _layout_item(w, k)) for w, k in zip(widgets, kinds)]
+    pos, row = {}, 1
+    kpis = [w for w, it in items if it["role"] == "kpi"]
+    for i in range(0, len(kpis), KPI_PER_ROW):
+        chunk = kpis[i:i + KPI_PER_ROW]
+        # a last row of 1-3 shares the width too: no gap at its end
+        widths = [GRID // len(chunk)] * len(chunk)
+        widths[-1] += GRID - sum(widths)
+        col = 1
+        for w, wd in zip(chunk, widths):
+            pos[w["id"]] = {"col": col, "row": row, "height": H_NUMBER, "width": wd}
+            col += wd
+        row += H_NUMBER
+    rest = [(w, it) for w, it in items if it["role"] != "kpi"]
+    while rest:
+        w, it = rest.pop(0)
+        # a half-width widget is paired with the next half-width one, even past a wide one
+        mate = next((k for k, (_, o) in enumerate(rest) if o["role"] == "half"), None) \
+            if it["role"] == "half" else None
+        if mate is not None:
+            w2, it2 = rest.pop(mate)
+            h = max(it["height"], it2["height"])
+            pos[w["id"]] = {"col": 1, "row": row, "height": h, "width": GRID // 2}
+            pos[w2["id"]] = {"col": GRID // 2 + 1, "row": row, "height": h, "width": GRID // 2}
+            row += h
             continue
-        width = 4 if k == "number" else 6
-        if col + width - 1 > 12:
-            row, col = row + 4, 1
-        pos[w["id"]] = {"col": col, "row": row, "height": 3 if k == "number" else 4, "width": width}
-        col += width
-        if col > 12:
-            row, col = row + 4, 1
+        pos[w["id"]] = {"col": 1, "row": row, "height": it["height"], "width": GRID}
+        row += it["height"]
     return pos
 
 

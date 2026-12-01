@@ -742,7 +742,21 @@ function _aiDecorateBlocks(el) {
         box.className = 'ai-block';
         blk.parentNode.insertBefore(box, blk);
         box.appendChild(blk);
-        box.appendChild(btn);
+        if (blk.matches('pre')) { box.appendChild(btn); return; }
+        // a table also copies as Markdown (pastes into a ticket, a wiki or a chat)
+        const md = document.createElement('button');
+        md.type = 'button';
+        md.className = 'ai-act';
+        md.title = t('ai_act_copy_table_md');
+        md.setAttribute('aria-label', md.title);
+        md.innerHTML = icon('markdown', 14);
+        md.addEventListener('click', () => _aiClip(aiTableMarkdown(blk.querySelector('table')), md));
+        const grp = document.createElement('div');
+        grp.className = 'ai-block-copy ai-block-copies';
+        btn.classList.remove('ai-block-copy');
+        grp.appendChild(btn);
+        grp.appendChild(md);
+        box.appendChild(grp);
     });
     el.querySelectorAll('.ai-msg-bot[data-mid]').forEach(msg => {
         const mid = msg.dataset.mid;
@@ -816,6 +830,21 @@ function _aiCopyBlock(blk, btn) {
     // a table goes out tab-separated: it pastes into a spreadsheet as cells
     const rows = [...blk.querySelectorAll('tr')].map(tr => [...tr.children].map(c => c.innerText.trim()).join('\t'));
     _aiClip(rows.join('\n'), btn);
+}
+
+// A table as Markdown: the first row is the header, `|` escaped, line breaks become spaces,
+// number columns (td.num) right-aligned.
+function aiTableMarkdown(table) {
+    if (!table) return '';
+    const cell = c => c.innerText.replace(/\s*\n\s*/g, ' ').trim().replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+    const rows = [...table.querySelectorAll('tr')].map(tr => [...tr.children]);
+    if (!rows.length) return '';
+    const width = Math.max(...rows.map(r => r.length));
+    const line = r => '| ' + Array.from({length: width}, (_, i) => r[i] ? cell(r[i]) : '').join(' | ') + ' |';
+    const body = rows.slice(1);
+    const sep = Array.from({length: width}, (_, i) =>
+        body.length && body.every(r => !r[i] || r[i].classList.contains('num')) ? '---:' : '---');
+    return [line(rows[0]), '| ' + sep.join(' | ') + ' |', ...body.map(line)].join('\n');
 }
 
 // the action buttons pass the click event (data-act-event): the button holds the index
@@ -1129,7 +1158,7 @@ async function _aiReadStream(resp) {
             let obj;
             try { obj = JSON.parse(data); } catch (_) { continue; }
             if (ev === 'start') {
-                if (!_ai.conv.id) _ai.conv.title = (_ai.conv.messages[0] || {}).content.slice(0, 80);
+                if (!_ai.conv.id) _ai.conv.title = obj.title || (_ai.conv.messages[0] || {}).content.slice(0, 80);
                 _ai.conv.id = obj.conversation_id;
                 _ai.pvWatch = obj.conversation_id;   // its answer opens the preview however it lands
                 if (!_ai.conv.server) _ai.conv.server = _ai.server;
