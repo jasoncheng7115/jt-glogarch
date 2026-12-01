@@ -1401,6 +1401,7 @@
                                 <span class="ai-switch-label glyph-centre" data-i18n="ai_think_pref">Show thinking</span>
                             </label>
                             <span class="ai-compose-btns">
+                                <button type="button" class="btn-secondary btn-sm ai-tips-btn" id="ai-tips-btn" data-act="aiTipsOpen" data-i18n-title="ai_tips" title="Prompt ideas"></button>
                                 <button class="btn-secondary btn-sm hidden" id="ai-stop" data-act="aiStop" data-i18n="ai_stop" data-icon="close">Stop</button>
                                 <button class="btn-primary btn-sm" id="ai-send" data-act="aiSend" data-i18n="ai_send" data-icon="send">Send</button>
                             </span>
@@ -1410,6 +1411,14 @@
             </div>
             <div class="card ai-preview hidden" id="ai-preview" aria-label="Preview"></div>
         </div>
+        <div id="ai-tips-modal" class="modal-overlay u066">
+            <div class="modal-card sec-ai-card ai-tips-card">
+                <button class="u134" data-act="aiTipsClose" title="Close">&times;</button>
+                <h3 data-i18n="ai_tips_title" data-icon="light_bulb">Prompt ideas</h3>
+                <div id="ai-tips-content"></div>
+            </div>
+        </div>
+
         <div id="ai-export-modal" class="modal-overlay u066">
             <div class="modal-card sec-ai-card aix-card">
                 <button class="u134" data-act="aiExportClose" title="Close">&times;</button>

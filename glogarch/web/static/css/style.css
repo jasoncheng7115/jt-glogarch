@@ -2716,6 +2716,15 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 /* suggested next questions under the last answer (1.35) */
 .ai-fus { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .ai-fus-h { width: 100%; font-size: 0.82em; color: var(--text-muted); }
+.ai-fus + .ai-charts { margin-top: 8px; }
+.ai-tips-card { width: min(980px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
+.ai-tips-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; margin-top: 12px; }
+.ai-tips-h { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 0.95em; }
+.ai-tips-h svg { color: var(--accent); }
+.ai-tips-how { margin-top: 16px; }
+.ai-tips-how ul { margin: 0; padding-left: 20px; color: var(--text-muted); font-size: 0.9em; line-height: 1.7; }
+.ai-compose-btns .ai-tips-btn { width: var(--h-control-sm); padding: 0; justify-content: center; }
+@media (max-width: 768px) { .ai-tips-grid { grid-template-columns: minmax(0, 1fr); } }
 .ai-fu { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--card-bg); color: var(--text); font: inherit; font-size: 0.88em; text-align: left; cursor: pointer; }
 .ai-fu svg { flex: none; color: var(--text-muted); }
 .ai-fu span { min-width: 0; overflow-wrap: anywhere; }
@@ -2846,7 +2855,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 @container (max-width: 560px) {
     .ai-compose-actions { grid-template-columns: minmax(0, 1fr) auto; }
     .ai-compose-actions .ai-enter-hint { display: none; }
-    .ai-switch { justify-self: start; }
+    .ai-switch { justify-self: start; grid-column: 1 / -1; grid-row: 2; }
     .ai-notice { flex-wrap: wrap; }
     .ai-notice > span { flex-basis: calc(100% - 30px); }
 }

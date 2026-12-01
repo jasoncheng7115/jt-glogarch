@@ -97,12 +97,8 @@ def parse_time(s: str) -> datetime | None:
 
 
 def _cells(line: str) -> list[str]:
-    line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
-    if line.endswith("|"):
-        line = line[:-1]
-    return [_plain(c) for c in line.split("|")]
+    from glogarch.ai.mdpreview import split_row
+    return [_plain(c) for c in split_row(line)]
 
 
 def _tables(text: str):

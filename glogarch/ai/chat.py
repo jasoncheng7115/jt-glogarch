@@ -56,7 +56,8 @@ ZH_TW_RULE = """語言規則（必須遵守）：只用台灣的繁體中文書�
 解除安裝（卸載）、重新整理（刷新）、篩選（過濾）、重複資料刪除（去重）、並行（併發）、叢集（集群）、\
 非同步（異步）、映像檔（鏡像）、頻寬（帶寬）、模組（模塊）、物件（對象，指 object）、專案（項目，指 project）、\
 除錯（調試）、原始碼（源碼）、訊號（信號）、醒目提示（高亮）、前置碼（前綴）、優先順序（優先級）、負載保護（背壓）、\
-停止送出記錄（靜默）、沒有回應（無響應）。\
+停止送出記錄（靜默）、沒有回應（無響應）、散佈圖（散點圖）、熱力圖（熱點圖、熱圖）、長條圖（柱狀圖、條形圖）、\
+堆疊長條圖（堆積柱狀圖）、圓餅圖（餅圖）、關係圖（連結圖）。\
 記錄原文、欄位名稱、查詢語法與工具傳回的值照原樣引用，不要改寫；只有您自己寫的文字要遵守這些規則。"""
 
 
@@ -117,10 +118,24 @@ results into the page. The user's screen uses a {theme} theme: give the page {th
 separates a period from its events, so never put a colon inside a title or an event, write a time as 23h12 or 2312; \
 in a flowchart put any label with punctuation in double quotes, A["..."], and write a quote inside it as #quot;, never with a backslash), and a document the user wants to read formatted \
 (a report, a write-up) can be a ```markdown block. The page shows these in a preview pane. Events in time order (connections, logins, sessions with a start and an end): give them as a Markdown table with a start time column (and an end time column) as YYYY-MM-DD HH:MM:SS in the user's local time ({tz}, convert the tools' UTC); \
-the page draws such a table as a timeline.
+the page draws such a table as a timeline. \
+Chart kinds: line or bar charts with Chart.js; a scatter chart (one point per source, e.g. count against distinct \
+values) with Chart.js type "scatter"; a heatmap (hour of day against host or weekday) as an HTML table whose cell \
+colour follows the number, each cell showing it; links from sources to targets as a mermaid flowchart LR whose \
+edge labels carry the counts; percentiles over time (p50 / p95 / p99 of a numeric field, e.g. response time) \
+as Chart.js lines; a comparison (this period against the previous one, or before against after a change) as \
+two series on one chart; a share by country (when the data has a country field) as horizontal bars.
 10. After the answer, write a line holding only [[follow-up]] and under it 2 or 3 short questions the user could \
 ask next, one per line, in {language}: ones that follow from this answer (narrow it down, another time range, \
-the accounts or hosts behind a number) and that the tools can answer. Nothing after them.
+the accounts or hosts behind a number) and that the tools can answer. Then a line holding only [[chart-ideas]] \
+and under it 3 short requests, one per line, in {language}, to draw what this answer found as charts, each a \
+DIFFERENT kind chosen from: heatmap (hour of day against host, account or weekday), scatter (count against \
+distinct ports or hosts per source, to single out scanners), links from sources to targets, percentiles over \
+time of a numeric field, this period compared with the previous one, line over time, stacked bars by category, \
+countries as bars (only with a country field): start each request with the chart kind's name exactly as \
+written here ({chart_kinds}), then the fields or values from this answer's queries, and only charts whose data \
+the tools can get. Write each one as plain text in {language} (no backticks, no Markdown, no English words \
+besides field names and values). Nothing after them.
 
 Always answer in {language}."""
 
@@ -137,36 +152,59 @@ def data_block(payload) -> str:
 # marker or what follows it, and a reply without one simply has no suggestions.
 FOLLOWUP_TAG = "[[follow-up]]"
 _FOLLOWUP_LINE = re.compile(r"^[ \t>#*_]*\[\[\s*follow[\s_-]*ups?\s*\]\][ \t*_:：]*$", re.I | re.M)
+# Requests to draw this answer as charts of different kinds, after their own marker (same reply).
+CHART_TAG = "[[chart-ideas]]"
+_CHART_LINE = re.compile(r"^[ \t>#*_]*\[\[\s*chart[\s_-]*ideas?\s*\]\][ \t*_:：]*$", re.I | re.M)
+_ANY_TAG = re.compile(_FOLLOWUP_LINE.pattern + "|" + _CHART_LINE.pattern, re.I | re.M)
 _BULLET = re.compile(r"^\s*(?:[-*•·]|\d{1,2}[.)、]|[(（]\d{1,2}[)）])\s*")
 MAX_FOLLOWUPS = 3
 FOLLOWUP_CHARS = 200
 
 
-def split_followups(text: str) -> tuple[str, list[str]]:
-    """(the answer without the suggestion block, the suggested questions)."""
-    m = _FOLLOWUP_LINE.search(text or "")
-    if not m:
-        return text, []
+def _lines_after(text: str, m) -> list[str]:
+    """The suggestions under a marker, up to the next marker (or the end)."""
     out: list[str] = []
     for line in text[m.end():].splitlines():
-        q = _BULLET.sub("", line.strip()).strip().strip("*_`\"'「」“”").strip()
+        if _ANY_TAG.fullmatch(line.strip()) or _ANY_TAG.fullmatch(line):
+            break
+        q = _BULLET.sub("", line.strip()).strip().strip("*_`\"'「」“”").strip().replace("`", "")
         if not q or q.startswith("[[") or len(q) > FOLLOWUP_CHARS or q in out:
             continue
         out.append(q)
         if len(out) == MAX_FOLLOWUPS:
             break
-    return text[:m.start()].rstrip(), out
+    return out
+
+
+def split_suggestions(text: str) -> tuple[str, list[str], list[str]]:
+    """(the answer without the suggestion blocks, the next questions, the chart requests).
+    The blocks may come in either order; the answer ends at the first marker."""
+    text = text or ""
+    first = _ANY_TAG.search(text)
+    if not first:
+        return text, [], []
+    fu = _FOLLOWUP_LINE.search(text, first.start())
+    ch = _CHART_LINE.search(text, first.start())
+    return (text[:first.start()].rstrip(), _lines_after(text, fu) if fu else [],
+            _lines_after(text, ch) if ch else [])
+
+
+def split_followups(text: str) -> tuple[str, list[str]]:
+    """(the answer without the suggestion blocks, the suggested questions)."""
+    answer, followups, _ = split_suggestions(text)
+    return answer, followups
 
 
 def visible_answer(text: str) -> str:
-    """What the page may show while the reply is written: never the marker, never
-    the start of one at the end (a stream stops anywhere, "[[fol" included)."""
+    """What the page may show while the reply is written: never a marker, never
+    the start of one at the end (a stream stops anywhere, "[[fol" / "[[cha" included)."""
     head, _ = split_followups(text)
     if head is not text:
         return head
     cut = text.rfind("\n") + 1
     tail = text[cut:].strip().lstrip(">#*_ \t").lower()
-    if tail == "[" or tail.startswith("[[") and (FOLLOWUP_TAG.startswith(tail) or tail.startswith("[[follow")):
+    if tail == "[" or tail.startswith("[[") and (FOLLOWUP_TAG.startswith(tail) or CHART_TAG.startswith(tail)
+                                                 or tail.startswith("[[follow") or tail.startswith("[[chart")):
         return text[:cut].rstrip()
     return text
 
@@ -208,12 +246,38 @@ def local_tz_label() -> str:
     return f"{name}, UTC{off[:3]}:{off[3:]}" if name else f"UTC{off[:3]}:{off[3:]}"
 
 
+# The chart kinds by the names the user reads: a model translating "scatter" by itself wrote
+# mainland Chinese terms (散點圖) and left English kind names in Japanese.
+CHART_KINDS = {
+    "en": "heatmap, scatter, links, percentiles, period comparison, line chart, stacked bars, bars by country",
+    "zh-TW": "熱力圖、散佈圖、關係圖、百分位趨勢圖、本期與前期對照圖、折線圖、堆疊長條圖、依國家的長條圖",
+    "ja": "ヒートマップ、散布図、関係図、パーセンタイル推移、前期との比較、折れ線グラフ、積み上げ棒グラフ、国別の棒グラフ",
+}
+# A last check on the suggestion buttons in Traditional Chinese: chart names as used in Taiwan.
+_ZH_TW_CHART_TERMS = [(re.compile(r"散點圖|散点图"), "散佈圖"), (re.compile(r"熱點圖|熱圖|热力图|热图"), "熱力圖"),
+                      (re.compile(r"堆積柱狀圖|堆疊柱狀圖|堆積條形圖"), "堆疊長條圖"),
+                      (re.compile(r"柱狀圖|條形圖|直方條圖"), "長條圖"), (re.compile(r"(?<!圓)餅圖"), "圓餅圖"),
+                      (re.compile(r"連結圖"), "關係圖")]
+
+
+def taiwan_terms(lines: list[str], lang: str) -> list[str]:
+    if lang != "zh-TW":
+        return lines
+    out = []
+    for q in lines:
+        for rx, good in _ZH_TW_CHART_TERMS:
+            q = rx.sub(good, q)
+        out.append(q)
+    return out
+
+
 def system_prompt(server: str, lang: str, now: datetime | None = None, theme: str = "light", limits: str = "") -> str:
     now = now or datetime.now(timezone.utc)
     theme = theme if theme in THEME_COLOURS else "light"
     # GUIDE is appended, not formatted: it holds { } of range syntax
     return SYSTEM.format(server=server, now=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                          language=LANG_NAMES.get(lang, LANG_NAMES["en"]), theme=theme,
+                         chart_kinds=CHART_KINDS.get(lang, CHART_KINDS["en"]),
                          theme_colours=THEME_COLOURS[theme],
                          tz=local_tz_label()) + "\n\n" + GUIDE + (("\n\n" + limits) if limits else "") \
         + (("\n\n" + language_rule(lang)) if language_rule(lang) else "")
@@ -535,11 +599,13 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
             notes.append("loop_answer")
     except llm.LLMError as e:
         answer, _ = split_followups(answer)
-        return {"answer": answer, "followups": [], "tools": used, "calls": calls_made, "tokens": tokens, "model": model,
+        return {"answer": answer, "followups": [], "chart_ideas": [], "tools": used, "calls": calls_made, "tokens": tokens, "model": model,
                 "truncated": bool(answer), "elapsed_ms": int((time.monotonic() - t0) * 1000), "error": str(e),
                 "notes": notes, "llm": getattr(cfg, "name", "")}
-    answer, followups = split_followups(answer)
-    return {"answer": answer, "followups": [] if truncated else followups, "tools": used, "calls": calls_made,
+    answer, followups, chart_ideas = split_suggestions(answer)
+    followups, chart_ideas = taiwan_terms(followups, lang), taiwan_terms(chart_ideas, lang)
+    return {"answer": answer, "followups": [] if truncated else followups,
+            "chart_ideas": [] if truncated else chart_ideas, "tools": used, "calls": calls_made,
             "tokens": tokens, "model": model, "truncated": truncated, "notes": sorted(set(notes)),
             "llm": getattr(cfg, "name", ""),
             "elapsed_ms": int((time.monotonic() - t0) * 1000), "error": "" if answer else "The model returned no answer"}

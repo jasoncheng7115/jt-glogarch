@@ -57,6 +57,7 @@ FILE_KINDS = ("summary_pdf", "logs", "manifest")
 _RUNNING: set[int] = set()       # artifact ids being collected in this process
 _RUN_LOCK = threading.Lock()
 _CANCEL: set[int] = set()        # full saves asked to stop
+_PROGRESS: dict[int, dict] = {}  # artifact id -> {fetched, total, want} while its query is being read
 _FULL_SERVERS: dict[str, int] = {}   # server name -> the full save running against it (one at a time)
 
 _WORDS = {
@@ -340,10 +341,12 @@ async def _fetch_one(db, case_id: int, job: dict, budget: dict) -> dict:
     path = d / name
     client = GraylogClient(job["server"], RateLimiter(RateLimitConfig()))
     fetched = 0
+    prog = _PROGRESS[job["id"]] = {"fetched": 0, "total": None, "want": None}
     try:
         search = GraylogSearch(client, delay_between_requests_ms=50)
         total = int(await search.count_messages(q, t_from, t_to) or 0)
         cap = max(0, min(LOG_PER_QUERY, LOG_TOTAL - budget["messages"]))
+        prog.update(total=total, want=min(cap, total))
         # more than fits: the oldest half and the newest half, so the start AND the end of what happened are kept
         n_head = cap if total <= cap else (cap + 1) // 2
         n_tail = 0 if total <= cap else cap - n_head
@@ -363,6 +366,7 @@ async def _fetch_one(db, case_id: int, job: dict, budget: dict) -> dict:
                         if n_tail:
                             head_ids.add(_ident(msg))
                             head_to = msg.get("timestamp") or head_to
+                    prog["fetched"] = fetched
                     over = budget["bytes"] + path.stat().st_size >= LOG_TOTAL_BYTES
                     if fetched >= n_head or over:
                         break
@@ -374,6 +378,7 @@ async def _fetch_one(db, case_id: int, job: dict, budget: dict) -> dict:
                     f.write((",\n" if fetched else "") + json.dumps(msg, ensure_ascii=False, default=str))
                     fetched += 1
                     n_tail_kept += 1
+                prog["fetched"] = fetched
                 tail_from = tail[0].get("timestamp") if tail else None
             f.write("\n]\n")
         _private(path)
@@ -403,6 +408,7 @@ async def _fetch_one(db, case_id: int, job: dict, budget: dict) -> dict:
         db.update_case_artifact(job["id"], state="failed", meta=meta)
         return {**meta, "artifact_id": job["id"]}
     finally:
+        _PROGRESS.pop(job["id"], None)
         await client.close()
 
 
@@ -447,6 +453,16 @@ async def _collect(db, case_id: int, jobs: list[dict], manifest_id: int | None) 
                 _RUNNING.discard(j["id"])
             if manifest_id:
                 _RUNNING.discard(manifest_id)
+
+
+def with_progress(artifacts: list[dict]) -> list[dict]:
+    """A collecting logs item gets `live`: {queued: true} while it waits for its turn (queries are read
+    one after another), else how many messages of how many are read so far (total None until counted)."""
+    for a in artifacts:
+        if a.get("state") == "collecting" and a.get("kind") == "logs" and not (a.get("meta") or {}).get("full"):
+            p = _PROGRESS.get(a["id"])
+            a["live"] = dict(p) if p else {"queued": True}
+    return artifacts
 
 
 def settle_interrupted(db, artifacts: list[dict]) -> list[dict]:

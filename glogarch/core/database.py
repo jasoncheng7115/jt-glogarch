@@ -451,6 +451,7 @@ CREATE TABLE IF NOT EXISTS ai_messages (
     truncated       INTEGER NOT NULL DEFAULT 0,
     calls           TEXT NOT NULL DEFAULT '[]',
     followups       TEXT NOT NULL DEFAULT '[]',
+    chart_ideas     TEXT NOT NULL DEFAULT '[]',
     llm             TEXT NOT NULL DEFAULT '',
     stopped_at      TEXT NOT NULL DEFAULT ''
 );
@@ -646,6 +647,9 @@ class ArchiveDB:
             # ai_messages.followups: the questions suggested under an answer (1.35)
             if existing_am and "followups" not in existing_am:
                 conn.execute("ALTER TABLE ai_messages ADD COLUMN followups TEXT NOT NULL DEFAULT '[]'")
+            # ai_messages.chart_ideas: requests to draw the answer as charts, under it
+            if existing_am and "chart_ideas" not in existing_am:
+                conn.execute("ALTER TABLE ai_messages ADD COLUMN chart_ideas TEXT NOT NULL DEFAULT '[]'")
             # ai_messages.llm: which LLM server answered (1.36, several servers)
             if existing_am and "llm" not in existing_am:
                 conn.execute("ALTER TABLE ai_messages ADD COLUMN llm TEXT NOT NULL DEFAULT ''")
@@ -2605,19 +2609,21 @@ class ArchiveDB:
     def ai_add_message(self, conversation_id: int, role: str, content: str, *, model: str = "",
                        tools: list | None = None, tokens: int = 0, elapsed_ms: int = 0,
                        truncated: bool = False, calls: list | None = None,
-                       followups: list | None = None, llm: str = "") -> int:
+                       followups: list | None = None, llm: str = "",
+                       chart_ideas: list | None = None) -> int:
         import json as _json
         now = _dt_to_str(datetime.utcnow())
         with self._lock:
             try:
                 cur = self.conn.execute(
                     "INSERT INTO ai_messages (conversation_id, role, content, model, tools, tokens, "
-                    "elapsed_ms, created_at, truncated, calls, followups, llm) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "elapsed_ms, created_at, truncated, calls, followups, llm, chart_ideas) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (conversation_id, role, content, model, _json.dumps(tools or []), int(tokens),
                      int(elapsed_ms), now, 1 if truncated else 0,
                      _json.dumps(calls or [], ensure_ascii=False, default=str),
-                     _json.dumps([str(q) for q in (followups or [])], ensure_ascii=False), str(llm or "")))
+                     _json.dumps([str(q) for q in (followups or [])], ensure_ascii=False), str(llm or ""),
+                     _json.dumps([str(q) for q in (chart_ideas or [])], ensure_ascii=False)))
                 self.conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?",
                                   (now, conversation_id))
                 self.conn.commit()
@@ -2636,11 +2642,12 @@ class ArchiveDB:
         d = dict(r)
         msgs = self.conn.execute(
             "SELECT id, role, content, model, tools, tokens, elapsed_ms, created_at, truncated, calls, "
-            "followups, llm, stopped_at FROM ai_messages WHERE conversation_id = ? ORDER BY id",
+            "followups, chart_ideas, llm, stopped_at FROM ai_messages WHERE conversation_id = ? ORDER BY id",
             (conversation_id,)).fetchall()
         d["messages"] = [{**dict(m), "tools": _json.loads(m["tools"] or "[]"),
                           "calls": _json.loads(m["calls"] or "[]"),
-                          "followups": _json.loads(m["followups"] or "[]")} for m in msgs]
+                          "followups": _json.loads(m["followups"] or "[]"),
+                          "chart_ideas": _json.loads(m["chart_ideas"] or "[]")} for m in msgs]
         return d
 
     def ai_mark_stopped(self, message_id: int) -> None:

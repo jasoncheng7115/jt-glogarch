@@ -623,7 +623,8 @@ async def ai_chat(request: Request):
                 res["message_id"] = db.ai_add_message(int(cid), "assistant", res["answer"], model=res["model"],
                                   tools=res["tools"], tokens=res["tokens"], elapsed_ms=res["elapsed_ms"],
                                   truncated=bool(res.get("truncated")), calls=res.get("calls") or [],
-                                  followups=res.get("followups") or [], llm=cfg.name)
+                                  followups=res.get("followups") or [], llm=cfg.name,
+                                  chart_ideas=res.get("chart_ideas") or [])
             _link_calls(settings, srv.name, res.get("calls"))
         except Exception as e:  # the answer could not be stored: say so, never stay "running"
             log.warning("AI answer could not be stored", conversation=cid, error=str(e))

@@ -187,9 +187,18 @@ function caseRender() {
 const CASE_ART_ICON = {conversation: 'chat', html: 'dashboard', mermaid: 'view_grid', svg: 'view_grid', markdown: 'page',
     queries: 'search', summary_pdf: 'report', logs: 'log', manifest: 'lock'};
 
+// a collecting logs item: waiting for its turn, or how far its query has been read
+function _caseLiveText(a) {
+    const lv = a.live || {};
+    if (lv.queued) return t('case_art_queued');
+    if (lv.total == null) return t('case_art_collecting');
+    return t('case_art_reading').replace('{n}', formatNumber(lv.fetched || 0)).replace('{t}', formatNumber(lv.want || 0));
+}
+
 function _caseArtState(a) {
     if (a.state === 'collecting' && (a.meta || {}).full) return `<span class="case-art-st is-busy spinner-text">${esc(t('case_art_n_logs').replace('{n}', formatNumber(a.meta.fetched || 0)).replace('{t}', formatNumber(a.meta.total || 0)))}</span>`;
-    if (a.state === 'collecting') return `<span class="case-art-st is-busy spinner-text">${esc(t('case_art_collecting'))}</span>`;
+    if (a.state === 'collecting' && (a.live || {}).queued) return `<span class="case-art-st is-busy">${esc(_caseLiveText(a))}</span>`;
+    if (a.state === 'collecting') return `<span class="case-art-st is-busy spinner-text">${esc(_caseLiveText(a))}</span>`;
     if (a.state === 'failed') return `<span class="case-art-st is-bad">${esc(t('case_art_failed'))}</span>`;
     if (a.state === 'skipped') return `<span class="case-art-st is-warn">${esc(t('case_art_skipped'))}</span>`;
     if (a.state === 'cancelled') return `<span class="case-art-st is-warn">${esc(t('case_art_cancelled'))}</span>`;
@@ -318,7 +327,7 @@ function caseArtBody(a) {
                 <button class="btn-sm btn-secondary" data-act="caseFullCancel" data-arg="${esc(String(a.id))}">${icon('close', 14)} ${esc(t('btn_cancel'))}</button></div>`
                 + (m.paused ? `<p class="case-art-note is-paused">${icon('pause', 14)} ${esc(t('case_art_full_paused'))} <span class="text-muted fs-08">${esc(jobNote(m.paused))}</span></p>` : '');
         } else if (a.state === 'collecting') {
-            busy = `<p class="spinner-text">${esc(t('case_art_collecting'))}</p>`;
+            busy = `<p class="${(a.live || {}).queued ? 'text-muted' : 'spinner-text'}">${esc(_caseLiveText(a))}</p>`;
         }
         let full = '';
         if (!m.full && a.state !== 'collecting') {

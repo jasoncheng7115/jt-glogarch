@@ -27,11 +27,32 @@ function _aiPref(k, v) {
 // ---- Markdown (escape first, then format) -------------------------------------
 
 function _aiInline(s) {
-    s = s.replace(/`([^`]+)`/g, (m, c) => `<code>${c}</code>`);
+    // code spans first and kept aside: log text in them (`**`, `[x](https://…)`, `^`) is shown as written
+    const code = [];
+    s = s.replace(/`([^`]+)`/g, (m, c) => { code.push(c); return `\u0000${code.length - 1}\u0000`; });
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,
         (m, txt, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${txt}</a>`);
-    return s;
+    return s.replace(/\u0000(\d+)\u0000/g, (m, k) => (code[+k] === undefined ? m : `<code>${code[+k]}</code>`));
+}
+
+// One table row -> its cells. A | inside a code span or written as \| is part of the cell
+// (an AdGuard rule `||dns.google^` must not split the row); with an odd number of backticks
+// there is no code span to protect.
+function _aiCells(row) {
+    const r = row.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+    const guard = ((r.match(/`/g) || []).length % 2) === 0;
+    const out = [];
+    let cur = '', inCode = false;
+    for (let k = 0; k < r.length; k++) {
+        const ch = r[k];
+        if (ch === '\\' && r[k + 1] === '|') { cur += '|'; k++; continue; }
+        if (ch === '`' && guard) inCode = !inCode;
+        if (ch === '|' && !inCode) { out.push(cur); cur = ''; continue; }
+        cur += ch;
+    }
+    out.push(cur);
+    return out.map(c => c.trim());
 }
 
 function aiMarkdown(src) {
@@ -50,8 +71,14 @@ function aiMarkdown(src) {
             continue;
         }
         if (/^\s*\|.*\|\s*$/.test(ln) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
-            const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => _aiInline(c.trim()));
-            const head = cells(ln);
+            const head = _aiCells(ln).map(_aiInline);
+            // every row as wide as the header: a missing cell is empty, extra ones stay in the last cell
+            const cells = r => {
+                const c = _aiCells(r);
+                if (c.length > head.length) c.splice(head.length - 1, c.length, c.slice(head.length - 1).join(' | '));
+                while (c.length < head.length) c.push('');
+                return c.map(_aiInline);
+            };
             i += 2;
             const rows = [];
             // a last row cut off before its closing | is still a row
@@ -117,6 +144,8 @@ async function aiInit() {
     if (typeof ResizeObserver === 'function') new ResizeObserver(_aiFitHeight).observe(document.getElementById('ai-status-card'));
     const chev = document.getElementById('ai-settings-chev');
     if (chev) chev.innerHTML = icon('chevron_down', 14);   // turns up while the settings are open
+    const tips = document.getElementById('ai-tips-btn');   // icon only, its name in the title
+    if (tips) { tips.innerHTML = icon('light_bulb', 16); tips.setAttribute('aria-label', t('ai_tips')); }
     _ai.llm = _aiPref('llm') || '';
     _ai.sideCollapsed = _aiPref('side') === 'collapsed';
     try { _ai.folded = JSON.parse(_aiPref('folded') || '{}') || {}; } catch (_) { _ai.folded = {}; }
@@ -217,6 +246,35 @@ function aiUseIncident(id) {
 function aiUseExample(n) {
     const inp = document.getElementById('ai-input');
     inp.value = t('ai_ex' + n);
+    inp.focus();
+}
+
+// Prompt ideas: common, useful questions by topic plus a few tips on asking. A click puts the
+// text in the box (not sent: the user changes the host, account or range first).
+const AI_TIPS = [
+    ['sec', 'shield', 5], ['ops', 'server', 5], ['chart', 'report', 5], ['doc', 'page', 4]];
+const AI_TIPS_HOW = 4;
+
+function aiTipsOpen() {
+    const groups = AI_TIPS.map(([cat, ic, n]) => `<section class="ai-tips-group">
+        <h4 class="ai-tips-h">${icon(ic, 16)}<span>${esc(t('ai_tips_cat_' + cat))}</span></h4>
+        <div class="ai-exs">${Array.from({length: n}, (_, k) =>
+            `<button type="button" class="ai-ex" data-act="aiTipUse" data-arg="${cat}${k + 1}">${icon('chat', 14)}<span>${esc(t('ai_tip_' + cat + (k + 1)))}</span></button>`).join('')}</div>
+    </section>`).join('');
+    const how = Array.from({length: AI_TIPS_HOW}, (_, k) => `<li>${esc(t('ai_tip_how' + (k + 1)))}</li>`).join('');
+    document.getElementById('ai-tips-content').innerHTML = `<p class="text-muted fs-085">${esc(t('ai_tips_intro'))}</p>
+        <div class="ai-tips-grid">${groups}</div>
+        <section class="ai-tips-group ai-tips-how"><h4 class="ai-tips-h">${icon('info', 16)}<span>${esc(t('ai_tips_cat_how'))}</span></h4><ul>${how}</ul></section>`;
+    document.getElementById('ai-tips-modal').style.display = 'flex';
+}
+
+function aiTipsClose() { document.getElementById('ai-tips-modal').style.display = 'none'; }
+
+function aiTipUse(key) {
+    if (!/^(sec|ops|chart|doc)[1-9]$/.test(String(key))) return;
+    const inp = document.getElementById('ai-input');
+    inp.value = t('ai_tip_' + key);
+    aiTipsClose();
     inp.focus();
 }
 
@@ -685,6 +743,24 @@ function _aiFollowups(m) {
         `<button type="button" class="ai-fu" data-act="aiAskFollowup" data-arg="${k}" title="${esc(t('ai_followup_title'))}">${icon('chat', 14)}<span>${esc(q)}</span></button>`).join('')}</div>`;
 }
 
+// Requests to draw this answer as charts of different kinds (heatmap, scatter, links...),
+// a second group under the LAST answer; one click asks it, the answer draws it in the preview.
+function _aiChartIdeas(m) {
+    const qs = (m.chart_ideas || []).filter(q => typeof q === 'string' && q.trim());
+    if (!qs.length) return '';
+    return `<div class="ai-fus ai-charts"><span class="ai-fus-h">${esc(t('ai_chart_ideas'))}</span>${qs.map((q, k) =>
+        `<button type="button" class="ai-fu" data-act="aiAskChartIdea" data-arg="${k}" title="${esc(t('ai_chart_idea_title'))}">${icon('report', 14)}<span>${esc(q)}</span></button>`).join('')}</div>`;
+}
+
+function aiAskChartIdea(k) {
+    const msgs = (_ai.conv && _ai.conv.messages) || [];
+    const last = msgs[msgs.length - 1];
+    const q = last && last.role === 'assistant' && (last.chart_ideas || [])[Number(k)];
+    if (!q || _ai.busy) return;
+    document.getElementById('ai-input').value = q;
+    aiSend();
+}
+
 function aiAskFollowup(k) {
     const msgs = (_ai.conv && _ai.conv.messages) || [];
     const last = msgs[msgs.length - 1];
@@ -715,7 +791,7 @@ function aiRenderThread() {
             <div class="ai-foot">${stopped(i) ? `<span class="ai-q-stopped">${icon('close', 12)}${esc(t('ai_q_stopped'))}</span>` : ''}${_aiActions(i, m)}${_aiTime(m.created_at)}</div></div>`
         : `<div class="ai-msg ai-msg-bot" data-mid="${esc(String(m.id || ''))}"><div class="ai-bubble ai-bot">${aiMarkdown(m.content)}${m.truncated
             ? `<div class="ai-truncated">${icon('warning', 14)}<span>${esc(t('ai_truncated'))}</span></div>` : ''}</div>
-            <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) : ''}</div>`).join('')
+            <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) + _aiChartIdeas(m) : ''}</div>`).join('')
         + (_aiUnanswered() ? `<div class="ai-unanswered">${icon('warning', 16)}<span>${esc(t(stopped(msgs.length - 1) ? 'ai_unanswered_stopped' : 'ai_unanswered'))}</span>
             <button type="button" class="btn-primary btn-sm" data-act="aiAnswerAgain">${icon('refresh', 14)} ${esc(t('ai_answer_now'))}</button></div>` : '');
     _aiDecorateBlocks(el);
@@ -1178,7 +1254,7 @@ async function _aiReadStream(resp) {
                 if (obj.answer && !(last && last.role === 'assistant' && last.content === obj.answer)) {
                     _ai.conv.messages.push({id: obj.message_id, role: 'assistant', content: obj.answer, model: obj.model,
                         tokens: obj.tokens, elapsed_ms: obj.elapsed_ms, tools: obj.tools, calls: obj.calls || [],
-                        followups: obj.followups || [], llm: obj.llm,
+                        followups: obj.followups || [], chart_ideas: obj.chart_ideas || [], llm: obj.llm,
                         truncated: obj.truncated, created_at: new Date().toISOString()});
                 }
                 if (obj.stopped) {
