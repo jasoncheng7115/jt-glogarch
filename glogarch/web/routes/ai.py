@@ -22,6 +22,8 @@ from glogarch.core.database import AI_MAX_PINNED
 from glogarch.utils.logging import get_logger
 from glogarch.utils.sanitize import sanitize
 from glogarch.web import gl_identity
+from glogarch.web.authz import ACCESS_AI, session_access
+from glogarch.integrations import ipam as _IPAM
 from glogarch.web.routes.api import _audit, _config_path, _db, _mask, _settings
 
 log = get_logger("web.ai")
@@ -67,7 +69,8 @@ async def ai_status(request: Request, server: str = ""):
     settings = _settings(request)
     cfg = settings.ai
     srv = _server(request, server)
-    tools = await available_tools(settings)
+    access = session_access(request.session, settings)
+    tools = await available_tools(settings, access != ACCESS_AI)
     d = cfg.llm()
     durl = (d.url or (ANTHROPIC_URL if d.kind == "anthropic" else "")) if d else ""
     priv = llm.host_is_private(durl) if durl else None
@@ -92,6 +95,13 @@ async def ai_status(request: Request, server: str = ""):
         "usage_llm": {x.name: db.ai_usage(llm=x.name) for x in cfg.llm_servers},
         "max_pinned": AI_MAX_PINNED,
         "mcp_url": str(request.base_url).rstrip("/") + "/mcp",
+        # what this login may do on the page (an AI-chat-only login: no settings, export / case by switch)
+        # jt-ipam tools for the AI settings (picked there; offered only while jt-ipam and its chat use are on)
+        "ipam_chat": {"on": bool(settings.ipam.enabled and settings.ipam.use_chat),
+                      "default": list(_IPAM.CHAT_DEFAULT), "optional": list(_IPAM.CHAT_OPTIONAL)},
+        "access": {"ai_only": access == ACCESS_AI,
+                   "export": access != ACCESS_AI or bool(cfg.chat_export),
+                   "to_case": access != ACCESS_AI or bool(cfg.chat_to_case)},
     }
 
 
@@ -186,6 +196,17 @@ def _clean_summary_style(v) -> tuple[dict, str]:
     return out, ""
 
 
+def _clean_names(values) -> list[str]:
+    """Graylog role or user names: trimmed, no control characters, no duplicates, at most 100."""
+    out, seen = [], set()
+    for v in values or []:
+        v = re.sub(r"[\x00-\x1f]", "", str(v)).strip()[:100]
+        if v and v.lower() not in seen:
+            seen.add(v.lower())
+            out.append(v)
+    return out[:100]
+
+
 @router.post("/ai/settings")
 async def ai_save_settings(request: Request):
     body = await request.json() or {}
@@ -223,6 +244,9 @@ async def ai_save_settings(request: Request):
         new = AiConfig(**merged)
     except Exception as e:
         return JSONResponse({"error": f"Invalid settings: {e}"}, status_code=400)
+    new.ipam_tools = [t for t in dict.fromkeys(new.ipam_tools or []) if t in _IPAM.ALLOWED]
+    new.chat_roles = _clean_names(new.chat_roles)
+    new.chat_users = _clean_names(new.chat_users)
     new.max_tool_rounds = max(1, min(int(new.max_tool_rounds), 10))
     new.max_range_hours = max(1.0, min(float(new.max_range_hours), 24 * 7))
     for x in new.llm_servers:
@@ -253,6 +277,19 @@ async def ai_save_settings(request: Request):
     for x in new.llm_servers:
         if x.allow_external and not was.get(x.name):
             _audit(request, "ai_external_llm_allowed", f"llm={x.name} url={x.url or ANTHROPIC_URL}")
+    sched = getattr(request.app.state, "scheduler", None)
+    if sched is not None and hasattr(sched, "apply_identity_schedule"):
+        try:
+            sched.apply_identity_schedule()
+        except Exception as e:
+            log.warning("Identity directory rebuild not registered", error=str(e))
+    if sched is not None and hasattr(sched, "apply_ai_question"):
+        # scheduled questions run only while AI chat is on
+        for q in _db(request).ai_schedules():
+            try:
+                sched.apply_ai_question(q["id"])
+            except Exception as e:
+                log.warning("Scheduled AI question not registered", schedule=q.get("id"), error=str(e))
     return {"status": "saved"}
 
 
@@ -419,7 +456,9 @@ def _link_calls(settings, server: str, calls) -> None:
             continue
         q = call_search(c, with_streams=False)
         if q is None:
-            if c.get("ok") and c.get("name") in MESSAGE_SEARCH_TOOLS and _arg_list((c.get("args") or {}).get("streams")):
+            if c.get("ok") and c.get("name") in MESSAGE_SEARCH_TOOLS and c.get("query_cut"):
+                c["link_note"] = "query_cut"
+            elif c.get("ok") and c.get("name") in MESSAGE_SEARCH_TOOLS and _arg_list((c.get("args") or {}).get("streams")):
                 c["link_note"] = "streams_by_name"
             continue
         # the streams go in Graylog's own `streams` parameter: its stream selector shows them (measured 7.2.2)
@@ -581,7 +620,8 @@ async def ai_chat(request: Request):
     except Exception as e:
         log.warning("AI chat retention prune failed", error=str(e))
     ctx = Ctx(settings=settings, db=db, server=srv, auth=ident.auth,
-              username=ident.username or user, channel="chat")
+              username=ident.username or user, channel="chat",
+              local_data=session_access(request.session, settings) != ACCESS_AI)
     ip = request.client.host if request.client else ""
     queue: asyncio.Queue = asyncio.Queue()
 
@@ -937,6 +977,218 @@ def ai_conversation_charts(request: Request, cid: int):
     return {"charts": SR.conversation_specs(conv["messages"]), "server": conv.get("server") or ""}
 
 
+# --- scheduled questions (1.39) ---------------------------------------------------------
+
+def _schedule_row(q: dict) -> dict:
+    from datetime import timezone
+    from glogarch.scheduler.scheduler import next_fire_time
+    from glogarch.security.runner import parse_db_ts
+    nxt = next_fire_time(q["cron"]) if q.get("enabled") else None
+    out = {k: q.get(k) for k in ("id", "name", "username", "server", "llm", "lang", "question", "cron", "recipients",
+                                  "last_status", "last_error", "last_conversation_id")}
+    out.update(notify=bool(q.get("notify")), pdf=bool(q.get("pdf")), enabled=bool(q.get("enabled")),
+               next_run=nxt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if nxt else None,
+               last_run_at=(parse_db_ts(q.get("last_run_at")).isoformat() + "Z" if q.get("last_run_at") else None))
+    return out
+
+
+def _apply_schedule(request: Request, sid: int, remove: bool = False) -> None:
+    sched = getattr(request.app.state, "scheduler", None)
+    if sched is None or not hasattr(sched, "apply_ai_question"):
+        return
+    try:
+        sched.remove_ai_question(sid) if remove else sched.apply_ai_question(sid)
+    except Exception as e:
+        log.warning("Scheduled AI question not (un)registered", schedule=sid, error=str(e))
+
+
+@router.get("/ai/schedules")
+def ai_schedules(request: Request):
+    """Every scheduled question (site-wide, like reports)."""
+    return {"schedules": [_schedule_row(q) for q in _db(request).ai_schedules()]}
+
+
+@router.post("/ai/schedules")
+async def ai_schedule_save(request: Request):
+    """Create (no id) or change one scheduled question. A change keeps the owner whose conversations
+    the runs become."""
+    from glogarch.ai.scheduled import ScheduleError, clean
+    settings = _settings(request)
+    db = _db(request)
+    body = await request.json() or {}
+    sid = body.get("id")
+    old = None
+    if sid is not None:
+        if not isinstance(sid, int) or isinstance(sid, bool) or not (old := db.ai_schedule(sid)):
+            return JSONResponse({"error": "Schedule not found"}, status_code=404)
+    try:
+        vals = clean(body, settings, old["username"] if old else _user(request))
+    except ScheduleError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    sid = db.ai_schedule_save(vals, sid)
+    _apply_schedule(request, sid)
+    _audit(request, "ai_schedule_saved",
+           f"id={sid} {'changed' if old else 'created'} name={vals['name'][:80]} server={vals['server']} "
+           f"cron={vals['cron']} pdf={vals['pdf']} recipients={len([r for r in vals['recipients'].split(',') if r])} "
+           f"notify={vals['notify']} enabled={vals['enabled']} question={vals['question'][:120]}")
+    return {"id": sid, "schedule": _schedule_row(db.ai_schedule(sid))}
+
+
+@router.delete("/ai/schedules/{sid}")
+def ai_schedule_delete(request: Request, sid: int):
+    db = _db(request)
+    q = db.ai_schedule(sid)
+    if not q:
+        return JSONResponse({"error": "Schedule not found"}, status_code=404)
+    _apply_schedule(request, sid, remove=True)
+    db.ai_schedule_delete(sid)
+    _audit(request, "ai_schedule_deleted", f"id={sid} name={q['name'][:80]}")
+    return {"deleted": sid}
+
+
+@router.post("/ai/schedules/{sid}/run")
+def ai_schedule_run(request: Request, sid: int):
+    """Runs it now, in the background (it holds the model for minutes); the list shows the result."""
+    from glogarch.ai import scheduled
+    db = _db(request)
+    q = db.ai_schedule(sid)
+    if not q:
+        return JSONResponse({"error": "Schedule not found"}, status_code=404)
+    if sid in scheduled._RUNNING:
+        return JSONResponse({"error": "This schedule is already running"}, status_code=409)
+    sched = getattr(request.app.state, "scheduler", None)
+    if sched is None or not hasattr(sched, "_run_ai_question"):
+        return JSONResponse({"error": "The scheduler is not running"}, status_code=503)
+    sched._run_ai_question(sid, source="manual")
+    _audit(request, "ai_schedule_run", f"id={sid} name={q['name'][:80]}")
+    return JSONResponse({"started": sid}, status_code=202)
+
+
+@router.get("/ai/messages/{mid}/false-positive")
+def ai_false_positive(request: Request, mid: int):
+    """What a "false positive" conclusion could suppress: the unresolved incidents of the answer's
+    server whose entity the answer names, and the other addresses it names. The page adds the
+    picked ones through POST /api/security/suppressions (validated and audited there)."""
+    from glogarch.ai.false_positive import candidates
+    from glogarch.web.routes.security import _SUPPRESS_DAYS, _with_link
+    db = _db(request)
+    m = db.ai_get_message(mid, _user(request))
+    if not m or m.get("role") != "assistant":
+        return JSONResponse({"error": "Message not found"}, status_code=404)
+    server = m.get("server") or ""
+    rows = []
+    for status in ("open", "acknowledged"):
+        got, _n = db.list_security_incidents(server=server or None, status=status, limit=500)
+        rows += got
+    rows.sort(key=lambda r: str(r.get("last_seen") or ""), reverse=True)
+    c = candidates(m, rows)
+    keep = ("id", "server", "detector", "detector_title", "entity", "severity", "status", "last_seen", "count")
+    return {"server": server, "days": list(_SUPPRESS_DAYS), "addresses": c["addresses"],
+            "incidents": [{k: v for k, v in _with_link(request, dict(i)).items() if k in keep} for i in c["incidents"]]}
+
+
+def _alert_queries(m: dict) -> list[dict]:
+    """The message searches of an answer an alert can be made from: the exact query and streams each
+    call searched (the same query "Open in Graylog" opens), one per distinct (query, streams)."""
+    from glogarch.ai.graylog_tools import call_search, call_streams
+    out, by_key = [], {}
+    for k, c in enumerate(m.get("calls") or []):
+        q = call_search(c, with_streams=False) if isinstance(c, dict) else None
+        streams = call_streams(c) if q is not None else None
+        if q is None or streams is None:
+            continue
+        args = c.get("args") or {}
+        fields = [str(g).split(":")[0] for g in (args.get("group_by") or []) if isinstance(g, str)]
+        if isinstance(args.get("field"), str):
+            fields.append(args["field"])
+        key = (q, tuple(streams))
+        if key not in by_key:          # the same search run several times: one entry, every field it was grouped by
+            by_key[key] = {"k": k, "tool": c.get("name"), "query": q, "streams": streams,
+                           "server": c.get("server") or m.get("server") or "", "fields": []}
+            out.append(by_key[key])
+        got = by_key[key]["fields"]
+        got += [f for f in fields if f and f != "timestamp" and f not in got]
+    for x in out:
+        x["fields"] = x["fields"][:8]
+    return out[:20]
+
+
+@router.get("/ai/messages/{mid}/alert")
+async def ai_alert_options(request: Request, mid: int):
+    """What an alert can be made from: the answer's searches, and (signed in to Graylog) the
+    notifications that may be attached."""
+    from glogarch.ai import gl_alert as A
+    settings = _settings(request)
+    m = _db(request).ai_get_message(mid, _user(request))
+    if not m or m.get("role") != "assistant":
+        return JSONResponse({"error": "Message not found"}, status_code=404)
+    queries = _alert_queries(m)
+    out = {"queries": queries, "notifications": None, "need_signin": False,
+           "limits": {"window_min": A.WINDOW_MIN, "every_min": A.EVERY_MIN}}
+    name = queries[0]["server"] if queries else (m.get("server") or "")
+    srv = next((s for s in settings.servers if s.name == name), None)
+    out["server"] = name
+    if srv is None or not queries:
+        return out
+    ident = gl_identity.get(request.session, srv.name)
+    if ident is None:
+        out["need_signin"] = True
+        return out
+    try:
+        out["notifications"] = await A.notifications(srv, ident.auth)
+    except Exception as e:
+        log.info("Graylog notifications not listed for an AI alert", server=srv.name, error=str(e)[:200])
+        out["notifications"] = []
+        out["notifications_error"] = sanitize(str(e))[:300]
+    return out
+
+
+@router.post("/ai/messages/{mid}/alert")
+async def ai_alert_create(request: Request, mid: int):
+    """Creates (never changes or deletes) one Graylog event definition from one search of this
+    answer, as the signed-in user's Graylog session."""
+    from glogarch.ai import gl_alert as A
+    from glogarch.web.routes.alerting import _web_url
+    settings = _settings(request)
+    m = _db(request).ai_get_message(mid, _user(request))
+    if not m or m.get("role") != "assistant":
+        return JSONResponse({"error": "Message not found"}, status_code=404)
+    body = await request.json() or {}
+    q = next((x for x in _alert_queries(m) if x["k"] == body.get("k")), None)
+    if q is None:
+        return JSONResponse({"error": "Pick one of the searches of this answer"}, status_code=400)
+    srv = next((s for s in settings.servers if s.name == q["server"]), None)     # exact name only
+    if srv is None:
+        return JSONResponse({"error": f"Graylog server {q['server']} is no longer configured"}, status_code=400)
+    try:
+        defn = A.definition(title=body.get("title"), query=q["query"], streams=q["streams"], op=str(body.get("op") or ">"),
+                            threshold=body.get("threshold"), window_min=body.get("window_min"),
+                            every_min=body.get("every_min"), group_by=str(body.get("group_by") or ""),
+                            notifications=[str(n) for n in (body.get("notifications") or [])][:A.MAX_NOTIFICATIONS],
+                            description=str(body.get("description") or ""))
+    except A.AlertError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    ident = gl_identity.get(request.session, srv.name)
+    if ident is None:
+        return JSONResponse({"error": "Sign in to Graylog to continue", "need_signin": True,
+                             "server": srv.name}, status_code=403)
+    enable = body.get("enable") is True
+    try:
+        did = await A.create(srv, ident.auth, defn, enable)
+    except Exception as e:
+        log.info("Graylog alert from an AI answer failed", server=srv.name, error=str(e)[:300])
+        _audit(request, "ai_graylog_alert_failed",
+               f"message={mid} server={srv.name} graylog_user={ident.username} error={sanitize(str(e))[:200]}")
+        return JSONResponse({"error": sanitize(str(e))[:400]}, status_code=502)
+    cfg = defn["config"]
+    _audit(request, "ai_graylog_alert_created",
+           f"message={mid} server={srv.name} graylog_user={ident.username} definition={did} enabled={enable} "
+           f"condition=count{cfg['conditions']['expression']['expr']}{cfg['conditions']['expression']['right']['value']} "
+           f"window={cfg['search_within_ms'] // 60000}m every={cfg['execute_every_ms'] // 60000}m "
+           f"group_by={','.join(cfg['group_by']) or '-'} notifications={len(defn['notifications'])} title={defn['title'][:80]}")
+    return {"id": did, "enabled": enable, "url": _web_url(srv.url) + f"/alerts/definitions/{did}"}
+
+
 @router.post("/ai/messages/{mid}/graylog-dashboard")
 async def ai_graylog_dashboard(request: Request, mid: int):
     """Creates (never changes or deletes) one Graylog dashboard from the picked
@@ -1059,7 +1311,8 @@ async def ai_summary_pdf(request: Request, cid: int):
     while len(_SUMMARY_JOBS) > 200:
         _SUMMARY_JOBS.pop(next(iter(_SUMMARY_JOBS)))
     ctx = Ctx(settings=settings, db=db, server=srv, auth=ident.auth if ident else ("", ""),
-              username=(ident.username if ident else "") or user, channel="chat")
+              username=(ident.username if ident else "") or user, channel="chat",
+              local_data=session_access(request.session, settings) != ACCESS_AI)
     _audit(request, "ai_summary_pdf", f"conversation={cid} server={srv.name} llm={cfg.name} charts={len(specs)} lang={lang}")
 
     def _run():

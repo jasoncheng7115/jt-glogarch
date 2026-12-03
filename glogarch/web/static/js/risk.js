@@ -66,6 +66,29 @@ function assetTag(a) {
     return ` <span class="asset-tag asset-crit-${esc(a.criticality)}" title="${esc(t('asset_th_crit'))}: ${esc(t('asset_crit_' + a.criticality))}">${icon('server', 11)} ${esc(a.name || a.value)}</span>`;
 }
 
+// jt-ipam's record of an incident address (1.39): host / device with every kept field in the
+// tooltip, or "not registered" for an internal address jt-ipam does not know
+const IPAM_TIP_FIELDS = ['hostname', 'device', 'device_kind', 'owner', 'customer', 'description', 'subnet',
+    'subnet_description', 'switch_port', 'state', 'effective_status', 'mac_vendor', 'os_guess'];
+
+function ipamTag(m) {
+    if (!m || typeof m !== 'object') return '';
+    if (!m.found) {
+        return m.internal ? ` <span class="ipam-tag ipam-unreg" title="${esc(t('ipam_unreg_tip'))}">${icon('warning', 11)} ${esc(t('ipam_unreg'))}</span>` : '';
+    }
+    const tip = IPAM_TIP_FIELDS.filter(k => m[k]).map(k => `${t('ipam_f_' + k)}: ${m[k]}`).join('\n');
+    const name = m.hostname || m.device || m.subnet || '';
+    const exp = m.exposed ? ` <span class="ipam-tag ipam-unreg" title="${esc(t('ipam_exposed_tip').replace('{p}', (m.ports || []).join(', ') || '—'))}">${icon('warning', 11)} ${esc(t('ipam_exposed'))}</span>` : '';
+    return ` <span class="ipam-tag" title="jt-ipam\n${esc(tip)}">${icon('server', 11)} ${esc(name)}${m.switch_port ? ` · ${esc(m.switch_port)}` : ''}</span>${exp}`;
+}
+
+// the person an account entity is (identity/): saved name or account, and how many names they have here
+function personTag(p) {
+    if (!p || typeof p !== 'object' || !p.label) return '';
+    const tip = t('id_person_tip').replace('{n}', formatNumber(p.names || 0)) + ((p.fields || []).length ? '\n' + p.fields.join(', ') : '');
+    return ` <span class="ipam-tag person-tag" title="${esc(tip)}">${icon('user', 11)} ${esc(p.label)}${p.names > 1 ? ` · ${esc(t('id_person_names').replace('{n}', formatNumber(p.names)))}` : ''}</span>`;
+}
+
 function riskFactor(f) {
     const label = {severity: t('sec_sev_' + f.v), external: t('sec_external'),
                    asset: t('risk_f_asset').replace('{c}', t('asset_crit_' + f.v)),

@@ -407,11 +407,31 @@ def _convert(rule: dict, field_map: dict | None = None) -> str:
         if p.i != len(p.t):
             raise SigmaError(f"cannot read the condition after {' '.join(p.t[:p.i])!r}")
         out.append(q)
-    return out[0] if len(out) == 1 else "(" + " OR ".join(out) + ")"
+    q = out[0] if len(out) == 1 else "(" + " OR ".join(out) + ")"
+    scope = logsource_scope(rule, field_map)
+    return " AND ".join([f"({x})" for x in scope] + [q]) if scope else q
+
+
+_LOGSOURCE_KEY = re.compile(r"logsource:(product|service|category):[A-Za-z0-9_.\-]{1,80}")
+
+
+def logsource_scope(rule: dict, field_map: dict | None) -> list[str]:
+    """The site's Graylog queries for a rule's logsource (product / service / category), from
+    field-map lines `logsource:product:windows = <query>`. None set = the rule runs on everything,
+    as before 1.39."""
+    ls = rule.get("logsource") if isinstance(rule.get("logsource"), dict) else {}
+    out = []
+    for k in ("product", "service", "category"):
+        v = ls.get(k)
+        q = (field_map or {}).get(f"logsource:{k}:{str(v).lower()}") if v else None
+        if q:
+            out.append(q)
+    return out
 
 
 def parse_field_map(text: str) -> tuple[dict, list[str]]:
-    """Lines `SigmaField=graylog_field` (# comments) -> (map, errors)."""
+    """Lines `SigmaField=graylog_field` and `logsource:product:windows = <Graylog query>` (# comments)
+    -> (map, errors)."""
     out, errors = {}, []
     for n, ln in enumerate(str(text or "").splitlines(), 1):
         ln = ln.strip()
@@ -421,6 +441,13 @@ def parse_field_map(text: str) -> tuple[dict, list[str]]:
             errors.append(f"line {n}: expected SigmaField=graylog_field")
             continue
         a, b = (x.strip() for x in ln.split("=", 1))
+        if a.lower().startswith("logsource:"):
+            a = a.lower()
+            if not _LOGSOURCE_KEY.fullmatch(a) or not b or len(b) > 1000:
+                errors.append(f"line {n}: write logsource:product|service|category:<name> = <Graylog query>")
+                continue
+            out[a] = b
+            continue
         if not _FIELD.match(a) or not _FIELD.match(b):
             errors.append(f"line {n}: field names may use letters, digits and _ . @ -")
             continue

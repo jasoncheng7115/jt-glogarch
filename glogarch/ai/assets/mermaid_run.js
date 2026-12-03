@@ -69,6 +69,34 @@
     }
 
     var FIXES = [fixEscapedQuotes, fixTimeColons, quoteLabels];
+
+    // a label starting with a list marker ("1. Check", "- review") is read by Mermaid 11 as Markdown and drawn
+    // as "Unsupported markdown: list" (no error is raised). A no-break space after the marker looks the same and
+    // is not a list (measured with the bundled 11.4.1; #46; entities are not decoded at securityLevel strict).
+    var LIST_LABEL = /(^|["\[({|>]\s*)(\d{1,3}[.)]|[-*+])[ \t]+(?=\S)/g;
+    function fixListLabels(src) {
+        var lines = src.split('\n'), changed = false;
+        for (var i = 1; i < lines.length; i++) {
+            if (SKIP.test(lines[i])) continue;
+            var fixed = lines[i].replace(LIST_LABEL, function (s, a, m) { changed = true; return a + m + '\u00a0'; });
+            lines[i] = fixed;
+        }
+        return changed ? lines.join('\n') : null;
+    }
+    var UNSUPPORTED = /Unsupported markdown/;
+
+    // a flowchart wider than the place it is shown in is squeezed until its text cannot be read (a left-to-right
+    // chain in the narrow preview pane): drawn the other way round too, and the narrower drawing kept
+    var DIR = /^(\s*(?:flowchart|graph)\s+)(LR|RL|TD|TB|BT)\b/im;
+    function turned(src) {
+        var m = DIR.exec(src);
+        if (!m) return null;
+        return src.replace(DIR, m[1] + (/^(LR|RL)$/i.test(m[2]) ? 'TD' : 'LR'));
+    }
+    function natWidth(svg) {
+        var m = /viewBox="[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)"/.exec(svg || '');
+        return m ? parseFloat(m[1]) : 0;
+    }
     var n = 0;
 
     async function draw(src) {
@@ -109,6 +137,21 @@
                 var again = await draw(cand);
                 cur = cand;
                 if (!again.error) { got = again; used = true; }
+            }
+            if (!got.error && UNSUPPORTED.test(got.svg)) {
+                var lc = fixListLabels(cur);
+                if (lc) {
+                    var lg = await draw(lc);
+                    if (!lg.error && !UNSUPPORTED.test(lg.svg)) { got = lg; used = true; }
+                }
+            }
+            if (!got.error) {
+                var room = Math.max(200, (el.getBoundingClientRect().width || document.documentElement.clientWidth) - 8);
+                var w0 = natWidth(got.svg), other = turned(cur);
+                if (other && w0 > room * 1.15) {
+                    var alt = await draw(other);
+                    if (!alt.error && natWidth(alt.svg) && natWidth(alt.svg) < w0) { got = alt; cur = other; }
+                }
             }
             if (got.error) {
                 failBox(el, src, first);

@@ -159,10 +159,15 @@ async function secLoadOverview() {
     if (!document.getElementById('sec-settings').classList.contains('hidden')) secRenderSettings();
 }
 
+// the whole list is sorted on the server, then paged (sorting the rows on screen sorted one page)
+function secSortBy(key, dir) { _sec.sort = {key, dir}; secLoad(0); }
+
 async function secLoad(page) {
     if (typeof page === 'number') _sec.offset = Math.max(0, page) * _sec.limit;
     else _sec.offset = 0;
-    const q = new URLSearchParams({..._secFilters(), limit: _sec.limit, offset: _sec.offset});
+    const sort = _sec.sort || {key: 'last_seen', dir: 'desc'};
+    const q = new URLSearchParams({..._secFilters(), limit: _sec.limit, offset: _sec.offset, sort: sort.key, order: sort.dir});
+    syncSortHeader(document.querySelector('.sec-inc-table'), sort.key, sort.dir);
     secLoadDetectors();
     const d = await fetchJSON(`${API}/security/incidents?${q}`);
     const tb = document.getElementById('sec-tbody');
@@ -210,7 +215,7 @@ function secRow(i) {
     return `<tr class="sec-row sec-row-${esc(i.severity)}">
         <td class="sec-sev-cell">${secSevBadge(i.severity)}</td>
         <td class="sec-det"><span class="sec-det-name">${esc(secDetTitle(i.detector, i.detector_title))}</span>${secAttackChips(i.attack)}</td>
-        <td class="sec-entity"><code>${esc(i.entity)}</code>${ext}${isNew}${assetTag(i.asset)}${tiTags(i.threat_intel)}<div class="text-muted fs-08">${esc(i.entity_field)}</div>${(i.cases || []).map(c => `<button type="button" class="case-badge" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}">${icon('log', 12)} #${esc(String(c.id))} ${esc(t('case_st_' + c.status))}</button>`).join('')}</td>
+        <td class="sec-entity"><code>${esc(i.entity)}</code>${ext}${isNew}${assetTag(i.asset)}${typeof ipamTag === 'function' ? ipamTag((i.metrics || {}).ipam) : ''}${typeof personTag === 'function' ? personTag((i.metrics || {}).person) : ''}${tiTags(i.threat_intel)}<div class="text-muted fs-08">${esc(i.entity_field)}</div>${(i.cases || []).map(c => `<button type="button" class="case-badge" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}">${icon('log', 12)} #${esc(String(c.id))} ${esc(t('case_st_' + c.status))}</button>`).join('')}</td>
         <td>${secStats(i.metrics)}<div class="text-muted fs-08">${esc(t('sec_peak').replace('{n}', formatNumber(i.peak_count)))} · ${esc(t('sec_runs').replace('{n}', formatNumber(i.runs)))}</div></td>
         <td>${secDT(i.first_seen)}</td>
         <td>${secDT(i.last_seen)}</td>
@@ -452,6 +457,7 @@ function secRenderSettings() {
         <p class="text-muted fs-085">${esc(t('sec_settings_help'))}</p>
         <div class="sec-set">
         ${group(t('sec_grp_schedule'), t('sec_grp_schedule_d'), `${sw('sec-s-enabled', s.enabled, t('sec_s_enabled'))}
+            <p class="sec-set-offnote${s.enabled ? ' is-hidden' : ''}" id="sec-s-offnote">${icon('info', 14)}<span>${esc(t('sec_s_off_note'))}</span></p>
             <div class="sec-set-grid">
                 ${fld(t('al_server'), `<select id="sec-s-server">${servers}</select>`)}
                 ${fld(t('sec_s_interval'), num('sec-s-interval', s.interval_minutes, 5, 1440))}
@@ -466,6 +472,8 @@ function secRenderSettings() {
                 ${fld(t('sec_s_new_days'), num('sec-s-newdays', s.new_days, 1, 365))}
                 ${fld(t('sec_s_retention'), num('sec-s-retention', s.retention_days, 7, 3650))}
                 ${fld(t('sec_s_exclude'), `<input type="text" id="sec-s-exclude" value="${esc(s.exclude_query)}" placeholder="${esc(t('sec_exclude_ph'))}">`, 'sec-set-wide')}
+                ${fld(t('sec_s_internal_domains'), `<input type="text" id="sec-s-intdom" maxlength="1000" value="${esc((s.internal_domains || []).join(', '))}" placeholder="corp.example, corp.local">
+                    <div class="sec-set-note">${esc(t('sec_s_internal_domains_note'))}</div>`, 'sec-set-wide')}
             </div>`)}
         ${group(t('sec_grp_ai'), t(aiOn ? 'sec_s_ai_note' : 'sec_s_ai_off'), `${sw('sec-s-ai-auto', s.ai_auto, t('sec_s_ai_auto'))}
             <div class="sec-set-grid">
@@ -502,6 +510,9 @@ const SEC_NEEDS = {
 };
 
 function secApplyNeeds() {
+    // with the schedule off, say that Run now still uses the rest of the form
+    const sched = document.getElementById('sec-s-enabled'), note = document.getElementById('sec-s-offnote');
+    if (sched && note) note.classList.toggle('is-hidden', sched.checked);
     for (const [sw, deps] of Object.entries(SEC_NEEDS)) {
         const box = document.getElementById(sw);
         if (!box) continue;
@@ -563,6 +574,7 @@ async function secSaveSettings() {
         new_days: n('sec-s-newdays'),
         retention_days: n('sec-s-retention'),
         exclude_query: v('sec-s-exclude'),
+        internal_domains: String(v('sec-s-intdom') || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^\.+|\.+$/g, '')).filter(Boolean),
         ai_auto: document.getElementById('sec-s-ai-auto').checked,
         ai_auto_min_severity: v('sec-s-ai-min'),
         ai_auto_max_per_run: n('sec-s-ai-max'),

@@ -37,7 +37,7 @@ def hero():
 
 def arch():
     L = lambda *a: a  # noqa: E731
-    d = D(1200, 720, L("System architecture", "系統架構", "システム構成"))
+    d = D(1200, 800, L("System architecture", "系統架構", "システム構成"))
     d.group(20, 118, 870, 440, L("jt-glogarch.service: one process, user jt-glogarch", "jt-glogarch.service：單一程序，以 jt-glogarch 使用者執行", "jt-glogarch.service：1 つのプロセス、jt-glogarch ユーザー"))
     # callers
     d.box(40, 20, 180, 60, "ext", L("Administrators", "管理者", "管理者"), L("browser, Graylog account", "瀏覽器，Graylog 帳號", "ブラウザ、Graylog アカウント"))
@@ -51,7 +51,7 @@ def arch():
     for i, (title, sub) in enumerate([
         (L("Verify and cleanup", "驗證與清理", "検証とクリーンアップ"), L("parallel SHA256, retention", "平行 SHA256、保留期", "並列 SHA256、保持期間")),
         (L("Security runner", "資安分析", "セキュリティ分析"), L("detectors · Sigma", "偵測項目・Sigma", "検知・Sigma")),
-        (L("AI chat", "智慧問答", "AI チャット"), L("model rounds · tools", "模型回合・工具", "モデルの往復・ツール")),
+        (L("AI chat", "智慧問答", "AI チャット"), L("tools · identities", "工具・身分對照", "ツール・ID 対応")),
         (L("Importer", "匯入", "インポート"), L("preflight · GELF · Bulk", "預檢・GELF・Bulk", "事前チェック・GELF・Bulk")),
         (L("Exporter", "匯出", "エクスポート"), L("API · OpenSearch Direct", "API・OpenSearch Direct", "API・OpenSearch Direct"))]):
         d.box(40 + i * 170, 270, 150, 62, "svc", title, sub)
@@ -75,6 +75,7 @@ def arch():
     d.box(940, 428, 240, 58, "ext", L("LLM servers", "LLM 伺服器", "LLM サーバー"), L("OpenAI-compatible · Claude API", "OpenAI 相容・Claude API", "OpenAI 互換・Claude API"))
     d.box(940, 530, 240, 58, "ext", L("Notification channels", "通知管道", "通知チャネル"), L("Telegram · Slack · e-mail …", "Telegram・Slack・Email…", "Telegram・Slack・メール…"))
     d.box(940, 632, 240, 58, "ext", L("Public feeds", "公開來源", "公開フィード"), L("SigmaHQ · Spamhaus · Tor · abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch"), dash=True)
+    d.box(940, 734, 240, 58, "ext", L("jt-ipam", "jt-ipam", "jt-ipam"), L("hosts, networks · read-only MCP", "主機與網段・唯讀 MCP", "ホストとネットワーク・読み取り専用 MCP"), dash=True)
     # edges
     d.edge("M130,80 L130,150", "main", L("HTTPS 8990", "HTTPS 8990", "HTTPS 8990"), 136, 120, anchor="start")
     d.edge("M775,80 L775,150", "", L("Graylog token", "Graylog token", "Graylog トークン"), 781, 120, anchor="start")
@@ -91,6 +92,7 @@ def arch():
     d.edge("M455,332 L455,376 L920,376 L920,456 L940,456", "", L("chat completions", "對話請求", "チャット要求"), 700, 370, w=150)
     d.edge("M870,428 L906,428 L906,558 L940,558", "", L("send", "送出", "送信"), 900, 530, anchor="end")
     d.edge("M625,458 L625,500 L924,500 L924,660 L940,660", "dash", L("download, when enabled", "下載（啟用時）", "ダウンロード（有効時）"), 760, 494, w=160)
+    d.edge("M360,316 L370,316 L370,608 L932,608 L932,762 L940,762", "dash", L("whose IP, when on", "位址是誰（啟用時）", "アドレスの持ち主（有効時）"), 842, 602, w=170)
     for x in (170, 460, 750):
         d.edge(f"M{x},558 L{x},618", "data", both=True)
     d.text(466, 594, L("read / write", "讀取/寫入", "読み書き"), "el", anchor="start", into=d.labels)
@@ -119,6 +121,8 @@ def arch():
                      "毎日のディスク見通し確認、04:45 の Data Node 証明書更新"),
                    t("Security analysis, weekly summary, threat intelligence and SigmaHQ refresh, only when enabled", "資安分析、每週摘要、威脅情資與 SigmaHQ 更新（僅在啟用時）",
                      "セキュリティ分析・週次サマリー・脅威情報と SigmaHQ の更新（有効時のみ）"),
+                   t("Identity directory daily while AI chat is on; jt-ipam subnets daily when connected", "智慧問答開啟時每天重建身分對照；連接 jt-ipam 時每天同步網段",
+                     "AI チャット有効時は ID 対応を毎日作成、jt-ipam 接続時はサブネットを毎日同期"),
                    t("Registered at start and again whenever their settings are saved", "服務啟動時註冊，設定儲存後也會重新註冊",
                      "起動時と、設定を保存するたびに登録し直します")]),
     ]
@@ -346,9 +350,9 @@ def bounds():
         t("Alerting: your chosen notifications, previewed, undoable",
           "告警：您選定的事件通知；以您的身分、先預覽、可復原",
           "アラート：選んだ通知を、あなたとして変更（取り消し可）"),
-        t("Packs you install or remove; dashboards from an AI answer",
-          "您安裝或移除的內容套件，及從 AI 答案建立的看板",
-          "導入・削除したパックと、回答から作ったダッシュボード"),
+        t("Packs you install or remove; dashboards and alerts from an AI answer",
+          "您安裝或移除的內容套件，及從 AI 答案建立的看板與告警",
+          "導入・削除したパックと、回答から作ったダッシュボードとアラート"),
         t("Clearing an import target: only after you type its prefix",
           "清空匯入目標索引集：須輸入前置碼，不刪寫入索引",
           "インポート先の消去：プレフィックス入力後のみ"),

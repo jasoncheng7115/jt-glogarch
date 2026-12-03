@@ -1,0 +1,45 @@
+{
+ "_note": "YouTube ids per demo video; a video without an English id is not shown",
+ "videos": [
+  {
+   "key": "trail",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "pve",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "mail",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "intrusion",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "outage",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "hardware",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "accounts",
+   "en": "",
+   "zh-TW": ""
+  },
+  {
+   "key": "network",
+   "en": "",
+   "zh-TW": ""
+  }
+ ]
+}

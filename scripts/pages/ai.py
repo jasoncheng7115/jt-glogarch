@@ -1,6 +1,7 @@
 """ai.html: the AI chat in depth, with how to use it, on a page of its own with more and clearer
 screenshots. Screenshots are taken on the demo stack at twice the pixel density and shown
 uncropped (`bigshot`); tool names come from the web UI's own i18n.js so the page says what the UI says."""
+import json
 import os
 import re
 
@@ -28,6 +29,7 @@ SECTIONS = (("what", "an_what", ("What it does", "能做什麼", "できるこ�
             ("setup", "an_setup", ("Set up", "開始使用", "設定")),
             ("ask", "an_ask", ("Asking", "怎麼問", "質問のしかた")),
             ("read", "an_read", ("Reading an answer", "看懂答案", "回答の読み方")),
+            ("people", "an_people", ("People and hosts", "人員與主機", "人とホスト")),
             ("outputs", "an_out", ("Taking it further", "延伸運用", "回答の活用")),
             ("manage", "an_manage", ("Conversations", "對話管理", "会話の管理")),
             ("mcp", "an_mcp", ("MCP", "MCP", "MCP")),
@@ -412,6 +414,78 @@ def read():
                      "数字はすべて Graylog から来ており、どれも Graylog で確かめられます。"), body, alt=True)
 
 
+VIDEO_TITLES = {
+    "trail": ("One user's trail across systems", "跨系統的人員行為軌跡", "システムをまたぐ人物の行動"),
+    "pve": ("PVE cluster troubleshooting", "PVE 叢集故障查修", "PVE クラスタの障害調査"),
+    "mail": ("Mail troubleshooting", "郵件問題查修", "メールの障害調査"),
+    "intrusion": ("Suspicious logins and attacks", "可疑登入與攻擊", "不審なログインと攻撃"),
+    "outage": ("Service outage", "服務中斷", "サービス停止"),
+    "hardware": ("Hardware faults and OOM", "硬體與 OOM 異常", "ハードウェア障害と OOM"),
+    "accounts": ("Password spraying and accounts", "密碼噴灑與帳號", "パスワードスプレーとアカウント"),
+    "network": ("Firewall and port scans", "防火牆與掃描", "ファイアウォールとスキャン"),
+}
+
+
+def videos():
+    """Demo videos on YouTube, ids in scripts/pages/videos.json; nothing until an id is filled in."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "videos.json"), encoding="utf-8") as fh:
+            items = [v for v in json.load(fh).get("videos", []) if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", v.get("en") or "")]
+    except (OSError, ValueError):
+        items = []
+    if not items:
+        return ""
+    cards = []
+    for v in items:
+        en, zh, ja = VIDEO_TITLES.get(v["key"], (v["key"],) * 3)
+        zid = v.get("zh-TW") if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", v.get("zh-TW") or "") else ""
+        cards.append(f'<div class="outcard"><h3>{t(en, zh, ja)}</h3><div class="yt"><iframe loading="lazy" title="{en}" '
+                     f'data-yt-en="{v["en"]}"{f" data-yt-zh={chr(34)}{zid}{chr(34)}" if zid else ""} '
+                     f'allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div></div>')
+    return section("videos", t("Demo videos", "示範影片", "デモ動画"),
+                   t("Real questions on invented demo data: what was asked, what Graylog was asked, and the answer.",
+                     "以虛構的示範資料實際發問：問了什麼、向 Graylog 查了什麼，以及得到的答案。",
+                     "架空のデモデータで実際に質問：何を聞き、Graylog に何を問い合わせ、どう答えたか。"),
+                   f'<div class="outcards">{"".join(cards)}</div>', alt=True)
+
+
+def people():
+    ident = ticks([
+        t("<b>One person, every name.</b> A person is <code>jason</code> in LDAP, <code>jason@example.com</code> in mail, <code>EXAMPLE\\jason</code> in Windows and only a UUID in Nextcloud. jt-glogarch learns this from your own logs and searches all of them when the model searches one.",
+          "<b>一個人，所有名稱。</b>同一個人在 LDAP 是 <code>jason</code>、郵件是 <code>jason@example.com</code>、Windows 是 <code>EXAMPLE\\jason</code>，在 Nextcloud 只是一串 UUID。jt-glogarch 從您自己的記錄學到這些對應，模型查其中一個時會一起查全部。",
+          "<b>1 人のすべての名前。</b>同じ人が LDAP では <code>jason</code>、メールでは <code>jason@example.com</code>、Windows では <code>EXAMPLE\\jason</code>、Nextcloud では UUID だけ、ということがあります。jt-glogarch は自分のログからこの対応を学び、モデルがひとつを検索するとすべてを検索します。"),
+        t("<b>Read from your setup, not guessed.</b> Fields are found by name in each product's convention; a UUID and its display name are linked only where your own pipeline rules look one up from the other. Fields that merely appear together, such as who acted and who it was done to, are never merged.",
+          "<b>從您的設定讀出，不是猜的。</b>依各產品的欄位命名找出代表人的欄位；UUID 與顯示名稱只在您自己的管線規則有用 lookup 對應時才連起來。只是同時出現的欄位（例如操作者與被操作者）不會被合併。",
+          "<b>推測ではなく設定から読み取ります。</b>各製品の命名規則で人を表すフィールドを見つけ、UUID と表示名はご自身のパイプラインルールが lookup で対応付けている場合だけつなぎます。操作した人と操作された人のように同時に現れるだけのフィールドは結び付けません。"),
+        t("<b>Never a namesake.</b> <code>jason</code> does not match <code>jason2</code>, a <code>jason</code> at another company's domain, or a mail bounce address. Each step shows the names it added, and Security → Identities lets you confirm, reject or add names.",
+          "<b>不會混進同名的人。</b><code>jason</code> 不會比對到 <code>jason2</code>、其他公司網域的 <code>jason</code> 或郵件退信位址。每個查詢步驟都列出加入了哪些名稱，也可以在「資安事件 → 身分對照」確認、拒絕或補上名稱。",
+          "<b>同名の別人は含めません。</b><code>jason</code> は <code>jason2</code>、他社ドメインの <code>jason</code>、メールのバウンスアドレスには一致しません。各ステップに追加した名前を表示し、「セキュリティ → ID 対応」で確認・拒否・追加ができます。"),
+    ])
+    hosts = ticks([
+        t("<b>jt-ipam, when connected.</b> An internal address in a log becomes a host: its name, owner, switch port and whether it can be reached from the internet. Ask “which computer is 10.0.20.55 and where is it?” and the answer comes from jt-ipam.",
+          "<b>連接 jt-ipam 時。</b>記錄中的內網位址會對應到主機：名稱、負責人、交換器埠，以及是否可從網際網路連到。直接問「10.0.20.55 是哪台電腦、在哪裡？」，答案就來自 jt-ipam。",
+          "<b>jt-ipam に接続しているとき。</b>ログ中の内部アドレスがホストになります：名前、担当者、スイッチポート、インターネットから到達できるか。「10.0.20.55 はどのコンピューターで、どこにありますか？」と聞けば jt-ipam から答えます。"),
+        t("<b>Your own networks.</b> jt-ipam's subnets, your own public ranges included, count as internal in incidents; incidents name the host and the person behind an account.",
+          "<b>自己的網段。</b>jt-ipam 的網段（包括自有的公有 IP 段）在資安事件中視為內部；事件也會標出主機，以及帳號背後是哪個人。",
+          "<b>自社のネットワーク。</b>jt-ipam のサブネット（自社のパブリック範囲を含む）はインシデントで内部として扱い、ホストやアカウントの背後の人物も表示します。"),
+        t("<b>Read-only and off by default.</b> A key that can change data in jt-ipam is refused, and jt-ipam data is not sent to an LLM outside your network unless you allow it.",
+          "<b>唯讀，預設關閉。</b>可以異動 jt-ipam 資料的金鑰會被拒絕；除非您允許，jt-ipam 的資料不會送給內部網路以外的 LLM。",
+          "<b>読み取り専用で既定は無効。</b>jt-ipam のデータを変更できるキーは拒否し、許可しない限り jt-ipam のデータを社外の LLM に送りません。"),
+        t("<b>AI chat for more people.</b> Graylog roles or users can be allowed AI chat only: they see that page, search with their own Graylog account and get only what Graylog lets them read.",
+          "<b>讓更多人使用智慧問答。</b>可以指定 Graylog 角色或帳號只能使用智慧問答：他們只看得到這一頁，用自己的 Graylog 帳號查詢，只取得 Graylog 允許他們讀取的資料。",
+          "<b>より多くの人に AI チャットを。</b>Graylog のロールやユーザーを AI チャット専用にできます。そのページだけが表示され、自分の Graylog アカウントで検索し、Graylog が許可したデータだけを得ます。"),
+    ])
+    body = (f'<div class="two top"><div><h3>{t("One person across systems", "跨系統的同一個人", "システムをまたぐ同じ人")}</h3>{ident}</div>'
+            f'<div><h3>{t("Who an address is", "位址是誰", "アドレスの持ち主")}</h3>{hosts}</div></div>'
+            + bigshot("ai_identity", t("Security → Identities: one name tried, every name found (a Nextcloud UUID through the site's own lookup), the fields per input, and a suggestion to confirm",
+                                       "資安事件 → 身分對照：試查一個名稱就列出所有名稱（Nextcloud 的 UUID 透過本站自己的 lookup 對應），各來源的身分欄位，以及待確認的建議",
+                                       "セキュリティ → ID 対応：ひとつの名前ですべての名前を表示（Nextcloud の UUID はサイト自身の lookup で対応）、入力ごとの ID フィールド、確認待ちの候補")))
+    return section("people", t("People and hosts", "人員與主機", "人とホスト"),
+                   t("Following one person's trail across systems, and turning internal addresses into hosts.",
+                     "跨系統追蹤同一個人的行為軌跡，並把內網位址對應到主機。",
+                     "システムをまたいで 1 人の行動を追い、内部アドレスをホストに結び付けます。"), body)
+
+
 def outputs():
     items = [
         ("ai_dashboard", t("A Graylog dashboard", "Graylog 看板", "Graylog ダッシュボード"),
@@ -586,6 +660,6 @@ def build():
     desc = reg("desc_ai", "jt-glogarch's AI chat in depth: how it queries Graylog, the tools, setting it up, asking, reading an answer, dashboards, PDFs, cases, MCP and security.",
                "深入介紹 jt-glogarch 智慧問答：如何查詢 Graylog、工具、設定、發問、看懂答案、看板、PDF、調查案件、MCP 與安全。",
                "jt-glogarch の AI チャットを詳しく：Graylog への問い合わせ方、ツール、設定、質問、回答の読み方、ダッシュボード、PDF、ケース、MCP、安全性。")
-    body = (header(nav(), home_link=True) + hero() + what() + how() + tools() + setup() + ask() + read() + outputs() + manage()
+    body = (header(nav(), home_link=True) + hero() + what() + videos() + how() + tools() + setup() + ask() + read() + people() + outputs() + manage()
             + mcp() + safety() + models() + faq() + dialogs() + footer())
     return page(title, desc, body, "ai")

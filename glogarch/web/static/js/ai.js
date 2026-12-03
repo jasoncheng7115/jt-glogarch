@@ -158,8 +158,11 @@ async function aiInit() {
     document.addEventListener('langchange', _aiEnterHint);
     await aiLoadStatus();
     await aiLoadConvs();
-    await _aiLoadIncidents();
+    if (!_aiAccess().ai_only) await _aiLoadIncidents();   // incidents are not an AI-chat-only login's to read
     aiRenderThread();
+    // a link in a scheduled question's notification (?c=<conversation id>)
+    const cq = new URLSearchParams(window.location.search).get('c');
+    if (cq && /^\d+$/.test(cq)) await aiOpenConv(Number(cq));
     // from the Security Incidents page: "Ask in AI chat" (?incident=<id>)
     const inc = new URLSearchParams(window.location.search).get('incident');
     if (inc && /^\d+$/.test(inc)) {
@@ -174,6 +177,8 @@ async function aiLoadStatus() {
     if (!d || d.error) { aiMsg(d && d.error, 'err'); return; }
     _ai.status = d;
     _ai.server = d.server;
+    const sb = document.getElementById('ai-settings-btn');
+    if (sb) sb.classList.toggle('is-hidden', _aiAccess().ai_only);
     const s = d.settings;
     // left: what answers (state, model, where the LLM is); right: whose Graylog it reads
     const left = [s.enabled
@@ -252,7 +257,7 @@ function aiUseExample(n) {
 // Prompt ideas: common, useful questions by topic plus a few tips on asking. A click puts the
 // text in the box (not sent: the user changes the host, account or range first).
 const AI_TIPS = [
-    ['sec', 'shield', 5], ['ops', 'server', 5], ['chart', 'report', 5], ['doc', 'page', 4]];
+    ['sec', 'shield', 5], ['trail', 'user', 4], ['ops', 'server', 5], ['chart', 'report', 5], ['doc', 'page', 4]];
 const AI_TIPS_HOW = 4;
 
 function aiTipsOpen() {
@@ -271,7 +276,7 @@ function aiTipsOpen() {
 function aiTipsClose() { document.getElementById('ai-tips-modal').style.display = 'none'; }
 
 function aiTipUse(key) {
-    if (!/^(sec|ops|chart|doc)[1-9]$/.test(String(key))) return;
+    if (!/^(sec|trail|ops|chart|doc)[1-9]$/.test(String(key))) return;
     const inp = document.getElementById('ai-input');
     inp.value = t('ai_tip_' + key);
     aiTipsClose();
@@ -418,7 +423,7 @@ function aiRenderHead() {
            <button type="button" class="btn-secondary btn-sm" data-act="aiRenameCancel">${esc(t('btn_cancel'))}</button>`
         : `<span class="ai-head-title" title="${esc(c.title || '')}">${esc(c.title || '—')}</span>
            ${c.server ? `<span class="ai-head-server" title="${esc(t('al_server'))}">${icon('server', 12)}${esc(c.server)}</span>` : ''}
-           <span class="ai-head-acts">${b('aiRenameStart', 'edit', 'ai_rename')}${b('aiExportConv', 'download', 'ai_export')}${(c.messages || []).some(m => m.role === 'assistant' && m.id) ? b('aiSummaryDialog', 'page', 'ai_summary_btn') + b('aiCaseDialog', 'log', 'ai_case_btn') : ''}</span>`;
+           <span class="ai-head-acts">${b('aiRenameStart', 'edit', 'ai_rename')}${_aiAccess().export ? b('aiExportConv', 'download', 'ai_export') : ''}${(c.messages || []).some(m => m.role === 'assistant' && m.id) ? (_aiAccess().export ? b('aiSummaryDialog', 'page', 'ai_summary_btn') : '') + (_aiAccess().to_case ? b('aiCaseDialog', 'log', 'ai_case_btn') : '') : ''}${!_aiAccess().ai_only && typeof aiScheduleDialog === 'function' ? b('aiScheduleDialog', 'clock', 'ai_sched_btn') : ''}</span>`;
     el.classList.remove('hidden');
     const inp = document.getElementById('ai-rename');
     if (inp) {
@@ -666,20 +671,44 @@ function _aiCalls(i, m) {
             ${x.query !== undefined ? `<div class="ai-call-qrow"><code class="ai-call-q">${esc(x.search_query || x.query || '*')}</code><button type="button" class="ai-act ai-call-copy" data-act="aiCopyQuery" data-act-event data-args="${esc(JSON.stringify([i, k]))}" title="${esc(t('ai_act_copy_query'))}" aria-label="${esc(t('ai_act_copy_query'))}">${icon('copy', 14)}</button></div>` : ''}
             ${sn.length ? `<div class="ai-call-word">${icon('filter', 12)}<span>${esc(t('ai_call_streams').replace('{s}', sn.join(', ')))}</span></div>` : ''}
             ${other ? `<div class="ai-call-args">${other}</div>` : ''}
+            ${_aiCallIdentity(x)}
             ${word ? _aiCallWord(x, word) : ''}
             ${x.link_note === 'streams_by_name' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_streams'))}</span></div>` : ''}
+            ${x.link_note === 'query_cut' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_cut'))}</span></div>` : ''}
         </li>`;
     }).join('');
     return `<div class="ai-calls hidden" id="ai-calls-${i}"><div class="ai-calls-note">${icon('info', 14)}<span>${esc(t('ai_calls_note'))}</span></div><ol class="ai-call-list">${rows}</ol></div>`;
+}
+
+// a person's name searched under all their names on this site (identity/, done by jt-glogarch, not the model)
+function _aiCallIdentity(x) {
+    // the same names added to several clauses (older answers) read as one line
+    const seen = new Set();
+    const ids = (x.identity || []).filter(p => p && ((p.added || []).length || (p.excluded || []).length)).filter(p => {
+        const k = JSON.stringify([p.term, (p.added || []).map(a => (a && a.field ? a.field + ':' + a.value : a)), p.excluded || []]);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+    });
+    if (!ids.length) return '';
+    return ids.map(p => (p.added || []).length ? `<details class="ai-call-ident"><summary>${icon('user', 12)}<span>${esc(t('ai_call_identity')
+        .replace('{t}', p.term).replace('{n}', formatNumber(p.added.length)))}</span></summary>
+        <div class="ai-call-ident-list">${p.added.map(a => `<code>${esc(a)}</code>`).join('')}</div></details>`
+        // other people the name prefix also matched (jason* is jason2 too): taken out by jt-glogarch
+        : `<details class="ai-call-ident"><summary>${icon('user', 12)}<span>${esc(t('ai_call_excluded')
+        .replace('{t}', p.term).replace('{n}', formatNumber(p.excluded.length)))}</span></summary>
+        <div class="ai-call-ident-list">${p.excluded.map(a => `<code>${esc(a)}</code>`).join('')}</div></details>`).join('');
 }
 
 // find_fields reads the fields of its query and looks for the word in them: the step's search (and its link) is
 // the query AND the word; where the word was found (field + query + count) gets a link each.
 function _aiCallWord(x, word) {
     const loc = (x.located || []).filter(l => l && l.query);
-    const rows = loc.map(l => `<div class="ai-call-loc"><code class="ai-call-q">${esc(l.query)}</code>${typeof l.count === 'number'
-        ? `<span class="ai-call-res">${esc(t('ai_call_word_n').replace('{n}', formatNumber(l.count)))}</span>` : ''}${/^https?:\/\//.test(l.graylog_url || '')
-        ? `<a class="btn-secondary btn-sm ai-call-open" href="${esc(l.graylog_url)}" target="_blank" rel="noopener noreferrer">${icon('search', 13)}<span>${esc(t('ai_call_open'))}</span></a>` : ''}</div>`).join('');
+    // one row each: the query on one line (the whole of it under the pointer), the count, the link; the
+    // three columns line up from row to row even when a count or a link is missing
+    const rows = loc.map(l => `<div class="ai-call-loc"><code class="ai-call-q" title="${esc(l.query)}">${esc(l.query)}</code><span class="ai-call-res">${typeof l.count === 'number'
+        ? esc(t('ai_call_word_n').replace('{n}', formatNumber(l.count))) : ''}</span>${/^https?:\/\//.test(l.graylog_url || '')
+        ? `<a class="btn-secondary btn-sm ai-call-open" href="${esc(l.graylog_url)}" target="_blank" rel="noopener noreferrer">${icon('search', 13)}<span>${esc(t('ai_call_open'))}</span></a>` : '<span></span>'}</div>`).join('');
     const head = t(loc.length ? 'ai_call_word' : (x.located ? 'ai_call_word_none' : 'ai_call_word_plain')).replace('{w}', word).replace('{q}', x.query || '*');
     return `<div class="ai-call-word"><div class="ai-call-word-h">${icon('info', 12)}<span>${esc(head)}</span></div>${rows}</div>`;
 }
@@ -720,7 +749,9 @@ function _aiActions(i, m) {
     return `<span class="ai-actions">${m.role === 'user'
         ? b('aiCopyMsg', 'copy', 'ai_act_copy') + b('aiEditMsg', 'edit', 'ai_act_edit')
         : b('aiCopyMsg', 'copy', 'ai_act_copy') + b('aiRetryMsg', 'refresh', 'ai_act_retry')
-          + (m.id && typeof aixChartable === 'function' && aixChartable(m) ? b('aiDashboardDialog', 'view_grid', 'ai_act_dashboard') : '')}</span>`;
+          + (m.id && _aiAccess().export && typeof aixChartable === 'function' && aixChartable(m) ? b('aiDashboardDialog', 'view_grid', 'ai_act_dashboard') : '')
+          + (m.id && !_aiAccess().ai_only && typeof aiAlertDialog === 'function' && (m.calls || []).some(c => c && c.ok && c.graylog_url) ? b('aiAlertDialog', 'bell', 'ai_act_alert') : '')
+          + (m.id && !_aiAccess().ai_only && typeof aiFalsePositiveDialog === 'function' ? b('aiFalsePositiveDialog', 'eye_closed', 'ai_act_false_positive') : '')}</span>`;
 }
 
 // the last question has no answer and nothing is working on it (a restart, a failure)
@@ -780,8 +811,7 @@ function aiRenderThread() {
         const inc = (_ai.incidents || []).map(i => `<button type="button" class="ai-ex ai-ex-inc" data-act="aiUseIncident" data-arg="${esc(String(i.id))}">${icon('shield', 14)}<span>${esc(t('ai_ex_incident').replace('{id}', i.id).replace('{d}', det(i)).replace('{e}', i.entity || '—'))}</span><span class="sec-sev sec-sev-${esc(i.severity)}">${esc(t('sec_sev_' + i.severity))}</span></button>`).join('');
         const ex = inc + [1, 2, 3].map(n => `<button type="button" class="ai-ex" data-act="aiUseExample" data-arg="${n}">${icon('chat', 14)}<span>${esc(t('ai_ex' + n))}</span></button>`).join('');
         el.innerHTML = `<div class="ai-empty"><div class="ai-empty-icon">${icon('chat', 26)}</div>
-            <p class="ai-empty-h">${esc(t('ai_empty'))}</p><div class="ai-exs">${ex}</div>
-            <p class="ai-disclaimer">${esc(t('ai_disclaimer'))}</p></div>`;
+            <p class="ai-empty-h">${esc(t('ai_empty'))}</p><div class="ai-exs">${ex}</div></div>`;
         return;
     }
     // a question the user stopped and that never got an answer
@@ -791,11 +821,12 @@ function aiRenderThread() {
             <div class="ai-foot">${stopped(i) ? `<span class="ai-q-stopped">${icon('close', 12)}${esc(t('ai_q_stopped'))}</span>` : ''}${_aiActions(i, m)}${_aiTime(m.created_at)}</div></div>`
         : `<div class="ai-msg ai-msg-bot" data-mid="${esc(String(m.id || ''))}"><div class="ai-bubble ai-bot">${aiMarkdown(m.content)}${m.truncated
             ? `<div class="ai-truncated">${icon('warning', 14)}<span>${esc(t('ai_truncated'))}</span></div>` : ''}</div>
-            <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) + _aiChartIdeas(m) : ''}</div>`).join('')
+            <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${typeof aiGraphsHtml === 'function' ? aiGraphsHtml(m, i) : ''}${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) + _aiChartIdeas(m) : ''}</div>`).join('')
         + (_aiUnanswered() ? `<div class="ai-unanswered">${icon('warning', 16)}<span>${esc(t(stopped(msgs.length - 1) ? 'ai_unanswered_stopped' : 'ai_unanswered'))}</span>
             <button type="button" class="btn-primary btn-sm" data-act="aiAnswerAgain">${icon('refresh', 14)} ${esc(t('ai_answer_now'))}</button></div>` : '');
     _aiDecorateBlocks(el);
     if (typeof aiTimelineDecorate === 'function') aiTimelineDecorate(el);
+    if (typeof aiGraphsDraw === 'function') aiGraphsDraw(el);
     el.scrollTop = el.scrollHeight;
     if (_ai.busy && (_ai.partial || _ai.reasoning)) _aiDrawPartial();
 }
@@ -1076,6 +1107,7 @@ function _aiProgress(ev) {
     else if (ev.phase === 'continuing') text = t('ai_ph_continuing');
     else if (ev.phase === 'waiting_model') text = t('ai_ph_waiting_model');
     else if (ev.phase === 'loop_retry') text = t('ai_ph_loop_retry');
+    else if (ev.phase === 'empty_retry') text = t('ai_ph_empty_retry').replace('{n}', ev.n || 1).replace('{m}', ev.max || 3);
     else if (ev.phase === 'model') {
         // which model answers and how much it can take: the budget comes from this
         text = t('ai_ph_model').replace('{m}', ev.llm || '').replace('{n}', formatNumber(ev.context || 0));
@@ -1099,10 +1131,10 @@ function _aiToolElapsed() {
 
 // a tool by a name people read, the tool's own name and where it gets its data in the tooltip
 // (so the reader can tell Graylog API calls from our own tools)
-const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking"]);
+const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "network_graph", "process_tree", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking"]);
 function aiToolName(name) {
     const k = 'ai_tn_' + name, label = t(k) !== k ? t(k) : name;
-    const src = t(AI_OWN_TOOLS.has(name) ? 'ai_tool_src_own' : 'ai_tool_src_mcpg');
+    const src = t(name.startsWith('ipam_') ? 'ai_tool_src_ipam' : (AI_OWN_TOOLS.has(name) ? 'ai_tool_src_own' : 'ai_tool_src_mcpg'));
     return `<span class="ai-tool-name" title="${esc(name + ' · ' + src)}">${esc(label)}</span>`;
 }
 
@@ -1475,6 +1507,11 @@ function aiClosePreview() {
 
 // ---- Settings ---------------------------------------------------------------------
 
+/** What this login may do here: an AI-chat-only login has no settings, export and case by switch. */
+function _aiAccess() {
+    return (_ai.status && _ai.status.access) || {ai_only: false, export: true, to_case: true};
+}
+
 function aiToggleSettings() {
     const el = document.getElementById('ai-settings');
     el.classList.toggle('hidden');
@@ -1553,6 +1590,18 @@ function _aiLlmCard(x, i) {
     </div>`;
 }
 
+// jt-ipam lookups the chat may call (1.39): the default set unless some were picked
+function _aiIpamBoxes(info, picked) {
+    const on = (picked && picked.length) ? picked : info.default;
+    return info.default.concat(info.optional).map(n => `<label class="sec-chk ai-tool"${info.default.includes(n) ? ` title="${esc(t('ai_ipam_rec_tip'))}"` : ''}><input type="checkbox" class="ai-ipam-tool" value="${esc(n)}" ${on.includes(n) ? 'checked' : ''}> <code>${esc(n)}</code>${info.default.includes(n) ? ` <span class="sec-tag">${esc(t('ai_ipam_rec'))}</span>` : ''}</label>`).join('');
+}
+
+// "Recommended": tick the recommended set, untick the rest (saved with Save)
+function aiIpamRecommended() {
+    const rec = ((_ai.status || {}).ipam_chat || {}).default || [];
+    document.querySelectorAll('.ai-ipam-tool').forEach(x => { x.checked = rec.includes(x.value); });
+}
+
 function aiRenderSettings(keepEdit) {
     const d = _ai.status;
     if (!d) return;
@@ -1580,6 +1629,8 @@ function aiRenderSettings(keepEdit) {
                 <div class="text-muted fs-08">${esc(t('ai_s_analysis_note'))}</div></div>
             <div class="sec-wide">${chk('ai-s-sumllm', kv('ai-s-sumllm', s.summary_cover_llm !== false), t('ai_s_sum_llm'))}
                 <div class="text-muted fs-08">${esc(t('ai_s_sum_llm_note'))}</div></div>
+            <div class="sec-wide">${chk('ai-s-identity', kv('ai-s-identity', s.identity_expand !== false), t('ai_s_identity'))}
+                <div class="text-muted fs-08">${esc(t('ai_s_identity_note'))}</div></div>
         </div>
         <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
         ${_aiSetSec('llm', t('ai_llm_title'), `
@@ -1606,11 +1657,27 @@ function aiRenderSettings(keepEdit) {
         <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
         ${_aiSetSec('report', t('ai_set_report'), _aiReportStyleForm(s.summary_style || {}) + `
         <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
+        ${_aiSetSec('access', t('ai_access_title'), `
+        <p class="text-muted fs-085">${esc(t('ai_access_help'))}</p>
+        <div class="sec-form ai-llm-form">
+            <div class="ai-f3"><label>${esc(t('ai_access_roles'))}</label><input type="text" id="ai-s-chat-roles" maxlength="2000" value="${esc(kv('ai-s-chat-roles', (s.chat_roles || []).join(', ')))}" placeholder="Reader, SOC"></div>
+            <div class="ai-f3"><label>${esc(t('ai_access_users'))}</label><input type="text" id="ai-s-chat-users" maxlength="2000" value="${esc(kv('ai-s-chat-users', (s.chat_users || []).join(', ')))}" placeholder="alice, bob"></div>
+            <div class="ai-f6">${chk('ai-s-chat-export', kv('ai-s-chat-export', s.chat_export), t('ai_access_export'))}</div>
+            <div class="ai-f6">${chk('ai-s-chat-case', kv('ai-s-chat-case', s.chat_to_case), t('ai_access_case'))}</div>
+        </div>
+        <div class="text-muted fs-08">${esc(t('ai_access_note'))}</div>
+        <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
         ${_aiSetSec('mcp', t('ai_mcp_title'), `
         <p class="text-muted fs-085">${esc(t('ai_mcp_help'))}</p>
         <div>${chk('ai-s-mcp', kv('ai-s-mcp', s.mcp_enabled), t('ai_s_mcp'))}</div>
         <pre class="ai-code"><code>${esc(mcpCfg)}</code></pre>
         <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
+        ${d.ipam_chat && d.ipam_chat.on ? _aiSetSec('ipam', t('ai_ipam_title'), `
+        <p class="text-muted fs-085">${esc(t('ai_ipam_help'))}</p>
+        <div class="ai-tools">${_aiIpamBoxes(d.ipam_chat, s.ipam_tools)}</div>
+        <div class="ai-ipam-rec"><button type="button" class="btn-secondary btn-sm" data-act="aiIpamRecommended">${icon('check', 14)} ${esc(t('ai_ipam_recommend'))}</button>
+            <div class="text-muted fs-08">${esc(t('ai_ipam_more_note'))}</div></div>
+        <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`) : ''}
         ${_aiSetSec('mcpg', 'mcp_graylog ' + mg.version, `
         <p class="fs-085 ${mg.available ? 'pk-ok' : 'pk-err'}">${esc(mg.available ? t('ai_mg_ok') : t('ai_mg_unavailable') + ' ' + mg.error)}</p>
         <div class="ai-tools">${toolBoxes}</div>
@@ -1766,19 +1833,29 @@ async function _aiShowContext(i, form) {
         : t('ai_llm_ctx_unknown').replace('{n}', formatNumber(p.context));
 }
 
+// "Reader, SOC" -> ["Reader", "SOC"] (commas, semicolons or new lines)
+function _aiNameList(text) {
+    return String(text || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
+}
+
 function _aiSettingsBody() {
     const v = id => document.getElementById(id).value;
     const c = id => document.getElementById(id).checked;
     const llms = _aiCaptureLlms();
     return {
         enabled: c('ai-s-enabled'), analysis_enabled: c('ai-s-analysis'), summary_cover_llm: c('ai-s-sumllm'),
+        identity_expand: c('ai-s-identity'),
         llm_servers: llms, default_llm: _ai.llmDefault || (llms[0] || {}).name || '',
         max_tool_rounds: Number(v('ai-s-rounds')), max_range_hours: Number(v('ai-s-range')),
         daily_tokens: Number(v('ai-s-daily')), monthly_tokens: Number(v('ai-s-monthly')),
         user_daily_tokens: Number(v('ai-s-udaily')), user_monthly_tokens: Number(v('ai-s-umonthly')),
         chat_retention_days: Number(v('ai-s-retention')),
         mcp_enabled: c('ai-s-mcp'), summary_style: _aiReportStyleBody(),
+        chat_roles: _aiNameList(v('ai-s-chat-roles')), chat_users: _aiNameList(v('ai-s-chat-users')),
+        chat_export: c('ai-s-chat-export'), chat_to_case: c('ai-s-chat-case'),
         mcp_graylog_tools: [...document.querySelectorAll('.ai-mg-tool:checked')].map(x => x.value),
+        // only when the jt-ipam card is shown (absent = keep the stored pick)
+        ...(document.querySelector('.ai-ipam-tool') ? {ipam_tools: [...document.querySelectorAll('.ai-ipam-tool:checked')].map(x => x.value)} : {}),
     };
 }
 

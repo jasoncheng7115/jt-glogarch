@@ -17,6 +17,12 @@
             <div class="subtitle">Graylog Open Archive</div>
         </div>
 
+        {% if notice == "upgrade" %}
+        <div class="login-notice"><span data-i18n="login_notice_upgrade">jt-glogarch was updated, so the service restarted. Please sign in again.</span>
+            <span class="login-notice-ver"><span data-i18n="login_notice_ver">Now running</span> <b>v{{ notice_ver | e }}</b></span></div>
+        {% elif notice == "restart" %}
+        <div class="login-notice" data-i18n="login_notice_restart">The jt-glogarch service restarted, so please sign in again. Your sign-in is kept in the service's memory only and does not survive a restart.</div>
+        {% endif %}
         {% if error == "auth_failed" %}
         <div class="login-error" data-i18n="login_failed">Login failed. Please check your Graylog credentials.</div>
         {% elif error == "role_not_allowed" %}

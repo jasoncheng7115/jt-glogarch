@@ -15,7 +15,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from glogarch.core.config import get_settings
-from glogarch.web.authz import session_is_authenticated
+from glogarch.web.authz import ACCESS_AI, ai_only_api_allowed, session_access, session_is_authenticated
 from glogarch.core.database import ArchiveDB
 from glogarch.scheduler.scheduler import ArchiveScheduler
 from glogarch.utils.logging import get_logger, setup_logging
@@ -130,6 +130,13 @@ class APIAuthMiddleware(BaseHTTPMiddleware):
             setup_ok = request.session.get("setup_mode", False) and path in self.SETUP_API_PATHS
             if not authed and not setup_ok:
                 return JSONResponse({"error": "Not authenticated"}, status_code=401)
+            if authed:
+                settings = request.app.state.settings
+                access = session_access(request.session, settings)
+                if not access:
+                    return JSONResponse({"error": "Not authenticated"}, status_code=401)
+                if access == ACCESS_AI and not ai_only_api_allowed(request.method, path, settings.ai):
+                    return JSONResponse({"error": "This account may use AI chat only"}, status_code=403)
         return await call_next(request)
 
 
@@ -258,6 +265,10 @@ def create_app() -> FastAPI:
     app.include_router(packs_router, prefix="/api")
     app.include_router(security_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
+    from glogarch.web.routes.ipam import router as ipam_router
+    app.include_router(ipam_router, prefix="/api")
+    from glogarch.web.routes.identity import router as identity_router
+    app.include_router(identity_router, prefix="/api")
     app.include_router(mcp_router)
     app.include_router(pages_router)
 

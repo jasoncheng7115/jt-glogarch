@@ -899,6 +899,12 @@ class ArchiveScheduler:
                 self.apply_report(rep["name"])
         except Exception as e:
             log.warning("Report schedule registration failed", error=str(e))
+        # Scheduled AI questions (1.39)
+        try:
+            for q in self.db.ai_schedules():
+                self.apply_ai_question(q["id"])
+        except Exception as e:
+            log.warning("Scheduled AI question registration failed", error=str(e))
 
     # --- Reports (beta) ---
 
@@ -936,6 +942,48 @@ class ArchiveScheduler:
         except Exception as e:
             log.warning("Report job could not be removed - it may keep firing until restart",
                         report=name, error=str(e))
+
+    # --- Scheduled AI questions (1.39) ---
+
+    def apply_ai_question(self, sid: int) -> bool:
+        """(Re)register one scheduled AI question; True when it is registered. Off while AI chat is off,
+        disabled, or its cron no longer passes the same check the save makes."""
+        from glogarch.ai.scheduled import cron_problem
+        job_id = f"ai-question:{int(sid)}"
+        self.remove_ai_question(sid)
+        q = self.db.ai_schedule(sid)
+        if not q or not q.get("enabled") or not getattr(self.settings.ai, "enabled", False):
+            return False
+        why = cron_problem(q.get("cron") or "")
+        if why:
+            log.warning("Scheduled AI question not registered", schedule=q.get("name"), reason=why)
+            return False
+        self.scheduler.add_job(
+            self._run_ai_question, trigger=CronTrigger.from_crontab(posix_cron_to_apscheduler(q["cron"])),
+            args=[int(sid)], id=job_id, replace_existing=True, misfire_grace_time=1800, coalesce=True,
+            max_instances=1)
+        log.info("Scheduled AI question registered", schedule=q.get("name"), cron=q["cron"])
+        return True
+
+    def remove_ai_question(self, sid: int) -> None:
+        from apscheduler.jobstores.base import JobLookupError
+        try:
+            self.scheduler.remove_job(f"ai-question:{int(sid)}")
+        except JobLookupError:
+            log.debug("No scheduled AI question job to remove", schedule=sid)
+
+    def _run_ai_question(self, sid: int, source: str = "scheduled") -> None:
+        """Run in a worker thread with its own loop: a question holds the model for minutes."""
+        import threading
+
+        def _work():
+            import asyncio
+            from glogarch.ai import scheduled
+            res = asyncio.run(scheduled.run(self.settings, self.db, int(sid), source=source))
+            if res.get("status") == "failed":
+                log.warning("Scheduled AI question run failed", schedule=sid, error=res.get("error"))
+
+        threading.Thread(target=_work, name=f"ai-question-{sid}", daemon=True).start()
 
     def _run_report(self, name: str) -> None:
         """Generate a scheduled report in a worker thread (Chromium is heavy)."""
@@ -1005,6 +1053,10 @@ class ArchiveScheduler:
             from glogarch.core.retention_estimate import estimate_archive_retention
             stats = self.db.get_archive_stats()
             sstats = ArchiveStorage(self.settings.export).get_storage_stats()
+            try:
+                self.db.record_disk_sample(sstats.get("available_mb") or 0)   # the dashboard's disk trend
+            except Exception as e:
+                log.warning("Disk sample not stored", error=str(e))
             avail = int((sstats.get("available_mb") or 0) * 1024 * 1024)
             est = estimate_archive_retention(
                 stats.get("total_bytes") or 0, stats.get("earliest"),
@@ -1186,6 +1238,69 @@ class ArchiveScheduler:
             replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
             next_run_time=self._next_run_after(last, hours))
 
+    IDENTITY_JOB_ID = "internal-identity-refresh"
+
+    def _run_identity_refresh(self) -> None:
+        """Internal job (only while AI chat is on): rebuild each server's identity directory."""
+        from glogarch.identity.directory import refresh
+        settings = get_settings()
+        for server in settings.servers:
+            try:
+                res = asyncio.run(refresh(settings, self.db, server))
+                log.info("Identity directory refreshed", server=server.name, result=res)
+            except Exception as e:
+                log.warning("Identity directory refresh failed", server=server.name, error=str(e))
+
+    def apply_identity_schedule(self) -> bool:
+        """(Re)register the daily identity directory rebuild from the CURRENT settings (at start and
+        after the AI settings are saved): only while AI chat is on and identity expansion is wanted."""
+        try:
+            self.scheduler.remove_job(self.IDENTITY_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No identity job to remove", error=str(e))
+        ai = get_settings().ai
+        if not (ai.enabled and getattr(ai, "identity_expand", True)):
+            return False
+        last = []
+        for server in get_settings().servers:
+            _, at = self.db.identity_get(server.name, "directory")
+            last.append(at)
+        self.scheduler.add_job(
+            self._run_identity_refresh, trigger=IntervalTrigger(hours=24), id=self.IDENTITY_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
+            next_run_time=self._next_run_after(last, 24))
+        return True
+
+    IPAM_JOB_ID = "internal-ipam-refresh"
+
+    def _run_ipam_refresh(self) -> None:
+        """Internal job (only while jt-ipam's internal-networks use is on): read its subnets."""
+        from glogarch.integrations.ipam import refresh_subnets
+        try:
+            res = asyncio.run(refresh_subnets(get_settings(), self.db))
+            log.info("jt-ipam subnets refreshed", result={k: res.get(k) for k in ("count", "error", "skipped")})
+        except Exception as e:
+            log.warning("jt-ipam subnet refresh failed", error=str(e))
+
+    def apply_ipam_schedule(self) -> bool:
+        """(Re)register the daily jt-ipam subnet sync from the CURRENT settings (at start and
+        after the jt-ipam settings are saved). Returns whether a job is registered."""
+        from glogarch.integrations.ipam import ready
+        try:
+            self.scheduler.remove_job(self.IPAM_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No jt-ipam job to remove", error=str(e))
+        cfg = get_settings().ipam
+        if not (ready(cfg) and cfg.use_internal):
+            return False
+        status, _ = self.db.ipam_get("status")
+        last = [(status or {}).get("tried_at")] if (status or {}).get("tried_at") else []
+        self.scheduler.add_job(
+            self._run_ipam_refresh, trigger=IntervalTrigger(hours=24), id=self.IPAM_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
+            next_run_time=self._next_run_after(last, 24))
+        return True
+
     def start(self) -> None:
         """Start the scheduler."""
         self.setup()
@@ -1193,6 +1308,14 @@ class ArchiveScheduler:
             self.apply_security_schedule()
         except Exception as e:
             log.warning("Failed to register security analysis", error=str(e))
+        try:
+            self.apply_ipam_schedule()
+        except Exception as e:
+            log.warning("Failed to register the jt-ipam subnet sync", error=str(e))
+        try:
+            self.apply_identity_schedule()
+        except Exception as e:
+            log.warning("Failed to register the identity directory rebuild", error=str(e))
         try:
             self.scheduler.add_job(
                 self._run_datanode_cert_renewal,

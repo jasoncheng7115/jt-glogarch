@@ -302,6 +302,7 @@ class SecurityConfig(BaseModel):
     renotify_hours: float = 24.0     # an ongoing incident is mentioned again after N hours
     retention_days: int = 180
     exclude_query: str = ""          # Lucene, applied to every detector
+    internal_domains: list[str] = Field(default_factory=list)   # host names under these (and single-label names) are internal (1.39)
     # Per detector: {"enabled": bool, "min_count": int, "exclude": str}
     detectors: dict[str, dict] = Field(default_factory=dict)
     # Where this site's logs keep what the built-in detectors read (added 1.35,
@@ -387,6 +388,15 @@ class AiConfig(BaseModel):
     analysis_enabled: bool = False   # AI analysis of security incidents (added 1.22)
     summary_cover_llm: bool = True   # summary PDF cover names the LLM server and model (1.37)
     summary_style: dict = Field(default_factory=dict)   # summary PDF look: logos, kicker, author, colour, watermark (1.37)
+    # Graylog accounts that may sign in for AI chat ONLY (1.39): by role or by user name; the page
+    # and its own APIs, nothing else. Export (summary PDF, Graylog dashboard, Markdown) and saving
+    # to a case are separate switches, off by default.
+    chat_roles: list[str] = Field(default_factory=list)
+    chat_users: list[str] = Field(default_factory=list)
+    chat_export: bool = False
+    chat_to_case: bool = False
+    ipam_tools: list[str] = Field(default_factory=list)   # jt-ipam tools offered in chat; empty = the default set
+    identity_expand: bool = True     # a search on one name of a person covers all their names here (identity/)
 
     def model_post_init(self, __context: Any) -> None:
         if not self.llm_servers and self.url:
@@ -419,6 +429,27 @@ class AiConfig(BaseModel):
         self.timeout_seconds, self.allow_external, self.temperature = o.timeout_seconds, o.allow_external, o.temperature
 
 
+class IpamConfig(BaseModel):
+    """jt-ipam over its MCP endpoint (1.39). OFF by default: nothing connects until it is on.
+    A read-only API key is required (a key that can change data is refused at test and save).
+    `use_internal`: jt-ipam's subnets count as internal networks (synced daily);
+    `use_enrich`: incident addresses get their jt-ipam record (host, device, owner, port...);
+    `use_chat`: AI chat may call jt-ipam's read tools (picked in the AI settings);
+    `allow_external_llm`: jt-ipam data may go to an LLM outside the private network."""
+    enabled: bool = False
+    url: str = ""
+    api_key: str = ""
+    verify_ssl: bool = True
+    timeout_seconds: int = 15
+    use_internal: bool = True
+    use_enrich: bool = True
+    use_chat: bool = True
+    allow_external_llm: bool = False
+    enrich_max_per_run: int = 20
+    internal_customers: list[str] = Field(default_factory=list)  # only these customers' subnets count as internal; empty = all
+    internal_sections: list[str] = Field(default_factory=list)   # only these sections' subnets; empty = all
+
+
 class Settings(BaseModel):
     servers: list[GraylogServerConfig] = Field(default_factory=list)
     default_server: str = ""
@@ -434,6 +465,7 @@ class Settings(BaseModel):
     op_audit: ApiAuditConfig = Field(default_factory=ApiAuditConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     ai: AiConfig = Field(default_factory=AiConfig)
+    ipam: IpamConfig = Field(default_factory=IpamConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     database_path: str = "glogarch.db"
     log_level: str = "INFO"

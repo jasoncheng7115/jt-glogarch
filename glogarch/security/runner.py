@@ -76,6 +76,46 @@ def notify_decision(change: dict, min_sev: str, now: datetime, renotify_hours: f
     return (now - last_dt) >= timedelta(hours=renotify_hours)
 
 
+def _tag_people(db, server_name: str, findings: list[dict]) -> None:
+    """metrics.person = {label, names, fields} on findings whose entity is an account the identity
+    directory knows: the saved person's name, else the account part; how many names they have here."""
+    from glogarch.identity import directory as D, names as N, resolve as IR
+    d = D.load(db, server_name)
+    if not d:
+        return
+    ov = D.overrides(db, server_name)
+    known = d.get("fields") or {}
+    for f in findings:
+        fld = str(f.get("entity_field") or "")
+        if not (fld in known or N.is_identity_field(fld)):
+            continue
+        ent = str(f.get("entity") or "")
+        term = N.term_of(ent)
+        ids = IR.resolve(d, term, ov, domain=N.mail_domain(ent))
+        if not ids:
+            continue
+        people = IR.person_of(term, ov)
+        f.setdefault("metrics", {})["person"] = {
+            "label": people[0]["label"] if people else term, "names": len(ids),
+            "fields": sorted({i["field"] for i in ids})[:10]}
+
+
+def _ipam_nets(settings, db):
+    """The site's own space: jt-ipam's subnets (internal even when public) when that use is on, and
+    security.internal_domains for host names. None when neither is set."""
+    from glogarch.security.engine import InternalSpace
+    nets = None
+    try:
+        from glogarch.integrations import ipam
+        nets = ipam.internal_networks(settings, db)
+    except Exception as e:   # a broken cache must not stop the analysis
+        log.warning("jt-ipam networks not read", error=str(e))
+    doms = list(getattr(settings.security, "internal_domains", None) or [])
+    if nets is None and not doms:
+        return None
+    return InternalSpace(nets or [], doms)
+
+
 async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                                 source: str = "scheduled", ai_inline: bool = True) -> dict:
     cfg = settings.security
@@ -101,11 +141,12 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                 log.warning("Security analysis skipped", server=server.name, reason=reason)
                 return {**summary, "status": "skipped", "note": reason}
             rules = db.list_sigma_rules(enabled_only=True)[:max(0, int(cfg.sigma_max_rules))]
+            nets = _ipam_nets(settings, db)
             res = await run_detectors(
                 make_fetch(client),
                 t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc),
                 settings=cfg.detectors, global_exclude=cfg.exclude_query, sigma_rules=rules,
-                fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map)
+                fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map, internal_nets=nets)
     except Exception as e:
         db.finish_security_run(run_id, status="error", errors=[str(e)])
         log.warning("Security analysis failed", server=server.name, error=str(e))
@@ -148,6 +189,17 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                     t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc), res.errors)
         except Exception as e:
             log.warning("Incident context not collected", error=str(e))
+        # the jt-ipam record of each address (host, device, owner, switch port...): never fatal
+        try:
+            from glogarch.integrations import ipam
+            await ipam.enrich(settings, findings, nets)
+        except Exception as e:
+            log.warning("jt-ipam enrichment failed", error=str(e))
+        # an account entity named as the person it is (identity/): same directory as AI chat, no Graylog call
+        try:
+            _tag_people(db, server.name, findings)
+        except Exception as e:
+            log.warning("Person tags not added", error=str(e))
     changes = db.apply_security_findings(
         server.name, findings, now, reopen_hours=cfg.reopen_hours,
         new_days=cfg.new_days, learning=learning)

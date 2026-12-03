@@ -293,20 +293,32 @@ function statusBadge(status, errorMessage) {
 }
 
 // ---- Dashboard ----
-function buildSparkSVG(data, color, unit) {
+function _sparkLabel(v, unit) {
+    if (unit === 'bytes') return formatBytes(v);
+    if (unit === 'mb') return formatMB(v);
+    if (unit === 'min') return t('dash_spark_min').replace('{n}', formatNumber(Math.round(v)));
+    if (unit === 'ratio') return v.toFixed(1) + ' : 1';
+    return formatNumber(v);
+}
+
+// fromMin: scale between the lowest and highest value (free disk, compression ratio: a line from zero
+// would be flat at the top and hide the change)
+function buildSparkSVG(data, color, unit, fromMin) {
     if (!data || data.length < 2) return '';
     const vals = data.map(d => d.count);
     const days = data.map(d => d.day);
-    const max = Math.max(...vals, 1);
+    const lo = fromMin ? Math.min(...vals) : 0;
+    const max = Math.max(...vals, lo + (fromMin ? 1e-9 : 1));
     const w = 200, h = 50;
     const step = w / (vals.length - 1);
-    const points = vals.map((v, i) => `${(i * step).toFixed(1)},${(h - (v / max) * h * 0.85).toFixed(1)}`).join(' ');
+    const y = v => fromMin ? h - 6 - ((v - lo) / (max - lo || 1)) * (h * 0.7) : h - (v / max) * h * 0.85;
+    const points = vals.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
     const areaPoints = `0,${h} ${points} ${w},${h}`;
     // Invisible hover rects for tooltip
     const hoverRects = vals.map((v, i) => {
         const x = (i * step - step / 2).toFixed(1);
         const rw = step.toFixed(1);
-        const label = unit === 'bytes' ? formatBytes(v) : formatNumber(v);
+        const label = _sparkLabel(v, unit);
         return `<rect x="${Math.max(0, x)}" y="0" width="${rw}" height="${h}" fill="transparent"><title>${days[i]}: ${label}</title></rect>`;
     }).join('');
     return `<svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
@@ -318,6 +330,77 @@ function buildSparkSVG(data, color, unit) {
         <polyline points="${points}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" />
         ${hoverRects}
     </svg>`;
+}
+
+// Small bars (jobs per hour, integrity checks): `ok` in the card's colour, `failed` stacked on top in red.
+function buildSparkBars(items, color, title) {
+    if (!items || !items.length) return '';
+    const w = 200, h = 50, n = items.length, gap = n > 30 ? 1 : 2;
+    const bw = Math.max(1, (w - gap * (n - 1)) / n);
+    const max = Math.max(...items.map(x => (x.ok || 0) + (x.failed || 0)), 1);
+    return `<svg class="sparkline-svg spark-bars" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">` + items.map((x, i) => {
+        const ok = x.ok || 0, bad = x.failed || 0, x0 = (i * (bw + gap)).toFixed(1);
+        const hOk = ok / max * h * 0.9, hBad = bad / max * h * 0.9;
+        const base = (ok + bad) ? '' : `<rect x="${x0}" y="${h - 1}" width="${bw.toFixed(1)}" height="1" fill="${color}" opacity="0.35"/>`;
+        return `<g><title>${esc(title(x))}</title>${base}`
+            + (ok ? `<rect x="${x0}" y="${(h - hOk).toFixed(1)}" width="${bw.toFixed(1)}" height="${hOk.toFixed(1)}" fill="${color}" opacity="0.75"/>` : '')
+            + (bad ? `<rect x="${x0}" y="${(h - hOk - hBad).toFixed(1)}" width="${bw.toFixed(1)}" height="${hBad.toFixed(1)}" fill="#e53935"/>` : '')
+            + `<rect x="${x0}" y="0" width="${bw.toFixed(1)}" height="${h}" fill="transparent"/></g>`;
+    }).join('') + '</svg>';
+}
+
+function _putSpark(id, svg) {
+    const card = document.getElementById(id);
+    if (!card) return;
+    card.querySelectorAll('.sparkline-svg').forEach(e => e.remove());   // a reload must not stack a second one
+    if (svg) card.insertAdjacentHTML('beforeend', svg);
+}
+
+// "12/02 03:27" in local time from a stored UTC time (naive or Z): fits one line on a card
+function _shortDT(ts) {
+    const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(ts) ? ts : String(ts).replace(' ', 'T') + 'Z');
+    if (isNaN(d)) return String(ts || '');
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// "3 h ago" from a stored UTC time (naive or Z)
+function _agoText(ts) {
+    if (!ts) return '';
+    const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(ts) ? ts : ts.replace(' ', 'T') + 'Z');
+    const m = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+    if (m < 60) return t('dash_ago_m').replace('{n}', m);
+    if (m < 48 * 60) return t('dash_ago_h').replace('{n}', Math.round(m / 60));
+    return t('dash_ago_d').replace('{n}', Math.round(m / 1440));
+}
+
+// The four health cards (1.39): newest archive and the last export run, compression ratio,
+// jobs of the last 24 h (failures in red), the last integrity check and archives it found bad.
+function renderHealthCards(h, s) {
+    const set = (id, html, cls) => { const el = document.getElementById(id); if (el) { el.innerHTML = html; if (cls !== undefined) el.className = el.className.replace(/\s*is-(bad|ok|warn)/g, '') + (cls ? ' ' + cls : ''); } };
+    const le = h.last_export;
+    set('stat-last-export', esc(h.newest_archive_at ? _agoText(h.newest_archive_at) : t('dash_none')));
+    // one line on the card: a short local time; the full time is the tooltip
+    const leAt = le ? (le.completed_at || le.started_at) : '';
+    const leSub = le ? t('dash_last_run').replace('{s}', t('dash_st_' + (le.status || 'unknown')) || le.status)
+        .replace('{t}', leAt ? _shortDT(leAt) : '—') : t('dash_none');
+    set('stat-last-export-sub', esc(leSub), le && le.status === 'failed' ? 'is-bad' : '');
+    const leEl = document.getElementById('stat-last-export-sub');
+    if (leEl) leEl.title = le && leAt ? t('dash_last_run').replace('{s}', t('dash_st_' + (le.status || 'unknown')) || le.status).replace('{t}', formatDT(leAt)) : '';
+    const orig = Number(s.total_original_bytes || 0), comp = Number(s.total_bytes || 0);
+    set('stat-ratio', comp > 0 && orig > 0 ? esc((orig / comp).toFixed(1) + ' : 1') : '--');
+    set('stat-ratio-sub', comp > 0 && orig > 0 ? esc(t('dash_ratio_sub').replace('{a}', formatBytes(orig)).replace('{b}', formatBytes(comp))
+        .replace('{p}', (comp / orig * 100).toFixed(1))) : '');
+    const j = h.jobs_24h || {};
+    const failed = Number(j.failed || 0), ok = Number(j.completed || 0), run = Number(j.running || 0);
+    set('stat-jobs24', `${esc(formatNumber(ok))}${failed ? ` <span class="stat-bad">/ ${esc(formatNumber(failed))}</span>` : ''}`);
+    set('stat-jobs24-sub', esc(t('dash_jobs24_sub').replace('{ok}', formatNumber(ok)).replace('{f}', formatNumber(failed)).replace('{r}', formatNumber(run))),
+        failed ? 'is-bad' : '');
+    const v = h.last_verify, bad = h.bad_archives || {};
+    const nbad = Number(bad.corrupted || 0) + Number(bad.missing || 0) + Number(bad.tampered || 0);
+    set('stat-verify', v ? esc(_agoText(v.completed_at)) : esc(t('dash_none')));
+    set('stat-verify-sub', nbad ? esc(t('dash_verify_bad').replace('{c}', formatNumber(bad.corrupted || 0)).replace('{m}', formatNumber(bad.missing || 0))
+        .replace('{t}', formatNumber(bad.tampered || 0))) : esc(v ? t('dash_verify_ok') : t('dash_verify_never')), nbad ? 'is-bad' : '');
 }
 
 async function loadDashboard() {
@@ -370,6 +453,8 @@ async function loadDashboard() {
             }
         }
 
+        renderHealthCards(status.health || {}, s);
+
         // Sparklines
         const sp = status.sparkline || {};
         const cardArchives = document.getElementById('card-archives');
@@ -380,6 +465,20 @@ async function loadDashboard() {
         if (cardMessages) cardMessages.insertAdjacentHTML('beforeend', buildSparkSVG(sp.messages, '#4caf50', 'number'));
         if (cardOriginal) cardOriginal.insertAdjacentHTML('beforeend', buildSparkSVG(sp.original_bytes, '#29b6f6', 'bytes'));
         if (cardSize) cardSize.insertAdjacentHTML('beforeend', buildSparkSVG(sp.bytes, '#ff9800', 'bytes'));
+        // the health cards (1.39): free disk per day, export minutes per day, ratio of each day's
+        // archives, jobs per hour (failures red), the last integrity checks (failed runs red)
+        const tr = status.trends || {};
+        _putSpark('card-disk', buildSparkSVG(tr.disk, '#26a69a', 'mb', true));
+        _putSpark('card-last-export', buildSparkSVG(tr.export_minutes, '#7e57c2', 'min'));
+        const comp = {}; (sp.bytes || []).forEach(d => { comp[d.day] = d.count; });
+        const ratio = (sp.original_bytes || []).filter(d => comp[d.day] > 0 && d.count > 0)
+            .map(d => ({day: d.day, count: d.count / comp[d.day]}));
+        _putSpark('card-ratio', buildSparkSVG(ratio, '#ec407a', 'ratio', true));
+        _putSpark('card-jobs24', buildSparkBars(tr.jobs_hourly, '#43a047', x =>
+            t('dash_spark_jobs').replace('{t}', formatDT(x.hour).slice(0, 16)).replace('{ok}', formatNumber(x.ok)).replace('{f}', formatNumber(x.failed))));
+        _putSpark('card-verify', buildSparkBars((tr.verify_runs || []).map(x => ({at: x.at, ok: x.failed ? 0 : x.count, failed: x.failed ? Math.max(x.count, 1) : 0, n: x.count})),
+            '#5c6bc0', x => t('dash_spark_verify').replace('{t}', formatDT(x.at)).replace('{n}', formatNumber(x.n))
+                + (x.failed ? ' · ' + t('dash_st_failed') : '')));
     } catch (e) {
         console.error('Failed to load dashboard stats:', e);
     }
@@ -692,6 +791,30 @@ async function loadArchiveAlerts() {
     }
 }
 
+// Channel logos: the notification settings headings and the dashboard's channel list
+const CHANNEL_LOGOS = {
+    tg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#229ED9"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/></svg>',
+    discord: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#5865F2"><path d="M20.317 4.37a19.8 19.8 0 00-4.885-1.515.07.07 0 00-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 00-5.487 0 12.64 12.64 0 00-.617-1.25.077.077 0 00-.079-.037A19.74 19.74 0 003.677 4.37a.07.07 0 00-.032.027C.533 9.046-.32 13.58.099 18.057a.08.08 0 00.031.057 19.9 19.9 0 005.993 3.03.08.08 0 00.084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 00-.041-.106 13.1 13.1 0 01-1.872-.892.077.077 0 01-.008-.128 10 10 0 00.372-.292.074.074 0 01.077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 01.078.01c.12.098.246.198.373.292a.077.077 0 01-.006.127 12.3 12.3 0 01-1.873.892.077.077 0 00-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 00.084.028 19.84 19.84 0 006.002-3.03.077.077 0 00.032-.054c.5-5.177-.838-9.674-3.549-13.66a.06.06 0 00-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>',
+    slack: '<svg width="20" height="20" viewBox="0 0 24 24"><path fill="#E01E5A" d="M5.042 15.165a2.528 2.528 0 01-2.52 2.523A2.528 2.528 0 010 15.165a2.527 2.527 0 012.522-2.52h2.52v2.52zm1.271 0a2.527 2.527 0 012.521-2.52 2.527 2.527 0 012.521 2.52v6.313A2.528 2.528 0 018.834 24a2.528 2.528 0 01-2.521-2.522v-6.313z"/><path fill="#36C5F0" d="M8.834 5.042a2.528 2.528 0 01-2.521-2.52A2.528 2.528 0 018.834 0a2.528 2.528 0 012.521 2.522v2.52H8.834zm0 1.271a2.528 2.528 0 012.521 2.521 2.528 2.528 0 01-2.521 2.521H2.522A2.528 2.528 0 010 8.834a2.528 2.528 0 012.522-2.521h6.312z"/><path fill="#2EB67D" d="M18.956 8.834a2.528 2.528 0 012.522-2.521A2.528 2.528 0 0124 8.834a2.528 2.528 0 01-2.522 2.521h-2.522V8.834zm-1.27 0a2.528 2.528 0 01-2.523 2.521 2.527 2.527 0 01-2.52-2.521V2.522A2.527 2.527 0 0115.163 0a2.528 2.528 0 012.523 2.522v6.312z"/><path fill="#ECB22E" d="M15.163 18.956a2.528 2.528 0 012.523 2.522A2.528 2.528 0 0115.163 24a2.527 2.527 0 01-2.52-2.522v-2.522h2.52zm0-1.27a2.527 2.527 0 01-2.52-2.523 2.527 2.527 0 012.52-2.52h6.315A2.528 2.528 0 0124 15.163a2.528 2.528 0 01-2.522 2.523h-6.315z"/></svg>',
+    teams: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#6264A7"><path d="M20.625 8.5h-3.75c-.69 0-1.25.56-1.25 1.25v5c0 .69.56 1.25 1.25 1.25h2.5v2.5c0 .414.336.75.75.75s.75-.336.75-.75V9.75c0-.69-.56-1.25-1.25-1.25zM19.5 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM14.5 6.5h-9C4.672 6.5 4 7.172 4 8v8c0 .828.672 1.5 1.5 1.5H9v3.25c0 .414.336.75.75.75s.75-.336.75-.75V17.5h4c.828 0 1.5-.672 1.5-1.5V8c0-.828-.672-1.5-1.5-1.5zM10 5a2 2 0 100-4 2 2 0 000 4z"/></svg>',
+    nc: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#0082C9"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm-1.5 14.5L7 13l1.414-1.414L10.5 13.672l5.086-5.086L17 10l-6.5 6.5z"/></svg>',
+    zulip: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#6492FE"/><path d="M7 7.5h10l-6.6 7.2H17v1.8H7l6.6-7.2H7z" fill="#fff"/></svg>',
+    email: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9l5 3.5L17 9"/><path d="M2 17V7c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2z"/></svg>',
+};
+// /api/notify/status channel name -> [logo key, display name]
+const CHANNEL_LABELS = {
+    telegram: ['tg', 'Telegram'], discord: ['discord', 'Discord'], slack: ['slack', 'Slack'],
+    teams: ['teams', 'Microsoft Teams'], nextcloud_talk: ['nc', 'Nextcloud Talk'], zulip: ['zulip', 'Zulip'],
+    webhook: ['', ''], email: ['email', 'Email'],
+};
+
+function channelChip(name) {
+    const [key, label] = CHANNEL_LABELS[name] || ['', name];
+    const logo = key ? CHANNEL_LOGOS[key] : icon('link', 16);
+    const text = name === 'webhook' ? t('notify_webhook') : (label || name);
+    return `<span class="notify-ch">${logo}<span>${esc(text)}</span></span>`;
+}
+
 // ---- Notifications ----
 async function loadNotifyStatus() {
     try {
@@ -700,8 +823,7 @@ async function loadNotifyStatus() {
         const btn = document.querySelector('#notify-card .btn-secondary');
         if (!el) return;
         if (data.channels.length > 0) {
-            const names = data.channels.map(c => esc(c.name)).join(', ');
-            el.innerHTML = `${t('enabled_channels')}: <strong>${names}</strong>`;
+            el.innerHTML = `<span class="notify-ch-label">${t('enabled_channels')}${getLang() === 'en' ? ':' : '：'}</span> ${data.channels.map(c => channelChip(c.name)).join('')}`;
             if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
         } else {
             el.innerHTML = `<span class="u030">${t('no_channels')}</span>`;
@@ -1068,7 +1190,7 @@ async function estimateImportCapacity() {
             }),
         });
     } catch (e) { el.innerHTML = ''; return; }
-    if (!r || r.error) { el.innerHTML = ''; return; }   // silent — creds may not be ready
+    if (!r || r.error || r.pending) { el.innerHTML = ''; return; }   // silent — creds may not be ready
     window._lastEstimate = {ids: ids.slice().sort().join(','), total_messages: r.total_messages,
                             index_set_id: r.index_set_id, suggested: r.suggested_setting,
                             est_indices: r.estimated_indices};
@@ -3961,16 +4083,21 @@ function watchJob(jobId, type, onComplete) {
 // ---- System Logs ----
 function _colorizeLogLine(raw) {
     const e = esc(raw);
-    // Determine line color by log level
-    if (/\bERROR\b/i.test(raw)) return `<span class="u013">${e}</span>`;
-    if (/\bWARN/i.test(raw)) return `<span class="u015">${e}</span>`;
-    if (/\berror\b/.test(raw)) return `<span class="u012">${e}</span>`;
-    if (/\[info\s*\]/.test(raw)) return `<span class="u008">${e}</span>`;
-    if (/\bINFO\b/.test(raw)) return `<span class="u011">${e}</span>`;
-    if (/\bDEBUG\b/i.test(raw)) return `<span class="u004">${e}</span>`;
-    if (/Started|Completed|startup complete/i.test(raw)) return `<span class="u008">${e}</span>`;
-    if (/systemd\[/.test(raw)) return `<span class="u005">${e}</span>`;
-    return `<span class="u009">${e}</span>`;
+    // our own lines carry their level in brackets ("[info     ]"): read that first, so an info
+    // line whose fields say error='...' is not painted as an error
+    const lvl = (raw.match(/\[(debug|info|warning|warn|error|critical|exception)\s*\]/i) || [])[1];
+    if (lvl) {
+        const l = lvl.toLowerCase();
+        const cls = l === 'debug' ? 'log-c-debug' : l === 'info' ? 'log-c-info'
+            : (l === 'warning' || l === 'warn') ? 'log-c-warn' : 'log-c-error';
+        return `<span class="${cls}">${e}</span>`;
+    }
+    if (/\b(ERROR|CRITICAL)\b|Traceback/.test(raw)) return `<span class="log-c-error">${e}</span>`;
+    if (/\bWARN/i.test(raw)) return `<span class="log-c-warn">${e}</span>`;
+    if (/\bDEBUG\b/.test(raw)) return `<span class="log-c-debug">${e}</span>`;
+    if (/Started|Completed|startup complete/i.test(raw)) return `<span class="log-c-ok">${e}</span>`;
+    if (/systemd\[/.test(raw)) return `<span class="log-c-sys">${e}</span>`;
+    return `<span class="log-c-text">${e}</span>`;
 }
 
 async function loadRealtimeLog() {
@@ -3985,6 +4112,35 @@ async function loadRealtimeLog() {
     } catch (e) {
         el.textContent = t('load_failed');
     }
+}
+
+// jt-glogarch's own operations per day over the last 30 days, above the list on System Logs:
+// one bar a day, failed logins as the red part of it (SVG attributes only: the CSP blocks style attributes)
+async function loadAppAuditTimeline() {
+    const el = document.getElementById('app-audit-timeline');
+    if (!el) return;
+    const d = await fetchJSON(`${API}/logs/audit/timeline?days=30`);
+    if (!d || d.error || !d.days) { el.classList.add('is-hidden'); return; }
+    const days = d.days, w = 800, h = 70, n = days.length;
+    const max = Math.max(1, ...days.map(x => x.count));
+    const bw = w / n;
+    const bars = days.map((x, i) => {
+        const tip = `${x.day.replace(/-/g, '/')}  ${t('al_tl_ops').replace('{n}', formatNumber(x.count))}`
+            + (x.failed ? ` · ${t('al_tl_failed').replace('{n}', formatNumber(x.failed))}` : '');
+        const X = (i * bw + bw * 0.12).toFixed(2), W = (bw * 0.76).toFixed(2);
+        if (!x.count) return `<rect class="audit-tl-none" x="${X}" y="${h - 2}" width="${W}" height="2"><title>${esc(tip)}</title></rect>`;
+        const H = Math.max(2, x.count / max * h * 0.92), F = x.failed / x.count * H;
+        return `<g><title>${esc(tip)}</title><rect class="audit-tl-bar" x="${X}" y="${(h - H).toFixed(2)}" width="${W}" height="${(H - F).toFixed(2)}"/>`
+            + (F > 0 ? `<rect class="audit-tl-fail" x="${X}" y="${(h - F).toFixed(2)}" width="${W}" height="${F.toFixed(2)}"/>` : '') + '</g>';
+    }).join('');
+    const fmt = s => s.replace(/-/g, '/');
+    el.innerHTML = `
+        <div class="u057"><div class="u089">${icon('clock')} ${esc(t('al_tl_title'))} <span class="u029">(${esc(t('al_tl_days').replace('{n}', n))})</span></div>
+            ${d.failed ? `<span class="audit-tl-key"><span class="audit-tl-swatch"></span>${esc(t('al_tl_failed_key'))}</span>` : ''}</div>
+        <svg class="audit-tl-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(t('al_tl_title'))}">${bars}</svg>
+        <div class="u058"><span>${fmt(days[0].day)}</span>
+            <span><strong>${formatNumber(d.total)}</strong> ${esc(t('al_tl_total'))}${d.failed ? ` · <strong>${formatNumber(d.failed)}</strong> ${esc(t('al_tl_failed_total'))}` : ''}</span>
+            <span>${fmt(days[n - 1].day)}</span></div>`;
 }
 
 async function loadAuditLog() {
@@ -4068,15 +4224,7 @@ async function loadNotifySettings() {
     // Channels
     const chEl = document.getElementById('notify-channels-form');
     if (chEl) {
-        const chLogos = {
-            tg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#229ED9"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/></svg>',
-            discord: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#5865F2"><path d="M20.317 4.37a19.8 19.8 0 00-4.885-1.515.07.07 0 00-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 00-5.487 0 12.64 12.64 0 00-.617-1.25.077.077 0 00-.079-.037A19.74 19.74 0 003.677 4.37a.07.07 0 00-.032.027C.533 9.046-.32 13.58.099 18.057a.08.08 0 00.031.057 19.9 19.9 0 005.993 3.03.08.08 0 00.084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 00-.041-.106 13.1 13.1 0 01-1.872-.892.077.077 0 01-.008-.128 10 10 0 00.372-.292.074.074 0 01.077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 01.078.01c.12.098.246.198.373.292a.077.077 0 01-.006.127 12.3 12.3 0 01-1.873.892.077.077 0 00-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 00.084.028 19.84 19.84 0 006.002-3.03.077.077 0 00.032-.054c.5-5.177-.838-9.674-3.549-13.66a.06.06 0 00-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>',
-            slack: '<svg width="20" height="20" viewBox="0 0 24 24"><path fill="#E01E5A" d="M5.042 15.165a2.528 2.528 0 01-2.52 2.523A2.528 2.528 0 010 15.165a2.527 2.527 0 012.522-2.52h2.52v2.52zm1.271 0a2.527 2.527 0 012.521-2.52 2.527 2.527 0 012.521 2.52v6.313A2.528 2.528 0 018.834 24a2.528 2.528 0 01-2.521-2.522v-6.313z"/><path fill="#36C5F0" d="M8.834 5.042a2.528 2.528 0 01-2.521-2.52A2.528 2.528 0 018.834 0a2.528 2.528 0 012.521 2.522v2.52H8.834zm0 1.271a2.528 2.528 0 012.521 2.521 2.528 2.528 0 01-2.521 2.521H2.522A2.528 2.528 0 010 8.834a2.528 2.528 0 012.522-2.521h6.312z"/><path fill="#2EB67D" d="M18.956 8.834a2.528 2.528 0 012.522-2.521A2.528 2.528 0 0124 8.834a2.528 2.528 0 01-2.522 2.521h-2.522V8.834zm-1.27 0a2.528 2.528 0 01-2.523 2.521 2.527 2.527 0 01-2.52-2.521V2.522A2.527 2.527 0 0115.163 0a2.528 2.528 0 012.523 2.522v6.312z"/><path fill="#ECB22E" d="M15.163 18.956a2.528 2.528 0 012.523 2.522A2.528 2.528 0 0115.163 24a2.527 2.527 0 01-2.52-2.522v-2.522h2.52zm0-1.27a2.527 2.527 0 01-2.52-2.523 2.527 2.527 0 012.52-2.52h6.315A2.528 2.528 0 0124 15.163a2.528 2.528 0 01-2.522 2.523h-6.315z"/></svg>',
-            teams: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#6264A7"><path d="M20.625 8.5h-3.75c-.69 0-1.25.56-1.25 1.25v5c0 .69.56 1.25 1.25 1.25h2.5v2.5c0 .414.336.75.75.75s.75-.336.75-.75V9.75c0-.69-.56-1.25-1.25-1.25zM19.5 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM14.5 6.5h-9C4.672 6.5 4 7.172 4 8v8c0 .828.672 1.5 1.5 1.5H9v3.25c0 .414.336.75.75.75s.75-.336.75-.75V17.5h4c.828 0 1.5-.672 1.5-1.5V8c0-.828-.672-1.5-1.5-1.5zM10 5a2 2 0 100-4 2 2 0 000 4z"/></svg>',
-            nc: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#0082C9"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm-1.5 14.5L7 13l1.414-1.414L10.5 13.672l5.086-5.086L17 10l-6.5 6.5z"/></svg>',
-            zulip: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#6492FE"/><path d="M7 7.5h10l-6.6 7.2H17v1.8H7l6.6-7.2H7z" fill="#fff"/></svg>',
-            email: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9l5 3.5L17 9"/><path d="M2 17V7c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2z"/></svg>',
-        };
+        const chLogos = CHANNEL_LOGOS;
         // An older backend (or a config written before Zulip existed) has no block.
         const zl = data.zulip || {};
         const wh = data.webhook || {};
@@ -4318,16 +4466,55 @@ function initTooltips() {
 function initTableSort() {
     document.querySelectorAll('table thead th').forEach(th => {
         if (th.querySelector('input')) return; // Skip checkbox columns
+        const tb = th.closest('table');
+        if (tb && tb.dataset.sortFn && !th.dataset.sort) { th.classList.add('no-sort'); return; }
         if (th._sortBound) return; // Already bound
         th._sortBound = true;
         th.addEventListener('click', () => sortTable(th));
     });
 }
 
+// A table whose rows are one page of a longer list names the function that sorts the WHOLE
+// list (data-sort-fn) and gives each sortable heading a key (data-sort): reordering the rows on
+// screen would sort one page only. A first click uses data-sort-first (default ascending).
+const TABLE_SORTERS = {
+    alSortBy: (k, d) => alSortBy(k, d),
+    secSortBy: (k, d) => secSortBy(k, d),
+    auditSortBy: (k, d) => auditSortBy(k, d),
+};
+
+function markSortHeader(th, dir) {
+    th.closest('tr').querySelectorAll('th').forEach(h => {
+        h.classList.remove('sort-asc', 'sort-desc');
+        const a = h.querySelector('.sort-icon'); if (a) a.remove();
+    });
+    th.classList.add(dir === 'desc' ? 'sort-desc' : 'sort-asc');
+    const span = document.createElement('span');
+    span.className = 'sort-icon';
+    span.textContent = dir === 'desc' ? ' ▼' : ' ▲';
+    th.appendChild(span);
+}
+
+/** Show the order a whole-list sort is in (also the default one before any click). */
+function syncSortHeader(table, key, dir) {
+    const th = table && table.querySelector(`th[data-sort="${key}"]`);
+    if (th && !(th.classList.contains('sort-' + dir) && th.querySelector('.sort-icon'))) markSortHeader(th, dir);
+}
+
 function sortTable(th) {
     const table = th.closest('table');
     const tbody = table.querySelector('tbody');
     if (!tbody) return;
+
+    if (table.dataset.sortFn) {
+        const key = th.dataset.sort, fn = TABLE_SORTERS[table.dataset.sortFn];
+        if (!key || !fn) return;
+        const dir = th.classList.contains('sort-asc') ? 'desc'
+            : th.classList.contains('sort-desc') ? 'asc' : (th.dataset.sortFirst || 'asc');
+        markSortHeader(th, dir);
+        fn(key, dir);
+        return;
+    }
 
     // Server-side sort for archives table
     if (table.id === 'archives-table') {
@@ -4495,7 +4682,9 @@ function toggleSidebar() {
 
 // ---- Init ----
 document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(() => { initCustomSelects(); initTooltips(); initTableSort(); checkRunningJobs(); }, 100);
+    // an AI-chat-only login has no job list to read
+    const aiOnly = document.body.dataset.access === 'ai';
+    setTimeout(() => { initCustomSelects(); initTooltips(); initTableSort(); if (!aiOnly) checkRunningJobs(); }, 100);
 
     const path = window.location.pathname;
     if (path === '/' || path === '') { loadDashboard(); loadOpenSearchStatus(); loadNotifyStatus(); startJobsPoll(loadRecentJobs); }
@@ -4515,7 +4704,7 @@ document.addEventListener('DOMContentLoaded', () => {
         startSchedPoll();
     }
     else if (path === '/notify-settings') loadNotifySettings();
-    else if (path === '/logs') { loadRealtimeLog(); loadTable('#audit-table', loadAuditLog); }
+    else if (path === '/logs') { loadRealtimeLog(); loadTable('#audit-table', loadAuditLog); loadAppAuditTimeline(); }
     else if (path === '/op-audit') { loadAuditData(1); loadAuditStatus(); loadAuditNginxConfig(); startJobsPoll(loadAuditStatus); }
     else if (path === '/settings') loadSettingsPage();
     else if (path === '/reports') { loadReportsPage(); startJobsPoll(refreshReportsLists); }
@@ -4555,12 +4744,17 @@ document.addEventListener('langchange', () => {
 // --- API Audit page ---
 
 let _auditPage = 1;
+let _auditSort = {key: 'time', dir: 'desc'};
+
+function auditSortBy(key, dir) { _auditSort = {key, dir}; loadAuditData(1); }
 
 async function loadAuditData(page) {
     _auditPage = page || 1;
     const fromVal = document.getElementById('audit-filter-from')?.value || '';
     const toVal = document.getElementById('audit-filter-to')?.value || '';
-    const params = new URLSearchParams({page: _auditPage, page_size: 50});
+    const params = new URLSearchParams({page: _auditPage, page_size: 50, sort: _auditSort.key, order: _auditSort.dir});
+    const atable = document.querySelector('#audit-table[data-sort-fn]');
+    if (atable) syncSortHeader(atable, _auditSort.key, _auditSort.dir);
     const user = document.getElementById('audit-filter-user')?.value;
     const method = document.getElementById('audit-filter-method')?.value;
     const uri = document.getElementById('audit-filter-uri')?.value;
@@ -4864,6 +5058,7 @@ async function loadSettingsPage() {
     renderImportDefaultsForm(imp || {});
     renderAdminForm();
     applyI18n();
+    loadIpamSettings();
 }
 
 // Settings form twin of onGelfHostChange: the API URL is required for every
@@ -5594,6 +5789,99 @@ function toggleMaxResultHint(mode) {
     const hint = document.getElementById('settings-max-result-hint');
     if (!hint) return;
     hint.classList.toggle('hidden', mode !== 'api');
+}
+
+// ---- jt-ipam connection (1.39) ----
+async function loadIpamSettings() {
+    const el = document.getElementById('settings-ipam-form');
+    if (!el) return;
+    const d = await fetchJSON(`${API}/ipam`);
+    if (!d || d.error) { el.innerHTML = `<div class="pk-err">${esc((d && d.error) || '')}</div>`; return; }
+    const c = d.config || {};
+    const chk = (id, on, key, hint) => `<div class="form-group"><label class="u065"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${esc(t(key))}</label>`
+        + (hint ? `<div class="text-muted fs-08 ipam-hint">${esc(t(hint))}</div>` : '') + '</div>';
+    el.innerHTML = `
+      ${chk('ipam-enabled', c.enabled, 'ipam_enabled', 'ipam_enabled_hint')}
+      <div class="form-group"><label>${esc(t('ipam_url'))}</label>
+        <input type="text" id="ipam-url" value="${esc(c.url || '')}" placeholder="https://ipam.example.com/api/mcp" autocomplete="off"></div>
+      <div class="form-group"><label>${esc(t('ipam_key'))}</label>${_secretField('ipam-key', c.api_key)}
+        <div class="text-muted fs-08">${esc(t('ipam_key_hint'))}</div></div>
+      <div class="ipam-grid">
+        <div class="form-group"><label>${esc(t('ipam_timeout'))}</label><input type="number" id="ipam-timeout" min="3" max="120" value="${esc(String(c.timeout_seconds ?? 15))}"></div>
+        <div class="form-group"><label>${esc(t('ipam_enrich_max'))}</label><input type="number" id="ipam-enrich-max" min="0" max="200" value="${esc(String(c.enrich_max_per_run ?? 20))}"></div>
+      </div>
+      ${chk('ipam-verify', c.verify_ssl !== false, 'settings_verify_ssl')}
+      <div class="ipam-uses"><div class="ipam-uses-title">${esc(t('ipam_uses'))}</div>
+        ${chk('ipam-internal', c.use_internal !== false, 'ipam_use_internal', 'ipam_use_internal_hint')}
+        ${chk('ipam-enrich', c.use_enrich !== false, 'ipam_use_enrich', 'ipam_use_enrich_hint')}
+        ${chk('ipam-chat', c.use_chat !== false, 'ipam_use_chat', 'ipam_use_chat_hint')}
+        ${chk('ipam-extllm', c.allow_external_llm, 'ipam_external_llm', 'ipam_external_llm_hint')}
+      </div>
+      <div class="ipam-grid">
+        <div class="form-group"><label>${esc(t('ipam_customers'))}</label><input type="text" id="ipam-customers" maxlength="1000" value="${esc((c.internal_customers || []).join(', '))}">
+          <div class="text-muted fs-08">${esc(t('ipam_customers_hint'))}</div></div>
+        <div class="form-group"><label>${esc(t('ipam_sections'))}</label><input type="text" id="ipam-sections" maxlength="1000" value="${esc((c.internal_sections || []).join(', '))}">
+          <div class="text-muted fs-08">${esc(t('ipam_sections_hint'))}</div></div>
+      </div>
+      <div class="text-muted fs-085" id="ipam-status">${_ipamStatusText(d.status || {})}</div>`;
+    // Sync reads the SAVED settings: locked until jt-ipam and its internal networks are saved on
+    const sync = document.querySelector('[data-act="refreshIpamSubnets"]');
+    if (sync) {
+        const can = !!(c.enabled && c.use_internal !== false && c.url);
+        sync.disabled = !can;
+        sync.title = can ? t('ipam_sync_tip') : t('ipam_sync_locked');
+    }
+}
+
+function _ipamStatusText(st) {
+    if (!st.tried_at && !st.refreshed_at) return esc(t('ipam_status_never'));
+    let s = t('ipam_status').replace('{n}', formatNumber(st.subnets || 0))
+        .replace('{t}', st.refreshed_at ? formatDT(st.refreshed_at) : '—');
+    if (st.truncated) s += ' · ' + t('ipam_status_truncated');
+    if (st.error) s += ' · ' + t('ipam_status_error').replace('{e}', jobNote(st.error));
+    return esc(s);
+}
+
+function _gatherIpamBody() {
+    const v = id => (document.getElementById(id)?.value || '').trim();
+    const c = id => !!document.getElementById(id)?.checked;
+    return {
+        enabled: c('ipam-enabled'), url: v('ipam-url'), api_key: v('ipam-key'), verify_ssl: c('ipam-verify'),
+        timeout_seconds: Number(v('ipam-timeout') || 15), enrich_max_per_run: Number(v('ipam-enrich-max') || 0),
+        use_internal: c('ipam-internal'), use_enrich: c('ipam-enrich'), use_chat: c('ipam-chat'),
+        allow_external_llm: c('ipam-extllm'),
+        internal_customers: v('ipam-customers').split(',').map(x => x.trim()).filter(Boolean),
+        internal_sections: v('ipam-sections').split(',').map(x => x.trim()).filter(Boolean),
+    };
+}
+
+async function saveIpamConfig() {
+    _setResult('settings-ipam-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/ipam/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(_gatherIpamBody())});
+    _setResult('settings-ipam-result', !r.error, r.error || t('settings_saved'));
+    if (!r.error) loadIpamSettings();
+}
+
+async function testIpamConfig() {
+    _setResult('settings-ipam-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/ipam/test`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(_gatherIpamBody())});
+    if (r && r.server) {
+        const msg = t('ipam_test_ok').replace('{v}', `${r.server} ${r.version}`).replace('{n}', formatNumber(r.tools))
+            .replace('{a}', formatNumber((r.allowed || []).length));
+        _setResult('settings-ipam-result', !!r.ok, r.ok ? msg : `${msg} · ${r.error || ''}`);
+    } else {
+        _setResult('settings-ipam-result', false, `${t('test_failed')}: ${(r && r.error) || ''}`);
+    }
+}
+
+async function refreshIpamSubnets() {
+    _setResult('settings-ipam-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/ipam/refresh`, {method: 'POST'});
+    _setResult('settings-ipam-result', !!(r && r.ok), (r && r.error) || (r && r.status && r.status.error) || t('ipam_refreshed'));
+    const st = document.getElementById('ipam-status');
+    if (st && r && r.status) st.innerHTML = _ipamStatusText(r.status);
 }
 
 function renderOpenSearchForm(os) {
