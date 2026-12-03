@@ -1289,6 +1289,10 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 - [ ] 身分對照補強：目錄沒有的名稱以即時查詢找到（快取 1 小時）；只能用智慧問答的帳號只用自己的即時查詢擴大；人員卡片：確認「Jason Cheng ↔ jason」後查任一個都涵蓋兩者、拒絕一組、新增與刪除人員；帳號類事件顯示人員標籤，通知有「人員」一行。內部網域讓主機名稱視為內部；jt-ipam 已登記且可從網際網路連到的主機顯示警告與埠；jt-ipam 客戶與區段篩選會縮小內部網段。儀表板：四張健康卡片（最近歸檔、壓縮比、近 24 小時作業且失敗為紅色、完整性驗證）。Sigma：`logsource:product:windows = <查詢>` 限定規則，沒有這行則不變（`tests/test_identity.py`、`tests/test_ipam.py`、`tests/test_security_sigma.py`）。
 - [ ] 問題範例：「使用者軌跡」一組（4 個）在 en、zh-TW、ja 都出現在資安調查與維運之間；點一下帶進輸入框；時間軸看板的範例在預覽窗格畫出直式時間軸（`tests/test_ai.py::test_every_prompt_idea_has_its_text_in_every_language`）。
 - [ ] `scripts/ui-sim-test.py` 第 9 步，對實際網站：最新一則智慧問答對話有定期問答、標記誤報和告警三個按鈕，每個對話框都能打開、沒有 JS 錯誤（只看不建立任何東西）。報表單次時間範圍改用日期選擇器的 `.value` 設定（1.38 起原生欄位是隱藏的），等待改用 `evaluate` 輪詢（頁面的 CSP 不允許字串形式的 `wait_for_function`）。匯入對話框的容量估算在沒有目標帳密時回 `pending`（`tests/test_archive_ids_endpoint.py`）。
+- [ ] 介面文字裡同一個佔位符出現兩次時，用 `replaceAll` 填入（`tests/test_i18n_repeated_placeholders.py`；`.replace` 只會填第一個）。
+- [ ] 智慧問答依欄位分組的告警能在真的 Graylog 建立：`scripts/e2e-ai-dashboard-test.py` 的告警步驟（建立為停用、鍵值欄位已定義在 field_spec、依欄位分組、最後刪除）。單元測試只看得到我們自己產生的 JSON，要靠這一步才抓得到 Graylog 拒絕（1.39.0 的格式在這一步會收到 Graylog 的 400）。
+- [ ] Mermaid 標籤含電子郵件地址或網址時照原樣畫出，不會變成「Unsupported markdown: link」；清單與連結的修正在同一次重畫套用，改向重畫時從修正後的原始碼開始（`tests/test_ai_graphs.py`；已用無頭 Chromium 搭配內建的 Mermaid 11.4.1 驗證）。
+- [ ] 智慧問答回覆只有建議追問，或因重複迴圈停止而沒有任何文字：視為空回應，在同一個上限內再問；有文字的重複回答保留、不重試（`tests/test_ai.py`）。
 - [ ] 智慧問答空回應：最多自動重問 `MAX_EMPTY_RETRIES`（3）次，每次都送出 `empty_retry` 進度事件，重試後得到的回答會保留，錯誤訊息註明重試次數（`tests/test_ai.py`）；預覽窗格裡太寬的流程圖，改成另一個方向比較窄時就改畫（`tests/test_ai_graphs.py`）；同一個語言區塊裡不會有重複的 i18n 名稱（`tests/test_i18n_unique_keys.py`）。
 - [ ] 操作稽核：重新整理後資源名稱快取確實換上（目標顯示名稱而非 ID）；修改使用者時顯示帳號名稱，並和上次已知狀態比對，列出新增和移除的角色、權限及變更的欄位，再記住新狀態（`tests/test_audit_user_change.py`）。通知 e-mail：標籤列放在同一個表格，jt-glogarch 連結顯示成文字，記錄裡的網址絕不會變成連結；用空白隔開的 UTC 時間也會轉成本地時間（`tests/test_notify_rich.py`）。
 - [ ] 智慧問答定期問答：cron 必須會執行且最多每小時一次；名稱、問題、伺服器、LLM 和電子郵件地址都會檢查；每次執行用伺服器的連線帳號回答，存成建立者的新對話，記下結果（完成、失敗與原因、智慧問答關閉時略過），只有勾選時才寄摘要 PDF 和發通知；排程器只在智慧問答啟用時註冊已啟用的排程；路由有稽核，只能用智慧問答的帳號無法使用（`tests/test_ai_scheduled.py`）。實測：在示範環境實際執行一次，確認對話、PDF 和通知。

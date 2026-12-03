@@ -154,8 +154,32 @@ async def main():
         check(False, "a broken view is refused")
     except RuntimeError as e:
         check("Graylog refused" in str(e), f"a broken view is refused ({str(e)[:80]})")
+    await alert_step(srv, auth, tag)
     print("RESULT: ALL PASS" if not FAIL else f"RESULT: {len(FAIL)} FAILED: {FAIL}")
     return 0 if not FAIL else 1
+
+
+async def alert_step(srv, auth, tag: str) -> None:
+    """An alert from an AI answer (ai/gl_alert.py), created in Graylog itself: grouped by a field (a key field
+    must be defined in field_spec, or Graylog answers 400), created disabled, read back, removed."""
+    from glogarch.ai import gl_alert as A
+    d = A.definition(title=f"jt e2e alert {tag}", query=f"e2e:{tag} AND event_outcome:failure", streams=[],
+                     op=">=", threshold=5, window_min=10, every_min=5, group_by="source_ip")
+    try:
+        did = await A.create(srv, auth, d, False)
+    except Exception as e:      # noqa: BLE001 - the e2e reports it
+        check(False, f"alert grouped by a field is created ({str(e)[:160]})")
+        return
+    async with httpx.AsyncClient(auth=auth, headers=HDR, timeout=30) as c:
+        try:
+            g = (await c.get(f"{GL}/api/events/definitions/{did}")).json()
+            check(g.get("state") == "DISABLED", f"created disabled ({g.get('state')})")
+            check(g.get("key_spec") == ["source_ip"] and "source_ip" in (g.get("field_spec") or {}),
+                  "key field defined in field_spec")
+            check((g.get("config") or {}).get("group_by") == ["source_ip"], "grouped by the field")
+        finally:
+            r = await c.delete(f"{GL}/api/events/definitions/{did}")     # the test's own definition only
+            check(r.status_code < 300, "test alert removed")
 
 
 if __name__ == "__main__":

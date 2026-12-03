@@ -696,7 +696,7 @@ function _aiCallIdentity(x) {
         <div class="ai-call-ident-list">${p.added.map(a => `<code>${esc(a)}</code>`).join('')}</div></details>`
         // other people the name prefix also matched (jason* is jason2 too): taken out by jt-glogarch
         : `<details class="ai-call-ident"><summary>${icon('user', 12)}<span>${esc(t('ai_call_excluded')
-        .replace('{t}', p.term).replace('{n}', formatNumber(p.excluded.length)))}</span></summary>
+        .replaceAll('{t}', p.term).replaceAll('{n}', formatNumber(p.excluded.length)))}</span></summary>
         <div class="ai-call-ident-list">${p.excluded.map(a => `<code>${esc(a)}</code>`).join('')}</div></details>`).join('');
 }
 

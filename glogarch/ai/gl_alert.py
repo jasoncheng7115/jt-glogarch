@@ -69,7 +69,12 @@ def definition(*, title: str, query: str, streams: list[str], op: str, threshold
                    "conditions": {"expression": {"expr": op, "left": {"expr": "number-ref", "ref": SERIES_ID},
                                                  "right": {"expr": "number", "value": threshold}}},
                    "event_limit": 100},
-        "field_spec": {}, "key_spec": [group_by] if group_by else [],
+        # Graylog accepts a key field only when field_spec defines it (400 "key_spec can only contain fields
+        # defined in field_spec", measured 7.2.2): the grouped value is copied from the message onto the event
+        "field_spec": ({group_by: {"data_type": "string", "providers": [
+            {"type": "template-v1", "template": "${source.%s}" % group_by, "require_values": False}]}}
+            if group_by else {}),
+        "key_spec": [group_by] if group_by else [],
         "notification_settings": {"grace_period_ms": every_min * 60_000, "backlog_size": 0},
         "notifications": [{"notification_id": n} for n in notes],
         "storage": [{"type": "persist-to-streams-v1", "streams": ["000000000000000000000002"]}],
