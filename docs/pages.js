@@ -57,6 +57,12 @@
       a.href = base
       const img = a.querySelector('img'); if (img) img.src = base
     }
+    // demo videos (YouTube, privacy-enhanced): the page's language, English for Japanese
+    for (const f of document.querySelectorAll('iframe[data-yt-en]')) {
+      const id = (l === 'zh-TW' && f.dataset.ytZh) ? f.dataset.ytZh : f.dataset.ytEn
+      const src = 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0'
+      if (f.getAttribute('src') !== src) f.setAttribute('src', src)
+    }
     for (const a of document.querySelectorAll('a[data-report]')) {
       const s = l === 'en' ? 'en' : 'zhtw'          // the sample report exists in English and Chinese
       a.href = 'reports/wazuh_' + a.dataset.report + '_' + s + '.png'

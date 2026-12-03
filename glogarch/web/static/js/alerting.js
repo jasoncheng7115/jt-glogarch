@@ -97,7 +97,18 @@ const AL_PRESETS = [
 
 function _alPreset(key) { return AL_PRESETS.find(p => p.key === key); }
 
-/** The definitions the current filters show, in title order. */
+/** Heading click: the whole filtered list is sorted, then paged (not just the rows on screen). */
+function alSortBy(key, dir) { _al.sort = {key, dir}; _al.page = 1; _al.lastIdx = null; alRenderDefs(); }
+
+function _alSortValue(d, key) {
+    if (key === 'priority') return Number(d.priority) || 0;
+    if (key === 'state') return d.state === 'ENABLED' ? 0 : 1;
+    if (key === 'notifications') return (d.notifications || []).map(id => (_al.notifById[id] || {}).title || '').sort().join('\u0000');
+    if (key === 'matched') return d.matched_at || '';
+    return d.title || '';
+}
+
+/** The definitions the current filters show, in the chosen order (title by default). */
 function alFiltered() {
     const defs = (_al.data && _al.data.definitions) || [];
     const terms = alParseQuery(_al.q);
@@ -108,7 +119,16 @@ function alFiltered() {
         (!pre || (!d.system && pre.test(d, _al.notifById))) &&
         (!tags.length || (d.tags || []).some(tg => tags.includes(tg.toLowerCase()))) &&
         alMatchQuery(d, terms, _al.notifById)
-    ).sort((a, b) => a.title.localeCompare(b.title));
+    ).sort(_alCompare(_al.sort || {key: 'title', dir: 'asc'}));
+}
+
+function _alCompare(s) {
+    const m = s.dir === 'desc' ? -1 : 1;
+    return (a, b) => {
+        const x = _alSortValue(a, s.key), y = _alSortValue(b, s.key);
+        const c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y));
+        return c * m || a.title.localeCompare(b.title);
+    };
 }
 
 /** Shift-click: the ids between the last clicked row and this one. */
@@ -330,6 +350,8 @@ function alRenderDefs() {
     const tbody = document.querySelector('#al-defs-table tbody');
     if (!tbody || !_al.data) return;
     const list = alFiltered();
+    const sort = _al.sort || {key: 'title', dir: 'asc'};
+    syncSortHeader(document.getElementById('al-defs-table'), sort.key, sort.dir);
     const pages = Math.max(1, Math.ceil(list.length / _al.perPage));
     if (_al.page > pages) _al.page = pages;
     const start = (_al.page - 1) * _al.perPage;

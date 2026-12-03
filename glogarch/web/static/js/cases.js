@@ -6,7 +6,8 @@ const _case = {list: [], cur: null, pickFor: null};
 
 function secTab(which) {
     document.querySelectorAll('#sec-tabs .arch-tab').forEach(b => b.classList.toggle('active', b.dataset.arg === which));
-    ['overview', 'incidents', 'cases', 'risk', 'sigma'].forEach(k => document.getElementById(`sec-${k}-panel`).classList.toggle('hidden', which !== k));
+    ['overview', 'incidents', 'cases', 'risk', 'sigma', 'identity'].forEach(k => { const p = document.getElementById(`sec-${k}-panel`); if (p) p.classList.toggle('hidden', which !== k); });
+    if (which === 'identity' && typeof idLoad === 'function') idLoad();
     if (which === 'overview' && typeof ovLoad === 'function') ovLoad();
     if (which === 'sigma' && typeof sigmaLoad === 'function') sigmaLoad();
     if (which === 'sigma' && typeof slLoad === 'function') slLoad();

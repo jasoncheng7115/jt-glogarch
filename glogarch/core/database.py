@@ -8,8 +8,9 @@ from glogarch.utils.logging import get_logger
 log = get_logger(__name__)
 
 import json
+import re
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import threading
@@ -378,6 +379,27 @@ CREATE TABLE IF NOT EXISTS sec_ti_entries (
     value TEXT NOT NULL,
     PRIMARY KEY (feed, value)
 );
+-- free space on the archive disk, one row per local day, last reading wins (1.39 dashboard trend)
+CREATE TABLE IF NOT EXISTS disk_samples (
+    day          TEXT PRIMARY KEY,
+    available_mb REAL NOT NULL
+);
+-- who is who per Graylog server (added 1.39, glogarch/identity/): k = 'directory' / 'overrides'
+CREATE TABLE IF NOT EXISTS identity_cache (
+    server     TEXT NOT NULL,
+    k          TEXT NOT NULL,
+    v          TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (server, k)
+);
+
+-- jt-ipam data kept between runs (added 1.39): k = 'subnets' / 'status', v = JSON
+CREATE TABLE IF NOT EXISTS ipam_cache (
+    k          TEXT PRIMARY KEY,
+    v          TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sec_ti_feeds (
     feed         TEXT PRIMARY KEY,
     refreshed_at TEXT,
@@ -472,6 +494,28 @@ CREATE TABLE IF NOT EXISTS ai_usage_detail (
     calls    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, llm, username)
 );
+-- A question the AI chat answers on a schedule (1.39), as the server's own connection; each run is a
+-- new conversation of `username`, optionally a summary PDF e-mailed and a notification.
+CREATE TABLE IF NOT EXISTS ai_schedules (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                 TEXT NOT NULL,
+    username             TEXT NOT NULL DEFAULT '',
+    server               TEXT NOT NULL DEFAULT '',
+    llm                  TEXT NOT NULL DEFAULT '',
+    lang                 TEXT NOT NULL DEFAULT 'en',
+    question             TEXT NOT NULL,
+    cron                 TEXT NOT NULL,
+    recipients           TEXT NOT NULL DEFAULT '',
+    notify               INTEGER NOT NULL DEFAULT 0,
+    pdf                  INTEGER NOT NULL DEFAULT 1,
+    enabled              INTEGER NOT NULL DEFAULT 1,
+    created_at           TEXT,
+    updated_at           TEXT,
+    last_run_at          TEXT,
+    last_status          TEXT NOT NULL DEFAULT '',
+    last_error           TEXT NOT NULL DEFAULT '',
+    last_conversation_id INTEGER
+);
 """
 
 
@@ -487,7 +531,6 @@ def _dt_to_str(dt: datetime | None) -> str | None:
     """
     if dt is None:
         return None
-    from datetime import timezone
     if dt.tzinfo is not None:
         dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -527,7 +570,6 @@ def _str_to_dt(s: str | None) -> datetime | None:
     """
     if not s:
         return None
-    from datetime import timezone
     dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
     if dt.tzinfo is not None:
         # Convert to UTC first (should already be, but be safe), then strip
@@ -536,6 +578,31 @@ def _str_to_dt(s: str | None) -> datetime | None:
 
 
 AI_MAX_PINNED = 5   # pinned AI conversations per user
+
+
+# Column sorts a paged list offers (key from the page -> fixed SQL expression). A table that
+# pages on the server must sort here: sorting the rows on screen orders one page only.
+_HOUR_KEY = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}")   # substr(timestamp, 1, 13) of a stored time
+
+INCIDENT_SORT = {
+    "severity": "CASE severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END",
+    "detector": "detector", "entity": "entity", "count": "last_count",
+    "first_seen": "first_seen", "last_seen": "last_seen",
+    "status": "CASE status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 ELSE 2 END",
+}
+AUDIT_SORT = {
+    "time": "timestamp", "server": "server_name", "user": "username", "ip": "remote_addr",
+    "operation": "operation", "target": "COALESCE(NULLIF(target_name, ''), uri)",
+    "sensitive": "is_sensitive",
+}
+
+
+def _order_by(allowed: dict, sort: str, order: str) -> str:
+    """'<expr> ASC|DESC, ' for a known key, '' otherwise (the caller's default order follows)."""
+    expr = allowed.get(sort or "")
+    if not expr:
+        return ""
+    return f"{expr} {'ASC' if str(order).lower() == 'asc' else 'DESC'}, "
 
 
 class ArchiveDB:
@@ -1321,6 +1388,71 @@ class ArchiveDB:
         ).fetchall()
         return [self._row_to_archive(r) for r in rows]
 
+    def dashboard_health(self, now: datetime | None = None) -> dict:
+        """The four health cards of the dashboard (1.39): the newest export job and the newest
+        archive, jobs of the last 24 hours by status, the last verify run and archives it found bad."""
+        now = now or datetime.utcnow()
+        q = self.conn.execute
+        last = q("SELECT status, started_at, completed_at, error_message, source FROM jobs WHERE job_type = 'export' "
+                 "ORDER BY created_at DESC LIMIT 1").fetchone()
+        newest = q("SELECT MAX(created_at) FROM archives WHERE status = 'completed'").fetchone()[0]
+        jobs = {r[0]: r[1] for r in q("SELECT status, COUNT(*) FROM jobs WHERE created_at >= ? GROUP BY status",
+                                      (_dt_to_str(now - timedelta(hours=24)),)).fetchall()}
+        ver = q("SELECT status, completed_at FROM jobs WHERE job_type = 'verify' AND completed_at IS NOT NULL "
+                "ORDER BY completed_at DESC LIMIT 1").fetchone()
+        bad = {r[0]: r[1] for r in q("SELECT status, COUNT(*) FROM archives WHERE status IN ('corrupted', 'missing', 'tampered') "
+                                     "GROUP BY status").fetchall()}
+        return {
+            "last_export": dict(zip(("status", "started_at", "completed_at", "error", "source"), last)) if last else None,
+            "newest_archive_at": newest,
+            "jobs_24h": jobs,
+            "last_verify": dict(zip(("status", "completed_at"), ver)) if ver else None,
+            "bad_archives": bad,
+        }
+
+    def record_disk_sample(self, available_mb: float, day: str | None = None) -> None:
+        """Today's free archive-disk space (local day; the dashboard and the daily disk check write it).
+        Kept 120 days."""
+        day = day or datetime.now().strftime("%Y-%m-%d")
+        with self._lock:
+            try:
+                self.conn.execute("INSERT INTO disk_samples (day, available_mb) VALUES (?, ?) "
+                                  "ON CONFLICT(day) DO UPDATE SET available_mb = excluded.available_mb",
+                                  (day, float(available_mb)))
+                self.conn.execute("DELETE FROM disk_samples WHERE day < date(?, '-120 days')", (day,))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def dashboard_trends(self, now: datetime | None = None) -> dict:
+        """Small trend lines for the health cards (1.39): free disk per day (30 days of samples),
+        export minutes per day (30 days), jobs per hour of the last 24 hours (completed / failed),
+        and the last 20 integrity checks (archives checked, failed or not)."""
+        now = now or datetime.utcnow()
+        q = self.conn.execute
+        disk = [{"day": d, "count": v} for d, v in q(
+            "SELECT day, available_mb FROM disk_samples WHERE day >= date('now', 'localtime', '-30 days') ORDER BY day").fetchall()]
+        mins = [{"day": d, "count": round(m or 0, 1)} for d, m in q(
+            "SELECT date(started_at, 'localtime'), SUM((julianday(completed_at) - julianday(started_at)) * 1440) FROM jobs "
+            "WHERE job_type = 'export' AND status = 'completed' AND started_at IS NOT NULL AND completed_at IS NOT NULL "
+            "AND started_at >= ? GROUP BY 1 ORDER BY 1", (_dt_to_str(now - timedelta(days=30)),)).fetchall() if d]
+        start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=23)
+        by = {(h, s): n for h, s, n in q(
+            "SELECT substr(created_at, 1, 13), status, COUNT(*) FROM jobs WHERE created_at >= ? GROUP BY 1, 2",
+            (_dt_to_str(start),)).fetchall()}
+        hours = []
+        for i in range(24):
+            h = start + timedelta(hours=i)
+            keys = (h.strftime("%Y-%m-%dT%H"), h.strftime("%Y-%m-%d %H"))
+            hours.append({"hour": h.strftime("%Y-%m-%dT%H:00:00Z"),
+                          "ok": sum(n for (k, s), n in by.items() if k in keys and s == "completed"),
+                          "failed": sum(n for (k, s), n in by.items() if k in keys and s == "failed")})
+        ver = [{"at": a, "count": int(c or 0), "failed": s == "failed"} for a, c, s in reversed(q(
+            "SELECT completed_at, messages_done, status FROM jobs WHERE job_type = 'verify' AND completed_at IS NOT NULL "
+            "ORDER BY completed_at DESC LIMIT 20").fetchall())]
+        return {"disk": disk, "export_minutes": mins, "jobs_hourly": hours, "verify_runs": ver}
+
     def get_archive_stats(self) -> dict:
         """Get summary statistics."""
         row = self.conn.execute(
@@ -1807,9 +1939,11 @@ class ArchiveDB:
     def list_security_incidents(self, *, server: str | None = None, status: str | None = None,
                                 severity: str | None = None, detector: str | None = None,
                                 limit: int = 100, offset: int = 0, q: str = "",
-                                since: str | None = None) -> tuple[list[dict], int]:
+                                since: str | None = None, sort: str = "",
+                                order: str = "desc") -> tuple[list[dict], int]:
         """`q`: text in the entity, the detection or a Sigma rule's title (case-insensitive for
-        ASCII, % and _ literal); `since`: last seen at or after this stored timestamp."""
+        ASCII, % and _ literal); `since`: last seen at or after this stored timestamp;
+        `sort`: a key of INCIDENT_SORT (else last seen), so the whole list is sorted before paging."""
         import json as _json
         where, args = [], []
         for col, val in (("server", server), ("status", status), ("severity", severity),
@@ -1828,7 +1962,7 @@ class ArchiveDB:
         w = (" WHERE " + " AND ".join(where)) if where else ""
         total = self.conn.execute(f"SELECT COUNT(*) FROM sec_incidents{w}", args).fetchone()[0]  # nosec B608 - fixed column names, bound values
         rows = self.conn.execute(
-            f"SELECT * FROM sec_incidents{w} ORDER BY last_seen DESC, id DESC LIMIT ? OFFSET ?",  # nosec B608 - fixed column names, bound values
+            f"SELECT * FROM sec_incidents{w} ORDER BY {_order_by(INCIDENT_SORT, sort, order)}last_seen DESC, id DESC LIMIT ? OFFSET ?",  # nosec B608 - fixed column names, sort from a fixed map, bound values
             (*args, int(limit), int(offset))).fetchall()
         out = []
         for r in rows:
@@ -2764,6 +2898,64 @@ class ArchiveDB:
                 self._rollback_safely()
                 raise
 
+    # --- scheduled questions (1.39) ---------------------------------------------------
+    AI_SCHEDULE_FIELDS = ("name", "username", "server", "llm", "lang", "question", "cron", "recipients",
+                          "notify", "pdf", "enabled")
+
+    def ai_schedules(self) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM ai_schedules ORDER BY id").fetchall()
+        return [dict(r) for r in rows]
+
+    def ai_schedule(self, sid: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM ai_schedules WHERE id = ?", (int(sid),)).fetchone()
+        return dict(r) if r else None
+
+    def ai_schedule_save(self, values: dict, sid: int | None = None) -> int:
+        """Insert (sid None) or update the given AI_SCHEDULE_FIELDS; returns the id."""
+        vals = {k: values[k] for k in self.AI_SCHEDULE_FIELDS if k in values}
+        now = _dt_to_str(datetime.utcnow())
+        with self._lock:
+            try:
+                if sid is None:
+                    cols = list(vals) + ["created_at", "updated_at"]
+                    cur = self.conn.execute(
+                        f"INSERT INTO ai_schedules ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",  # nosec B608 - whitelisted column names, bound values
+                        [*vals.values(), now, now])
+                    sid = cur.lastrowid
+                else:
+                    sets = ", ".join(f"{k} = ?" for k in vals)
+                    self.conn.execute(f"UPDATE ai_schedules SET {sets}, updated_at = ? WHERE id = ?",  # nosec B608 - whitelisted column names, bound values
+                                      [*vals.values(), now, int(sid)])
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+        return int(sid)
+
+    def ai_schedule_delete(self, sid: int) -> bool:
+        with self._lock:
+            try:
+                n = self.conn.execute("DELETE FROM ai_schedules WHERE id = ?", (int(sid),)).rowcount
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+        return n > 0
+
+    def ai_schedule_ran(self, sid: int, status: str, error: str = "", conversation_id: int | None = None) -> None:
+        from glogarch.utils.sanitize import sanitize
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "UPDATE ai_schedules SET last_run_at = ?, last_status = ?, last_error = ?, "
+                    "last_conversation_id = COALESCE(?, last_conversation_id) WHERE id = ?",
+                    (_dt_to_str(datetime.utcnow()), str(status)[:20], sanitize(str(error or ""))[:500],
+                     conversation_id, int(sid)))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
     def ai_add_usage(self, tokens: int, when: datetime | None = None, *, llm: str = "",
                      username: str = "") -> None:
         day = (when or datetime.utcnow()).strftime("%Y-%m-%d")
@@ -3091,9 +3283,10 @@ class ArchiveDB:
         self, limit: int = 100, offset: int = 0,
         username: str = "", method: str = "", uri: str = "",
         status_code: str = "", sensitive_only: bool = False,
-        time_from: str = "", time_to: str = "",
+        time_from: str = "", time_to: str = "", sort: str = "", order: str = "desc",
     ) -> tuple[list[dict], int]:
-        """Paginated API audit listing with filters. Returns (items, total)."""
+        """Paginated API audit listing with filters. Returns (items, total).
+        `sort`: a key of AUDIT_SORT (else newest first), applied before paging."""
         where = ["1=1"]
         params: list = []
         if username:
@@ -3125,7 +3318,7 @@ class ArchiveDB:
         w = " AND ".join(where)
         total = self.conn.execute(f"SELECT COUNT(*) FROM api_audit WHERE {w}", params).fetchone()[0]  # nosec B608 - w joins fixed literal fragments; every user value is bound in params
         rows = self.conn.execute(
-            f"SELECT * FROM api_audit WHERE {w} ORDER BY id DESC LIMIT ? OFFSET ?",  # nosec B608 - w joins fixed literal fragments; every user value is bound in params
+            f"SELECT * FROM api_audit WHERE {w} ORDER BY {_order_by(AUDIT_SORT, sort, order)}id DESC LIMIT ? OFFSET ?",  # nosec B608 - w joins fixed literal fragments, sort from a fixed map; every user value is bound in params
             params + [limit, offset],
         ).fetchall()
         return [dict(r) for r in rows], total
@@ -3189,6 +3382,78 @@ class ArchiveDB:
     # actions in jt-glogarch's own log that change or remove something (the "important" tile)
     APP_AUDIT_IMPORTANT = ("%delete%", "%remove%", "%clear%", "%password%", "%uninstall%", "%disconnect%",
                            "%_saved", "%toggle%", "%restore%")
+
+    def identity_get(self, server: str, key: str) -> tuple[dict | None, str | None]:
+        row = self.conn.execute("SELECT v, updated_at FROM identity_cache WHERE server = ? AND k = ?",
+                                (server, key)).fetchone()
+        if not row:
+            return None, None
+        try:
+            return json.loads(row[0]), row[1]
+        except ValueError:
+            log.warning("Identity cache entry unreadable", server=server, key=key)
+            return None, row[1]
+
+    def identity_set(self, server: str, key: str, value) -> None:
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO identity_cache (server, k, v, updated_at) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(server, k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
+                    (server, key, json.dumps(value, ensure_ascii=False), _dt_to_str(datetime.utcnow())))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def ipam_get(self, key: str) -> tuple[dict | list | None, str | None]:
+        """(value, updated_at) of one jt-ipam cache entry, (None, None) when absent."""
+        row = self.conn.execute("SELECT v, updated_at FROM ipam_cache WHERE k = ?", (key,)).fetchone()
+        if not row:
+            return None, None
+        try:
+            return json.loads(row[0]), row[1]
+        except ValueError:
+            log.warning("jt-ipam cache entry unreadable", key=key)
+            return None, row[1]
+
+    def ipam_set(self, key: str, value) -> None:
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO ipam_cache (k, v, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
+                    (key, json.dumps(value, ensure_ascii=False), _dt_to_str(datetime.utcnow())))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def app_audit_timeline(self, days: int = 30, now: datetime | None = None) -> dict:
+        """jt-glogarch's own operations per LOCAL day over the last `days` days (oldest first, every
+        day present): all actions and failed logins. Counted per UTC hour in SQL, then each hour is
+        put on the local day it falls on."""
+        days = max(1, min(int(days), 366))
+        now = now or datetime.utcnow()
+        local_now = now.replace(tzinfo=timezone.utc).astimezone()
+        first_day = (local_now - timedelta(days=days - 1)).date()
+        start_local = datetime.combine(first_day, datetime.min.time()).replace(tzinfo=local_now.tzinfo)
+        cutoff = _dt_to_str(start_local.astimezone(timezone.utc).replace(tzinfo=None) - timedelta(hours=1))
+        rows = self.conn.execute(
+            "SELECT substr(timestamp, 1, 13) AS h, COUNT(*), SUM(action = 'login_failed') "
+            "FROM audit_log WHERE timestamp >= ? GROUP BY h", (cutoff,)).fetchall()
+        out = {(first_day + timedelta(days=i)).isoformat(): [0, 0] for i in range(days)}
+        for h, n, failed in rows:
+            if not _HOUR_KEY.fullmatch(h or ""):
+                log.debug("Audit row with an unexpected timestamp left out of the chart", hour_key=h)
+                continue
+            hour = datetime.strptime(h.replace("T", " "), "%Y-%m-%d %H").replace(tzinfo=timezone.utc)
+            day = hour.astimezone(local_now.tzinfo).date().isoformat()
+            if day in out:
+                out[day][0] += n or 0
+                out[day][1] += failed or 0
+        items = [{"day": d, "count": v[0], "failed": v[1]} for d, v in out.items()]
+        return {"days": items, "total": sum(i["count"] for i in items), "failed": sum(i["failed"] for i in items)}
 
     def get_app_audit_stats(self, hours: int = 24) -> dict:
         """The four tiles above jt-glogarch's own operations (the same tiles the Graylog

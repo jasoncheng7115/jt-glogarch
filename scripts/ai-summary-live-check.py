@@ -11,6 +11,8 @@ Run ON the jt-glogarch host, as the service user, while the service keeps runnin
 - Graylog is queried read-only with the configured server connection (the browser's Graylog
   session is not available here); the summary text uses the configured LLM server.
 - Prints "DONE <hist_id> <charts> <text_error> <file name>"; the PDF is in the reports folder.
+- Then checks the layout (pdf-layout-check.py next to this script): a section title alone at the foot
+  of a page fails the run; pages left mostly empty are listed.
   Then render every page (fitz) and read them: cover rows, findings, every picture (dashboard
   blocks whole and light, none cut at a page end), timelines (events / columns / bars), charts,
   recommendations and the query list.
@@ -67,6 +69,22 @@ def main():
                                               style_cfg=dict(settings.ai.summary_style or {}), cancelled=lambda: False))
         h = db.conn.execute("select filename from report_history where id=?", (res["hist_id"],)).fetchone()
         print("DONE", res["hist_id"], res["charts"], res["text_error"] or "-", h[0] if h else "")
+        if h:
+            # the layout check: a section title alone at the foot of a page fails the run
+            import importlib.util
+            from glogarch.report.generator import _reports_dir
+            spec = importlib.util.spec_from_file_location(
+                "pdf_layout_check", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pdf-layout-check.py"))
+            lc = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(lc)
+            r = lc.check(str(_reports_dir(settings) / h[0]))
+            for t in r["alone"]:
+                print(f"TITLE ALONE page {t['page']}: {t['title']}")
+            for t in r["thin"]:
+                print(f"low page {t['page']}: content ends at {t['fill']}%")
+            print(f"LAYOUT pages {r['pages']}, titles alone {len(r['alone'])}, low pages {len(r['thin'])}")
+            if r["alone"]:
+                sys.exit(1)
     except Exception:
         traceback.print_exc()
         sys.exit(1)

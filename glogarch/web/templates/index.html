@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/static/css/util.css?v={{ version }}">
     <link rel="stylesheet" href="/static/css/refine.css?v={{ version }}">
 </head>
-<body>
+<body data-access="{{ access or 'full' }}">
     <nav class="sidebar" id="sidebar">
         <div class="sidebar-header">
             <h2 class="brand-title"><img src="/static/favicon.svg" alt="" class="brand-logo"><a href="https://github.com/jasoncheng7115/jt-glogarch" target="_blank" rel="noopener" class="link-plain">jt-glogarch</a></h2>
@@ -17,6 +17,7 @@
         </div>
         <button class="sidebar-toggle" id="sidebar-toggle" title="Toggle sidebar">‹</button>
         <ul class="nav-links">
+            {% if access != 'ai' %}
             <li><a href="/" class="{% if page == 'dashboard' %}active{% endif %}" data-i18n="nav_dashboard" data-icon="dashboard"><span>Dashboard</span></a></li>
             <li><a href="/archives" class="{% if page == 'archives' %}active{% endif %}" data-i18n="nav_archives" data-icon="archive"><span>Archives</span></a></li>
             <li><a href="/jobs" class="{% if page == 'jobs' %}active{% endif %}" data-i18n="nav_jobs" data-icon="task"><span>Jobs</span></a></li>
@@ -27,9 +28,12 @@
             <li><a href="/reports" class="{% if page == 'reports' %}active{% endif %}" data-i18n="nav_reports" data-icon="report"><span>Reports</span></a></li>
             <li><a href="/alerting" class="{% if page == 'alerting' %}active{% endif %}" data-i18n="nav_alerting" data-icon="warning"><span>Alerting</span></a></li>
             <li><a href="/security" class="{% if page == 'security' %}active{% endif %}" data-i18n="nav_security" data-icon="shield"><span>Security Incidents</span></a></li>
+            {% endif %}
             <li><a href="/ai-chat" class="{% if page == 'ai-chat' %}active{% endif %}" data-i18n="nav_ai_chat" data-icon="chat"><span>AI Chat</span></a></li>
+            {% if access != 'ai' %}
             <li><a href="/packs" class="{% if page == 'packs' %}active{% endif %}" data-i18n="nav_packs" data-icon="db"><span>Content Packs</span></a></li>
             <li><a href="/settings" class="{% if page == 'settings' %}active{% endif %}" data-i18n="nav_settings" data-icon="settings"><span>Settings</span></a></li>
+            {% endif %}
         </ul>
         <div id="sidebar-job-status" class="sidebar-job-status hidden">
             <span class="spinner-text" id="sidebar-job-text"></span>
@@ -45,7 +49,10 @@
                 </div>
                 <button class="theme-toggle" id="theme-toggle" title="Toggle theme"></button>
             </div>
-            <a href="/logout" class="logout-link" data-i18n="nav_logout" data-icon="logout">Logout</a>
+            <div class="sidebar-user">
+                <span class="sidebar-username" title="{{ username }}"><span class="su-ic" data-icon-only="user"></span><span class="su-name">{{ username }}</span></span>
+                <a href="/logout" class="logout-link logout-btn" data-i18n-title="nav_logout"><span data-i18n="nav_logout" data-icon="logout">Logout</span></a>
+            </div>
         </div>
     </nav>
 
@@ -79,6 +86,26 @@
                 <h3 data-i18n="disk_available" data-icon="disk">Disk Available</h3>
                 <div class="card-value" id="stat-disk">--</div>
                 <div class="card-sub" id="stat-disk-retention" data-i18n-title="disk_retention_tip"></div>
+            </div>
+            <div class="card stat-card" id="card-last-export">
+                <h3 data-i18n="dash_last_export" data-icon="clock">Last archive</h3>
+                <div class="card-value" id="stat-last-export">--</div>
+                <div class="card-sub" id="stat-last-export-sub"></div>
+            </div>
+            <div class="card stat-card" id="card-ratio">
+                <h3 data-i18n="dash_ratio" data-icon="disk">Compression ratio</h3>
+                <div class="card-value" id="stat-ratio">--</div>
+                <div class="card-sub" id="stat-ratio-sub"></div>
+            </div>
+            <a class="card stat-card stat-card-link" id="card-jobs24" href="/jobs">
+                <h3 data-i18n="dash_jobs24" data-icon="task">Jobs, last 24 h</h3>
+                <div class="card-value" id="stat-jobs24">--</div>
+                <div class="card-sub" id="stat-jobs24-sub"></div>
+            </a>
+            <div class="card stat-card" id="card-verify">
+                <h3 data-i18n="dash_verify" data-icon="shield">Integrity check</h3>
+                <div class="card-value" id="stat-verify">--</div>
+                <div class="card-sub" id="stat-verify-sub"></div>
             </div>
         </div>
         <div class="section">
@@ -854,14 +881,15 @@
                     <option value="500">500</option>
                 </select>
                 <span class="u024" data-i18n="log_lines">Lines</span>
-                <button class="btn-secondary btn-sm" data-act="loadRealtimeLog" data-i18n="btn_refresh" data-icon="refresh">Refresh</button>
-                <button class="btn-secondary btn-sm" data-act="clearLogOutput" data-i18n="btn_clear_log">Clear</button>
+                <button class="btn-secondary" data-act="loadRealtimeLog" data-i18n="btn_refresh" data-icon="refresh">Refresh</button>
+                <button class="btn-secondary" data-act="clearLogOutput" data-i18n="btn_clear_log" data-icon="close">Clear</button>
             </div>
             <pre id="log-output" class="log-output"></pre>
         </div>
 
         <div class="section">
             <h2 data-i18n="log_audit" data-icon="shield">Audit Log</h2>
+            <div class="card mb15 audit-tl-card" id="app-audit-timeline"></div>
             <table id="audit-table">
                 <thead><tr>
                     <th data-i18n="th_time">Time</th>
@@ -876,10 +904,7 @@
 
 
         {% elif page == 'op-audit' %}
-        <div class="u036">
-            <h1 class="u103" data-i18n="page_op_audit" data-icon="shield">Operation Audit</h1>
-            <span class="u023" data-i18n="audit_subtitle">Track who did what on Graylog</span>
-        </div>
+        <h1 data-i18n="page_op_audit" data-icon="shield">Operation Audit</h1>
 
         <!-- the tabs first, then each tab's own 24-hour cards, filter card and table: both tabs share one
              layout (both tabs place their stat cards the same way) -->
@@ -985,15 +1010,15 @@
         </div>
 
         <!-- Results table -->
-        <table id="audit-table">
+        <table id="audit-table" data-sort-fn="auditSortBy">
             <thead><tr>
-                <th data-i18n="th_time">Time</th>
-                <th data-i18n="th_server">Server</th>
-                <th data-i18n="login_username">User</th>
-                <th data-i18n="audit_ip">IP</th>
-                <th data-i18n="audit_operation">Operation</th>
-                <th data-i18n="audit_target">Target</th>
-                <th class="u157" title="Sensitive">!</th>
+                <th data-i18n="th_time" data-sort="time" data-sort-first="desc">Time</th>
+                <th data-i18n="th_server" data-sort="server">Server</th>
+                <th data-i18n="login_username" data-sort="user">User</th>
+                <th data-i18n="audit_ip" data-sort="ip">IP</th>
+                <th data-i18n="audit_operation" data-sort="operation">Operation</th>
+                <th data-i18n="audit_target" data-sort="target">Target</th>
+                <th class="u157" title="Sensitive" data-sort="sensitive" data-sort-first="desc">!</th>
             </tr></thead>
             <tbody></tbody>
         </table>
@@ -1024,8 +1049,7 @@
         </details>
 
         {% elif page == 'reports' %}
-        <h1><span data-i18n="page_reports" data-icon="report">Reports</span></h1>
-        <div class="text-muted fs-085 mb15" data-i18n="reports_subtitle">Generate branded PDF reports from Graylog dashboards and archive statistics — schedule and email delivery.</div>
+        <h1 data-i18n="page_reports" data-icon="report">Reports</h1>
         <div id="reports-engine-warn" class="hidden mb15"></div>
 
         <div class="section">
@@ -1074,7 +1098,6 @@
 
         {% elif page == 'security' %}
         <h1 data-i18n="page_security" data-icon="shield">Security Incidents</h1>
-        <div class="text-muted fs-085 mb15" data-i18n="sec_subtitle">Counts security events in Graylog on a schedule and groups them into incidents. Only counts are read, never the log messages themselves.</div>
 
         <div class="card mb15" id="sec-status-card">
             <div class="sec-sc-head">
@@ -1108,6 +1131,7 @@
           <button class="arch-tab" data-act="secTab" data-arg="cases" data-i18n="sec_tab_cases" data-icon="log">Investigations</button>
           <button class="arch-tab" data-act="secTab" data-arg="risk" data-i18n="sec_tab_risk" data-icon="report">Assets &amp; risk</button>
           <button class="arch-tab" data-act="secTab" data-arg="sigma" data-i18n="sec_tab_sigma" data-icon="filter">Sigma rules</button>
+          <button class="arch-tab" data-act="secTab" data-arg="identity" data-i18n="sec_tab_identity" data-icon="user">Identities</button>
         </div>
 
         <div id="sec-overview-panel"></div>
@@ -1150,16 +1174,16 @@
                 </div>
             </div>
             <div class="table-wrap">
-            <table class="sec-table sec-inc-table">
+            <table class="sec-table sec-inc-table" data-sort-fn="secSortBy">
                 <colgroup><col class="c-sev"><col class="c-det"><col class="c-ent"><col class="c-stats"><col class="c-dt"><col class="c-dt"><col class="c-st"><col class="c-act"></colgroup>
                 <thead><tr>
-                    <th data-i18n="sec_th_severity">Severity</th>
-                    <th data-i18n="sec_th_detector">Detection</th>
-                    <th data-i18n="sec_th_entity">Source / subject</th>
-                    <th data-i18n="sec_th_stats">In the window</th>
-                    <th data-i18n="sec_th_first">First seen</th>
-                    <th data-i18n="sec_th_last">Last seen</th>
-                    <th data-i18n="sec_th_status">Status</th>
+                    <th data-i18n="sec_th_severity" data-sort="severity" data-sort-first="desc">Severity</th>
+                    <th data-i18n="sec_th_detector" data-sort="detector">Detection</th>
+                    <th data-i18n="sec_th_entity" data-sort="entity">Source / subject</th>
+                    <th data-i18n="sec_th_stats" data-sort="count" data-sort-first="desc">In the window</th>
+                    <th data-i18n="sec_th_first" data-sort="first_seen" data-sort-first="desc">First seen</th>
+                    <th data-i18n="sec_th_last" data-sort="last_seen" data-sort-first="desc">Last seen</th>
+                    <th data-i18n="sec_th_status" data-sort="status">Status</th>
                     <th></th>
                 </tr></thead>
                 <tbody id="sec-tbody"></tbody>
@@ -1202,6 +1226,7 @@
             </div>
         </div>
 
+        <div class="hidden" id="sec-identity-panel"></div>
         <div class="hidden" id="sec-risk-panel">
             <div class="card mb15">
                 <div class="filters sec-filters">
@@ -1362,7 +1387,6 @@
 
         {% elif page == 'ai-chat' %}
         <h1 data-i18n="page_ai_chat" data-icon="chat">AI Chat</h1>
-        <div class="text-muted fs-085 mb15" data-i18n="ai_subtitle">Ask about the logs in Graylog and the security incidents. The AI reads them with your own Graylog account, read-only; every lookup is in the audit log.</div>
 
         <div class="card mb15 ai-bar-card" id="ai-status-card">
             <div class="ai-bar">
@@ -1407,6 +1431,7 @@
                             </span>
                         </div>
                     </div>
+                    <p class="ai-compose-note" data-i18n="ai_disclaimer" data-icon="info">Answers come from what the tools return, but a model can still be wrong: check the numbers in Graylog before acting on them.</p>
                 </div>
             </div>
             <div class="card ai-preview hidden" id="ai-preview" aria-label="Preview"></div>
@@ -1429,7 +1454,6 @@
 
         {% elif page == 'packs' %}
         <h1 data-i18n="page_packs" data-icon="db">Content Packs</h1>
-        <div class="text-muted fs-085 mb15" data-i18n="pk_subtitle">View, install, uninstall, edit, download and upload Graylog content packs.</div>
 
         <div class="card mb15 al-toolbar">
             <div class="al-bar">
@@ -1534,7 +1558,6 @@
 
         {% elif page == 'alerting' %}
         <h1 data-i18n="page_alerting" data-icon="warning">Alerting</h1>
-        <div class="text-muted fs-085 mb15" data-i18n="al_subtitle">Graylog event definitions and notifications, managed in bulk.</div>
 
         <!-- Which Graylog, and who the changes are made as. Changes always run
              as the logged-in user's own Graylog account (never the service
@@ -1607,14 +1630,14 @@
                     </div>
                 </div>
             </div>
-            <table id="al-defs-table">
+            <table id="al-defs-table" data-sort-fn="alSortBy">
                 <thead><tr>
                     <th class="u156"><input type="checkbox" id="al-page-all" data-act="alTogglePage" data-act-event></th>
-                    <th data-i18n="al_th_title">Title</th>
-                    <th data-i18n="al_th_priority">Priority</th>
-                    <th data-i18n="th_status">Status</th>
-                    <th data-i18n="al_th_notifications">Notifications</th>
-                    <th data-i18n="al_th_matched">Last matched</th>
+                    <th data-i18n="al_th_title" data-sort="title">Title</th>
+                    <th data-i18n="al_th_priority" data-sort="priority" data-sort-first="desc">Priority</th>
+                    <th data-i18n="th_status" data-sort="state">Status</th>
+                    <th data-i18n="al_th_notifications" data-sort="notifications">Notifications</th>
+                    <th data-i18n="al_th_matched" data-sort="matched" data-sort-first="desc">Last matched</th>
                 </tr></thead>
                 <tbody><tr><td class="al-loading" colspan="6"><span class="spinner-text" data-i18n="al_loading_defs">Loading event definitions from Graylog</span></td></tr></tbody>
             </table>
@@ -1702,7 +1725,6 @@
 
         {% elif page == 'settings' %}
         <h1 data-i18n="page_settings" data-icon="settings">System Settings</h1>
-        <div class="u025" data-i18n="settings_subtitle">Connection settings are applied live — no restart needed.</div>
 
         <!-- Graylog servers -->
         <div class="section">
@@ -1727,13 +1749,15 @@
         <div class="section">
             <h2 data-i18n="settings_export_mode" data-icon="download">Default Export Mode</h2>
             <div class="text-muted fs-085 mb8" data-i18n="settings_export_mode_desc"></div>
-            <div class="override-note" data-i18n="settings_export_mode_sched_note"></div>
-            <div class="form-card u039">
-                <select id="settings-export-mode" class="u131" data-act-change="saveExportMode">
-                    <option value="api" data-i18n-opt="settings_mode_api">Graylog API</option>
-                    <option value="opensearch" data-i18n-opt="settings_mode_os">OpenSearch Direct</option>
-                </select>
-                <span id="settings-export-mode-result"></span>
+            <div class="form-card">
+                <div class="u039">
+                    <select id="settings-export-mode" class="u131" data-act-change="saveExportMode">
+                        <option value="api" data-i18n-opt="settings_mode_api">Graylog API</option>
+                        <option value="opensearch" data-i18n-opt="settings_mode_os">OpenSearch Direct</option>
+                    </select>
+                    <span id="settings-export-mode-result"></span>
+                </div>
+                <div class="override-note" data-i18n="settings_export_mode_sched_note" data-icon="warning"></div>
             </div>
             <div class="text-muted fs-085 mt8 hidden" id="settings-max-result-hint" data-i18n="settings_max_result_window_hint"></div>
         </div>
@@ -1742,11 +1766,13 @@
         <div class="section">
             <h2 data-i18n="settings_global_os" data-icon="db">Global OpenSearch</h2>
             <div class="text-muted fs-085 mb8" data-i18n="settings_global_os_desc"></div>
-            <div class="form-card" id="settings-os-form"></div>
-            <div class="u106">
-                <button class="btn-primary" data-act="saveOpenSearchConfig" data-i18n="btn_save" data-icon="shield">Save</button>
-                <button class="btn-secondary" data-act="testOpenSearchConfig" data-i18n="btn_test" data-icon="play">Test</button>
-                <span id="settings-os-result"></span>
+            <div class="form-card">
+                <div id="settings-os-form"></div>
+                <div class="u106 card-actions">
+                    <button class="btn-primary" data-act="saveOpenSearchConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-secondary" data-act="testOpenSearchConfig" data-i18n="btn_test" data-icon="play">Test</button>
+                    <span id="settings-os-result"></span>
+                </div>
             </div>
         </div>
 
@@ -1754,11 +1780,28 @@
         <div class="section">
             <h2 data-i18n="settings_import_target" data-icon="download">Restore Target Defaults</h2>
             <div class="text-muted fs-085 mb8" data-i18n="settings_import_target_desc"></div>
-            <div class="form-card" id="settings-import-form"></div>
-            <div class="u106">
-                <button class="btn-primary" data-act="saveImportDefaults" data-i18n="btn_save" data-icon="shield">Save</button>
-                <button class="btn-secondary" data-act="testImportDefaults" data-i18n="btn_test" data-icon="play">Test</button>
-                <span id="settings-import-result"></span>
+            <div class="form-card">
+                <div id="settings-import-form"></div>
+                <div class="u106 card-actions">
+                    <button class="btn-primary" data-act="saveImportDefaults" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-secondary" data-act="testImportDefaults" data-i18n="btn_test" data-icon="play">Test</button>
+                    <span id="settings-import-result"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- jt-ipam connection (1.39) -->
+        <div class="section">
+            <h2 data-i18n="ipam_title" data-icon="server">jt-ipam Connection</h2>
+            <div class="text-muted fs-085 mb8" data-i18n="ipam_desc"></div>
+            <div class="form-card">
+                <div id="settings-ipam-form"></div>
+                <div class="u106 card-actions">
+                    <button class="btn-primary" data-act="saveIpamConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-secondary" data-act="testIpamConfig" data-i18n="btn_test" data-icon="play">Test</button>
+                    <button class="btn-secondary" data-act="refreshIpamSubnets" data-i18n="ipam_refresh" data-icon="refresh">Sync now</button>
+                    <span id="settings-ipam-result"></span>
+                </div>
             </div>
         </div>
 
@@ -1829,7 +1872,9 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/overview.js?v={{ version }}"></script>
     <script src="/static/js/suppress.js?v={{ version }}"></script>
     <script src="/static/js/fieldmap.js?v={{ version }}"></script>
+    <script src="/static/js/identity.js?v={{ version }}"></script>
     <script src="/static/js/ai.js?v={{ version }}"></script>
     <script src="/static/js/ai_export.js?v={{ version }}"></script>
+    <script src="/static/js/ai_graph.js?v={{ version }}"></script>
 </body>
 </html>

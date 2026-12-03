@@ -31,6 +31,15 @@ PAGES = ["/", "/archives", "/jobs", "/schedules", "/notify-settings",
 FAIL = []
 
 
+async def _until(pg, fn, timeout=15000):
+    """Poll a page function: wait_for_function with a string needs eval, which the page's CSP refuses."""
+    for _ in range(max(1, timeout // 250)):
+        if await pg.evaluate(fn):
+            return True
+        await pg.wait_for_timeout(250)
+    return False
+
+
 def check(name, ok, detail=""):
     print(f"  {'PASS' if ok else 'FAIL'}: {name}" + (f" — {detail}" if detail else ""))
     if not ok:
@@ -368,8 +377,12 @@ async def main():
               bool(dlg) and (("this run only" in dlg["hint"]) or ("這一次" in dlg["hint"])),
               (dlg or {}).get("hint", "")[:80])
         # an inverted range is refused in the dialog, before any request
-        await pg.fill("#report-adhoc-from", "2026-09-08T00:00")
-        await pg.fill("#report-adhoc-to", "2026-09-01T00:00")
+        # the date inputs are hidden behind datepicker.js (1.38), which follows `.value =` and passes
+        # change/input on: set them the way code does (a fill on the hidden input waits forever)
+        await pg.evaluate(
+            "() => { for (const [id, v] of [['report-adhoc-from', '2026-09-08T00:00'], ['report-adhoc-to', '2026-09-01T00:00']]) {"
+            "  const el = document.getElementById(id); el.value = v;"
+            "  el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); } }")
         await pg.evaluate("doGenerateReportAdhoc()")
         await pg.wait_for_timeout(300)
         err_shown = await pg.evaluate(
@@ -617,6 +630,45 @@ async def main():
         finally:
             await pg.evaluate("(n) => fetch('/api/schedules/' + n, {method:'DELETE'})", tmp)
         check("no JS errors in the schedule edit flow", len(errs) == n4, "; ".join(errs[n4:])[:200])
+
+        # 9) the 1.39 AI chat actions on the newest conversation: the buttons are there and each dialog opens
+        # and renders (looked at only: nothing is created, saved or suppressed)
+        n9 = len(errs)
+        convs = await pg.evaluate("fetch('/api/ai/conversations').then(r=>r.ok?r.json():{}).then(d=>d.conversations||d.items||[]).catch(()=>[])")
+        if not convs:
+            print("  [skip] AI chat actions: no conversation (or AI chat off) on this site")
+        else:
+            await pg.goto(f"{BASE}/ai-chat", wait_until="networkidle")
+            await pg.wait_for_timeout(1500)
+            await pg.evaluate(f"aiOpenConv({int(convs[0]['id'])})")
+            await pg.wait_for_timeout(2500)
+            check("AI chat: the scheduled-question button is above the conversation",
+                  await pg.locator("[data-act=aiScheduleDialog]").count() > 0)
+            await pg.locator("[data-act=aiScheduleDialog]").first.click()
+            await pg.wait_for_selector("#aix-sc-name", state="attached", timeout=15000)
+            check("AI chat: the scheduled-question dialog shows its form with the conversation's question",
+                  bool(await pg.input_value("#aix-sc-q")) and await pg.locator("#aix-sc-cron").count() == 1)
+            await pg.evaluate("aiExportClose()")
+            fp = pg.locator("[data-act=aiFalsePositiveDialog]")
+            check("AI chat: every answer has the false-positive button", await fp.count() > 0)
+            if await fp.count():
+                await fp.last.click()
+                await _until(pg, "() => !document.querySelector('#ai-export-content .spinner-text')", timeout=15000)
+                txt = await pg.inner_text("#ai-export-content")
+                check("AI chat: the false-positive dialog lists what to suppress or says there is nothing",
+                      bool(txt.strip()) and await pg.locator("#ai-export-content .pk-err").count() == 0, txt[:120])
+                await pg.evaluate("aiExportClose()")
+            al = pg.locator("[data-act=aiAlertDialog]")
+            if await al.count():
+                await al.last.click()
+                await _until(pg, "() => !document.querySelector('#ai-export-content .spinner-text')", timeout=20000)
+                ok_form = await pg.locator("#aix-al-q").count() == 1 or await pg.locator("#ai-export-content .aix-help").count() > 0
+                check("AI chat: the alert dialog shows the answer's searches (or asks for a Graylog sign-in)", ok_form,
+                      (await pg.inner_text("#ai-export-content"))[:120])
+                await pg.evaluate("aiExportClose()")
+            else:
+                print("  [skip] AI chat alert: the newest answer ran no message search")
+        check("no JS errors in the AI chat action dialogs", len(errs) == n9, "; ".join(errs[n9:])[:200])
 
         check("no JS errors during record-search flow", len(errs) == n0,
               "; ".join(errs[n0:][:2]))

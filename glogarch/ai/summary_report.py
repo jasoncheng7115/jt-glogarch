@@ -183,7 +183,9 @@ def _clean(s, n: int = TEXT_MAX, keep_marks: bool = True) -> str:
     return s.strip()[:n]
 
 
-_ISO_T = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})"
+# "T" or a space between date and time (an AI analysis writes "2026-11-30 02:21:53Z"); always with Z or an
+# offset: a time without one is already local, or nobody can tell
+_ISO_T = r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})"
 _ISO_RANGE = re.compile(r"(?:UTC\s*)?(" + _ISO_T + r")(?:\s*(?:–|—|~|-|→|到|至)\s*(" + _ISO_T +
                         r"|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z))?(?:\s*UTC)?")
 
@@ -214,7 +216,7 @@ def localize_times(text: str, now: datetime | None = None) -> str:
         out = short(a)
         if m.group(2):
             b = m.group(2)
-            if "T" not in b:      # "15:13Z": the same UTC day as the start
+            if not re.match(r"\d{4}-", b):      # "15:13Z": the same UTC day as the start
                 b = m.group(1)[:10] + "T" + b
             bt = iso(b)
             if bt is not None:
@@ -444,9 +446,16 @@ def build_sections(result: dict | None, specs: list[dict], data: dict, lang: str
                 w["description"] = t("draw_failed", lang).replace("{e}", str(w.get("description") or ""))
             if w["kind"] == "blocks":
                 # one card per block of the dashboard; narrow blocks two to a row (like widgets)
-                ws = [{"kind": "image", "title": w["title"] if n == 0 else "", "slices": [b["img"]],
-                       "img_width": min(b["width"], DG.CAPTURE_WIDTH), "block": True,
-                       "half": b["half"]} for n, b in enumerate(w["blocks"])]
+                ws = []
+                for b in w["blocks"]:
+                    g = b.get("group", -1)
+                    if g >= 0 and ws and ws[-1].get("group") == g:
+                        ws[-1]["slices"].append(b["img"])      # the next piece of the same long list
+                        continue
+                    ws.append({"kind": "image", "title": "" if ws else w["title"], "slices": [b["img"]],
+                               "img_width": min(b["width"], DG.CAPTURE_WIDTH), "half": b["half"] and g < 0,
+                               # a long list: its pieces flow on in one card, a page may end between two
+                               **({"flow": True, "group": g} if g >= 0 else {"block": True})})
                 _pair_halves(ws)
                 widgets[s["id"]] = ws
                 continue
@@ -573,6 +582,7 @@ def report_header(result: dict | None, specs: list[dict], lang: str, *, title: s
         **{k: v for k, v in style.items() if k != "watermark"},
         **({"author": style["author"]} if style.get("author") else {"author": author}),
         "watermark": style.get("watermark"),
+        "flow_sections": True,      # sections follow one another; dashboard reports keep a page each
     }
 
 
@@ -670,6 +680,9 @@ async def make_summary(settings, db, ctx, conv: dict, *, lang: str, cfg, usernam
             raise
     if result is None and not text_error:
         text_error = "The model did not return a usable summary"
+    if result is not None and lang == "zh-TW":     # Simplified characters a model slips in
+        from glogarch.ai.zh_tw import deep
+        result = deep(result)
     if progress:
         progress(total - 1, total)
     problems = unverified(result, _sources_text(tr, data, specs)) if result else []

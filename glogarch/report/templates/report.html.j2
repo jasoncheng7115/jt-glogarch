@@ -14,6 +14,22 @@
   }
   .page { page-break-after: always; padding: 0 16mm; }
   .page:last-child { page-break-after: auto; }
+  /* an AI summary: sections follow one another (a four-line summary on a page of its own read as a gap);
+     a section title stays with what comes after it */
+  .page.page-flow { page-break-after: auto; break-after: auto; }
+  .page.page-flow + .page.page-flow h1.section, .page.page-flow + .page.page-flow .summary-title { margin-top: 12mm; }
+  /* break-after: avoid is not kept before a flex row of cards (measured: a title left alone at the foot of
+     a page): when the first card cannot be split, the title and that card are kept in one box. In a
+     summary only half-width cards sit in a flex row; the others are plain blocks (see the loop) */
+  .keep-first { break-inside: avoid; page-break-inside: avoid; }
+  /* taller than a page with its title: split under the title instead of leaving the title alone */
+  .keep-first .card { break-inside: auto; page-break-inside: auto; }
+  /* a long table in a summary starts under what came before and runs on over the pages (its header
+     repeats, a row is never cut) instead of jumping to the next page and leaving this one half empty */
+  .page-flow .card.card-split { break-inside: auto; page-break-inside: auto; }
+  .keep-first.keep-flow { break-inside: auto; page-break-inside: auto; }
+  .card.card-split table.data tr { break-inside: avoid; page-break-inside: avoid; }
+  .card.card-split table.data thead { display: table-header-group; }
 
   /* ---------- Cover ---------- */
   .cover { padding: 0; page-break-after: always; }
@@ -35,10 +51,11 @@
   .cover-badge { display:inline-block; background:#ff9800; color:#3a2600; font-weight:700; font-size:10px; letter-spacing:1px; padding:2px 8px; border-radius:4px; vertical-align:middle; margin-left:8px; }
 
   /* ---------- Section / content ---------- */
-  h1.section { font-size: 20px; font-weight: 800; color: var(--ink); margin: 10mm 0 2mm; padding-bottom: 3mm; border-bottom: 3px solid var(--brand); }
+  h1.section { font-size: 20px; font-weight: 800; color: var(--ink); margin: 10mm 0 2mm; padding-bottom: 3mm; border-bottom: 3px solid var(--brand); break-after: avoid; page-break-after: avoid; }
   h2.widget { font-size: 14px; font-weight: 700; margin: 0 0 2mm; color: var(--ink); }
   .desc { color: var(--muted); font-size: 11px; margin: 0 0 3mm; }
   .toc-title, .summary-title { font-size: 20px; font-weight: 800; margin: 10mm 0 4mm; padding-bottom: 3mm; border-bottom: 3px solid var(--brand); }
+  .summary-title { break-after: avoid; page-break-after: avoid; }
   .toc-item { display:flex; justify-content:space-between; padding: 3mm 0; border-bottom: 1px dotted var(--line); font-size: 13px; }
   .toc-item .n { color: var(--brand); font-weight: 700; margin-right: 10px;
     display: inline-block; min-width: 30px; text-align: right;
@@ -137,6 +154,12 @@
   .fnum::after { content: "."; }
   .card-finding .text-body { font-size: 12px; line-height: 1.85; color: #2b3040; }
   .card.card-image { page-break-inside: auto; }
+  /* a long timeline: one small drawing per event, so a page may end after any event; the title and
+     its note stay with the first events instead of alone on a page */
+  .card.card-rows { page-break-inside: auto; break-inside: auto; }
+  .svg-rows svg { break-inside: avoid; page-break-inside: avoid; }
+  .card.card-rows img.pic-flow { margin: 0 auto; break-inside: avoid; page-break-inside: avoid; }
+  h2.widget, .card > .desc { break-after: avoid; page-break-after: avoid; }
   /* a dashboard taken apart: each block a card of its own, never split across pages; a block taller
      than a page is shrunk to fit; narrow blocks two to a row */
   .card.card-block { page-break-inside: avoid; break-inside: avoid; padding: 3mm; }
@@ -220,7 +243,7 @@
 
   <!-- Executive summary -->
   {% if report.summary %}
-  <div class="page summary">
+  <div class="page summary{% if report.flow_sections %} page-flow{% endif %}">
     <div class="summary-title">{{ t.summary }}</div>
     {% if report.kpis %}<div class="kpi-row">{% for k in report.kpis %}<div class="kpi"><div class="v">{{ k.value }}</div><div class="l">{{ k.label }}</div></div>{% endfor %}</div>{% endif %}
     <div>{{ report.summary|safe }}</div>
@@ -229,7 +252,11 @@
 
   <!-- Sections -->
   {% for sec in sections %}
-  <div class="page">
+  {%- set w0 = sec.widgets[0] if sec.type == 'charts' and sec.widgets else none %}
+  {%- set keep_first = report.flow_sections and w0 and not w0.half and not (w0.kind == 'single' and w0.compact) and w0.kind != 'svgrows' and not (w0.kind == 'image' and (w0.flow or w0.tall)) %}
+  {%- set first_runs_on = keep_first and w0.kind == 'table' and w0.rows|length > 8 %}
+  <div class="page{% if report.flow_sections %} page-flow{% endif %}">
+    {% if keep_first %}<div class="keep-first{% if first_runs_on %} keep-flow{% endif %}">{% endif %}
     <h1 class="section">{{ sec.title }}</h1>
     {% if sec.description and sec.type != 'note' %}<div class="desc">{{ sec.description }}</div>{% endif %}
 
@@ -250,8 +277,17 @@
       {% elif sec.img_data_uri %}<img class="shot" src="{{ sec.img_data_uri }}" alt="">{% else %}<div class="empty">⚠ {{ sec.capture_error|default(t.no_capture) }}</div>{% endif %}
 
     {% elif sec.type == 'charts' %}
-      <div class="widgets">{% for w in sec.widgets %}
-      <div class="card{% if w.kind == 'text' %} card-finding{% elif w.kind == 'image' and w.block %} card-block{% if w.half %} card-half{% endif %}{% elif w.kind == 'image' and w.tall %} card-image{% elif w.kind == 'single' and w.compact %} card-number{% endif %}">
+      {#- a summary (flow_sections): only a run of half-width cards shares a flex row; every other card is a
+          plain block, which Chromium splits and places reliably (a card after a flex row jumped to the next
+          page with room left) #}
+      {%- set flow = report.flow_sections %}
+      {% if not flow %}<div class="widgets">{% endif %}{% for w in sec.widgets %}
+      {%- set pair = w.half or (w.kind == 'single' and w.compact) %}
+      {%- set prev = loop.previtem %}{% set nxt = loop.nextitem %}
+      {%- set prev_pair = prev is defined and prev and (prev.half or (prev.kind == 'single' and prev.compact)) %}
+      {%- set next_pair = nxt is defined and nxt and (nxt.half or (nxt.kind == 'single' and nxt.compact)) %}
+      {% if flow and pair and not prev_pair %}<div class="widgets">{% endif %}
+      <div class="card{% if w.kind == 'text' %} card-finding{% elif w.kind == 'image' and w.flow %} card-rows{% elif w.kind == 'image' and w.block %} card-block{% if w.half %} card-half{% endif %}{% elif w.kind == 'image' and w.tall %} card-image{% elif w.kind == 'svgrows' %} card-rows{% elif w.kind == 'single' and w.compact %} card-number{% elif w.kind == 'table' and report.flow_sections and w.rows|length > 8 %} card-split{% endif %}">
         {% if w.title or w.num %}<h2 class="widget">{% if w.num %}<span class="fnum">{{ w.num }}</span>{% endif %}<span>{{ w.title }}</span></h2>{% endif %}
         {% if w.description %}<div class="desc">{{ w.description }}</div>{% endif %}
         {% if w.kind == 'single' %}
@@ -263,10 +299,14 @@
           {% if w.rows_note %}<div class="rows-note">{{ w.rows_note }}</div>{% endif %}
         {% elif w.kind == 'text' %}
           <div class="text-body">{% if w.html %}{{ w.html|safe }}{% else %}{{ w.text }}{% endif %}</div>
+        {% elif w.kind == 'image' and w.flow %}
+          {% for sl in w.slices %}<img class="pic pic-flow" src="{{ sl }}" alt="" style="width:{{ [w.img_width, 640]|min }}px">{% endfor %}
         {% elif w.kind == 'image' %}
           {% for sl in w.slices %}<img class="pic{% if w.slices|length == 1 %} pic-fit{% endif %}" src="{{ sl }}" alt="" style="width:{{ [w.img_width, 640]|min }}px">{% if not loop.last %}<div class="page-break"></div>{% endif %}{% endfor %}
         {% elif w.kind == 'svg' %}
           <div class="svg-wrap">{{ w.svg | safe }}</div>
+        {% elif w.kind == 'svgrows' %}
+          <div class="svg-wrap svg-rows">{% for sv in w.svgs %}{{ sv | safe }}{% endfor %}</div>
         {% elif w.kind == 'map' %}
           <div class="map-wrap">{{ w.svg | safe }}</div>
         {% elif w.kind == 'heatmap' %}
@@ -285,7 +325,9 @@
         {% endif %}
         {% if w.range_label %}<div class="widget-range">🕒 {{ w.range_label }}</div>{% endif %}
       </div>
-      {% endfor %}</div>
+      {% if flow and pair and not next_pair %}</div>{% endif %}
+      {% if loop.first and keep_first %}</div>{% endif %}
+      {% endfor %}{% if not flow %}</div>{% endif %}
     {% endif %}
   </div>
   {% endfor %}

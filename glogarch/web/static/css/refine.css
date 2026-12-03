@@ -63,6 +63,21 @@ h3 { font-weight: 600; }
    */
 .sidebar.collapsed .nav-links li a { gap: 0; padding: 10px 0; border-left: 0; justify-content: center; }
 .sidebar.collapsed .logout-link { gap: 0; }
+/* the foot of the sidebar: one box, who is signed in on the left, Logout as its right-hand segment */
+.sidebar-user { display: flex; align-items: stretch; justify-content: space-between; min-width: 0; height: 34px; box-sizing: border-box;
+    border: 1px solid var(--sidebar-line); border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.sidebar-username { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0 10px; color: var(--sidebar-text); font-size: 0.85em; }
+.sidebar-username .su-ic { display: inline-flex; flex: none; opacity: 0.75; }
+.sidebar-username .su-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logout-btn { flex: none; display: inline-flex; align-items: center; padding: 0 10px; border-left: 1px solid var(--sidebar-line);
+    font-size: 0.85em; }
+.logout-btn > span { display: inline-flex; align-items: center; gap: 5px; }
+.logout-btn svg { width: 15px; height: 15px; }
+.logout-btn:hover { background: rgba(229, 72, 77, 0.12); }
+.sidebar.collapsed .sidebar-user { justify-content: center; width: 34px; align-self: center; }
+.sidebar.collapsed .sidebar-username { display: none; }
+.sidebar.collapsed .logout-btn { width: 100%; padding: 0; justify-content: center; border-left: 0; }
+.sidebar.collapsed .logout-btn > span { font-size: 0; gap: 0; }
 .lang-switcher select, .theme-toggle { border-color: var(--sidebar-line); border-radius: var(--r-sm); }
 
 /* ---- Cards --------------------------------------------------------------- */
@@ -100,6 +115,7 @@ th {
 }
 th:hover { color: var(--text); }
 th.sort-asc, th.sort-desc { color: var(--accent); }
+th.no-sort, th.no-sort:hover { cursor: default; color: var(--text-muted); }
 td { padding: 9px 14px; border-bottom-color: var(--line); font-size: 0.93em; }
 th { border-bottom-color: var(--border); }
 tbody tr:last-child > td { border-bottom: none; }
@@ -385,6 +401,10 @@ select:not(.custom-done) {
 [data-theme="light"] .nav-links li a.active svg { color: var(--accent); }
 [data-theme="light"] .sidebar-footer .version-info { color: var(--text-muted); opacity: 1; }
 [data-theme="light"] .logout-link { color: var(--text-muted); }
+[data-theme="light"] .sidebar-user { background: #fff; border-color: var(--border-strong); }
+[data-theme="light"] .logout-btn { border-left-color: var(--border-strong); }
+[data-theme="light"] .logout-btn:hover { background: #fdecec; }
+[data-theme="light"] .sidebar-username { color: var(--text-label); }
 [data-theme="light"] .lang-switcher select, [data-theme="light"] .sidebar-footer .custom-select-trigger {
     background: #fff; background-color: #fff; border-color: var(--border-strong); color: var(--text-label); }
 [data-theme="light"] .theme-toggle, :root[data-theme="light"] .theme-toggle { background: #fff; border-color: var(--border-strong); color: var(--text-muted); }
@@ -462,6 +482,10 @@ input.dp-native { display: none !important; }
    wide (measured 2026-11-21 at 390px). Everything here is inside this block:
    nothing changes above 768px. */
 @media (max-width: 768px) {
+    .sidebar-user { justify-content: center; width: 34px; align-self: center; }
+    .sidebar-username { display: none; }
+    .logout-btn { width: 100%; padding: 0; justify-content: center; border-left: 0; }
+    .logout-btn > span { font-size: 0; gap: 0; }
     .content { padding: 14px 12px 32px; }
     .nav-links { padding: 8px 4px; }
     .nav-links li a { font-size: 0; gap: 0; padding: 10px 0; justify-content: center; }

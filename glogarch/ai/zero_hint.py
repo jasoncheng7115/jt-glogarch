@@ -553,4 +553,30 @@ async def run_find_fields(args: dict, ctx: Any) -> dict:
     q = str(args.get("query") or "*").strip() or "*"
     out = await asyncio.wait_for(find_fields(q, word, _prober(ctx, args, FIND_PROBES)), DEADLINE_SEC * 2)
     out["timerange"] = G._timerange(args)
+    # how each field can be searched, from this Graylog's own field types: the model writes the right
+    # form the first time instead of finding out from an empty result
+    try:
+        lim = await G.server_limits(ctx)
+        text, nums = set(lim.get("no_group") or G.ALWAYS_FULL_TEXT), set(lim.get("no_pattern") or [])
+        for f in out.get("fields") or []:
+            if isinstance(f, dict) and f.get("field"):
+                f["search"] = search_kind(f["field"], text, nums)
+    except Exception as e:
+        log.info("Field types not added to find_fields", error=str(e)[:150])
     return out
+
+
+SEARCH_KINDS = {
+    "text": "words, any case; word*, fuzzy~ and \"phrase\"~N work",
+    "keyword": "whole value, case as stored; value* prefix or /regex/ on the whole value; no leading * or ?",
+    "number": "exact or range [a TO b], >=, <; no wildcard or regex",
+}
+
+
+def search_kind(field: str, text: set, nums: set) -> str:
+    if field in nums:
+        return SEARCH_KINDS["number"] if field != "timestamp" else \
+            'date range: timestamp:["YYYY-MM-DD HH:MM:SS.sss" TO ...] (UTC, a space) or [now-1h TO now]'
+    if field in text or field == "source":
+        return SEARCH_KINDS["text"] if field != "source" else "whole host name, any case; mail* for mail.example.com"
+    return SEARCH_KINDS["keyword"]

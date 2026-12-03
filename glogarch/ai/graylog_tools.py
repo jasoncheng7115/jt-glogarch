@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 from glogarch.core.archive_status import archive_status
-from glogarch.ai.query_syntax import query_problem
+from glogarch.ai.query_syntax import LEADING_WILDCARD_MSG, query_problem
 from glogarch.utils.logging import get_logger
 from glogarch.security.attack import techniques_for
 from glogarch.security.risk import score_entities
@@ -255,7 +255,7 @@ MESSAGE_SEARCH_TOOLS = frozenset({
     "count_messages", "top_values", "find_fields", "sample_messages", "aggregate", "summarize_messages",
     "get_log_statistics", "analyze_time_patterns", "analyze_source_distribution", "analyze_error_patterns",
     "get_log_level_analysis", "analyze_field_distribution", "get_log_sample", "search_logs_paginated",
-    "aggregate_logs", "discover_fields"})
+    "aggregate_logs", "discover_fields", "network_graph", "process_tree"})
 # a word the tool LOOKS FOR in the messages of its query (not a condition of the query itself)
 WORD_ARG = {"find_fields": "word", "discover_fields": "keyword"}
 _STREAM_ID = re.compile(r"[0-9a-f]{24}")
@@ -311,6 +311,8 @@ def call_search(c: dict, with_streams: bool = True) -> str | None:
     from glogarch.ai.zero_hint import _quote, and_
     if not isinstance(c, dict) or not c.get("ok") or c.get("name") not in MESSAGE_SEARCH_TOOLS:
         return None
+    if c.get("query_cut"):
+        return None     # the stored query was cut at its cap: a link from it would not parse
     q, rng = c.get("query"), c.get("range") or {}
     if not isinstance(q, str) or not rng.get("from") or not rng.get("to"):
         return None
@@ -349,6 +351,8 @@ class Ctx:
     username: str = ""
     channel: str = "chat"    # chat | mcp
     result_budget: int = 12000   # characters of one tool result the caller can take (chat: from the model's context)
+    local_data: bool = True      # False for an AI-chat-only login: no tools over jt-glogarch's own records
+    ipam_ok: bool = True         # False when the LLM is outside the private network and jt-ipam data may not go there
 
     @property
     def owner(self) -> str:
@@ -466,6 +470,41 @@ _LIMITS: dict[str, tuple[float, dict]] = {}
 # both only message + full_message without it). A group_by on one of them is refused with
 # "script_exception - runtime error"; these two are full text on every Graylog.
 ALWAYS_FULL_TEXT = ("message", "full_message")
+_NUMBER_TYPES = ("long", "int", "integer", "short", "byte", "double", "float", "date", "ip", "boolean")
+# `field:value*`, `field:va?ue`, `field:/re/` in a query (quoted text taken out first)
+_PATTERN_TERM = re.compile(r'(?<![\w.@])(?:_exists_)?([A-Za-z0-9_.@-]+)\s*:\s*(/(?:\\.|[^/\\])+/|[^\s()"\[\]{}]*[*?][^\s()"]*)')
+
+
+async def pattern_problem(ctx: Ctx, q) -> str | None:
+    """Asked of Graylog before a query runs (owner: ask whether a field takes a wildcard first): a
+    wildcard or regex on a number or date field passes Graylog's own validation and finds nothing
+    (log4 2026-12-02: EventID:462* 0, EventID:[4620 TO 4629] 212). The field types come from
+    /api/views/fields, read once an hour per server with the asker's connection."""
+    if not isinstance(q, str) or ("*" not in q and "?" not in q and "/" not in q):
+        return None
+    from glogarch.ai.query_syntax import _QUOTED
+    nums = set((await server_limits(ctx)).get("no_pattern") or [])
+    if not nums:
+        return None
+    for m in _PATTERN_TERM.finditer(_QUOTED.sub('""', q)):
+        f, v = m.group(1), m.group(2)
+        if f in nums and v not in ("*", "*:*"):
+            kind = "regex" if v.startswith("/") else "wildcard"
+            return (f"query: {f} is a number or date field in this Graylog; a {kind} ({f}:{v}) finds nothing "
+                    f"there, silently. Use the exact value or a range such as {f}:[4620 TO 4629] or {f}:>=500.")
+    return None
+
+
+async def leading_wildcard_allowed(ctx: Ctx, q: str) -> bool:
+    """Graylog decides: allow_leading_wildcard_searches is a server setting, so the query is put to
+    its own /api/search/validate (OK = this site allows it). Any error keeps the refusal."""
+    try:
+        got = await _graylog_post(ctx, "/api/search/validate",
+                                  {"query": q, "timerange": {"type": "relative", "range": 300}})
+        return isinstance(got, dict) and got.get("status") == "OK"
+    except Exception as e:
+        log.info("Graylog query validation not available; leading wildcard refused", error=str(e)[:150])
+        return False
 
 
 def is_field_limit_error(text: str) -> bool:
@@ -508,6 +547,10 @@ async def server_limits(ctx: Ctx) -> dict:
             text = {str(f.get("name")) for f in types if isinstance(f, dict) and f.get("name")
                     and "enumerable" not in ((f.get("type") or {}).get("properties") or [])}
             lim["no_group"] = sorted(text | set(ALWAYS_FULL_TEXT))
+            # number and date fields: a wildcard or regex on them matches nothing, silently
+            lim["no_pattern"] = sorted(str(f.get("name")) for f in types if isinstance(f, dict) and f.get("name")
+                                       and (((f.get("type") or {}).get("type") in _NUMBER_TYPES)
+                                            or "numeric" in ((f.get("type") or {}).get("properties") or [])))
     except Exception as e:
         log.info("Graylog field types not readable; message and full_message treated as full text",
                  server=key, error=str(e)[:200])
@@ -554,9 +597,115 @@ def scope_bare_words(q: str) -> str:
 
 def _rewrite_note(rw: dict) -> dict:
     """Same shape as mcp_graylog's `query_rewritten`, which chat.call_record keeps for the link."""
-    return {"note": (f"This Graylog has indices with more than {FIELD_EXPANSION_LIMIT:,} fields, so bare words "
-                     "were searched in the message field. Name a field (source:..., user_name:...) to search it."),
-            "rewrites": [rw]}
+    why = []
+    if rw.get("bare_words"):
+        why.append(f"This Graylog has indices with more than {FIELD_EXPANSION_LIMIT:,} fields, so bare words "
+                   "were searched in the message field. Name a field (source:..., user_name:...) to search it.")
+    if rw.get("identity"):
+        why.append("A person's name was also searched under their other names on this site, and other people a "
+                   "name prefix also matched were left out (see identity_expanded).")
+    return {"note": " ".join(why) or "The query was rewritten.",
+            "rewrites": [{"from": rw["from"], "to": rw["to"]}]}
+
+
+_PREFIX_SEEN: dict[tuple, tuple[float, list | None]] = {}
+PREFIX_TTL_SEC = 600
+
+
+async def _prefix_values(ctx, field: str, value: str, tr: dict) -> list | None:
+    """The distinct values `field:value` (a prefix) really matches over the step's range, with the asker's
+    own connection; None when there are more than resolve.MAX_PREFIX_VALUES (too broad) or on error."""
+    from glogarch.identity import resolve as IR
+    key = (getattr(ctx.server, "name", ""), str(getattr(ctx, "username", "")), field, value, tr.get("from", "")[:15], tr.get("to", "")[:15])
+    hit = _PREFIX_SEEN.get(key)
+    if hit and time.monotonic() - hit[0] < PREFIX_TTL_SEC:
+        return hit[1]
+    try:
+        res = await _graylog_post(ctx, "/api/search/aggregate", {
+            "query": f"{field}:{value}", "timerange": tr,
+            "group_by": [{"field": field, "limit": IR.MAX_PREFIX_VALUES + 1}], "metrics": [{"function": "count"}]})
+        vals = [str(r[0]) for r in res.get("datarows") or [] if r and str(r[0]) != "(Empty Value)"]
+        got = None if len(vals) > IR.MAX_PREFIX_VALUES else vals
+    except Exception as e:
+        log.info("Prefix values not read; the prefix is left as written", field=field, error=str(e)[:150])
+        return None
+    _PREFIX_SEEN[key] = (time.monotonic(), got)
+    if len(_PREFIX_SEEN) > 2000:
+        for k in sorted(_PREFIX_SEEN, key=lambda k: _PREFIX_SEEN[k][0])[:1000]:
+            _PREFIX_SEEN.pop(k, None)
+    return got
+
+
+def _grouped_fields(tool: str, args: dict) -> set:
+    """Fields a step groups by: listing every value of a field (top_values / aggregate) wants them all."""
+    if tool == "top_values":
+        return {str(args.get("field") or "")}
+    if tool in ("aggregate", "aggregate_logs"):
+        g = args.get("group_by")
+        g = g if isinstance(g, list) else [g]
+        return {str(x).split(":")[0] for x in g if x}
+    return set()
+
+
+async def exclude_namesakes(query: str, ctx, base: dict, ov: dict, args: dict | None, tool: str) -> tuple[str, list]:
+    """A person-name prefix (user_name:jason*) also matches other people (jason2@...). The values it really
+    matches over the step's range are read, those the identity rules call someone else are taken out
+    with AND NOT, and the wildcard stays. Not for a negated clause, a regex, a field the step groups by,
+    or a prefix matching more than resolve.MAX_PREFIX_VALUES values."""
+    from glogarch.identity import resolve as IR
+    clauses = IR.prefix_clauses(query, base, ov)
+    if not clauses:
+        return query, []
+    skip = _grouped_fields(tool, args or {})
+    tr = _timerange(args or {})
+    found, broad = {}, []
+    for c in clauses:
+        if c["field"] in skip:
+            continue
+        vals = await _prefix_values(ctx, c["field"], c["value"], tr)
+        if vals is None:
+            broad.append(c)
+            continue
+        others = IR.namesakes(c["term"], vals, base, ov)
+        if others:
+            found[(c["field"], c["value"])] = others
+    q, notes = IR.exclude_namesakes(query, clauses, found)
+    return q, notes
+
+
+async def identity_expand(query: str, ctx, args: dict | None = None, tool: str = "") -> tuple[str, list]:
+    """A clause on a person's field (user_name:jason) OR'ed with every other name of that person the
+    site's identity directory knows (identity/). Off with ai.identity_expand; never raises. A missing
+    or day-old directory is rebuilt in the background with the server's own connection. A name the
+    directory does not know is looked up at once with the asker's own connection (identity/live).
+    An AI-chat-only login gets names only from such lookups (what it may read itself), never from the
+    directory, which is read with the server's account."""
+    try:
+        if not getattr(_cfg(ctx.settings), "identity_expand", True) or getattr(ctx, "channel", "chat") == "security":
+            return query, []
+        db = getattr(ctx, "db", None)
+        if db is None or ctx.server is None:
+            return query, []
+        from glogarch.identity import directory as D, live as IL, resolve as IR
+        d = D.load(db, ctx.server.name)
+        if D.stale(d):
+            D.refresh_soon(ctx.settings, db, ctx.server)
+        if not d:
+            return query, []
+        ov = D.overrides(db, ctx.server.name)
+        base = d if getattr(ctx, "local_data", True) else {"fields": d.get("fields") or {}, "values": {}, "links": []}
+        extra = []
+        for term, dom in IR.clause_terms(query, base):
+            if not IR.resolve(base, term, ov, domain=dom):
+                extra += await IL.lookup(ctx, base, term)
+        dd = IR.with_values(base, extra) if extra else base
+        # other people a prefix also matches go first (jason* is jason2 too), then the person's other names
+        q1, excluded = await exclude_namesakes(query, ctx, dd, ov, args, tool)
+        q2, notes = IR.expand(q1, dd, ov)
+        return q2, notes + excluded
+    except Exception as e:
+        log.warning("Identity expansion skipped", error=str(e)[:200])
+        return query, []
 
 
 def limits_note(lim: dict, capped: list[str], cap_hours: float) -> str:
@@ -620,6 +769,16 @@ async def _top_values(args: dict, ctx: Ctx):
     return {"field": fld, "query": body["query"], "timerange": body["timerange"],
             "exact": True, "rows": rows,
             "note": '"(Empty Value)" counts the matching messages that have no value in this field.'}
+
+
+async def _network_graph(args: dict, ctx: Ctx):
+    from glogarch.ai.graphs import network_graph
+    return await network_graph(args, ctx)
+
+
+async def _process_tree(args: dict, ctx: Ctx):
+    from glogarch.ai.graphs import process_tree
+    return await process_tree(args, ctx)
 
 
 async def _find_fields(args: dict, ctx: Ctx):
@@ -1040,6 +1199,16 @@ def _own_tools() -> list[Tool]:
     return [
         Tool("count_messages", "EXACT number of messages matching a Graylog query in a time range (aggregation, nothing is sampled). Use this for any 'how many' question.",
              {"type": "object", "properties": {**q, **rng}}, _count),
+        Tool("network_graph", "DRAW NETWORK BEHAVIOUR: who connected to whom (source -> destination, ports, counts, first and last seen, blocked), counted by Graylog and drawn by jt-glogarch on the page as a graph. Use it when a question is about connections, lateral movement, scanning, an address's peers or an attack path; with ip= it centres on one address, with ordered=true the connections are numbered by first seen. Describe the result; never redraw it yourself.",
+             {"type": "object", "properties": {**q, **rng,
+                                               "ip": {"type": "string", "description": "Optional: one address to centre on (its connections both ways)."},
+                                               "ordered": {"type": "boolean", "description": "Number the connections by first seen (an attack path). Default false."}}}, _network_graph),
+        Tool("process_tree", "DRAW A PROCESS TREE: which process started which on Windows hosts (Sysmon EventID 1, Windows 4688, Winlogbeat or Wazuh, whichever this site collects), with command lines and users, drawn by jt-glogarch on the page. Command lines matching known attacker patterns are marked. Use it for what ran on a host, what a user started, or the parents and children of a process. Describe the result; never redraw it yourself.",
+             {"type": "object", "properties": {**rng,
+                                               "host": {"type": "string", "description": "The host (source), e.g. win10-pro-1.jason.tools. Recommended."},
+                                               "user": {"type": "string", "description": "Optional: only processes of this user."},
+                                               "process": {"type": "string", "description": "Optional: a process name or command-line text; the tree keeps its parents and children only."},
+                                               "query": {"type": "string", "description": "Optional extra Graylog condition."}}}, _process_tree),
         Tool("top_values", "EXACT top values of one field for a query, with counts (and optionally the number of distinct values of another field per row, e.g. distinct user_name per source_ip). Use this for top-N questions.",
              {"type": "object", "properties": {"field": {"type": "string", "description": "Field to group by, e.g. source_ip, user_name, source, alert_signature. Not message or full_message (full text; use summarize_messages)."},
                                                **q, **rng,
@@ -1121,10 +1290,66 @@ async def _mcpg_tools() -> list[Tool]:
     return _mcpg_tools_cache
 
 
-async def available_tools(settings) -> list[Tool]:
+# Tools that read jt-glogarch's own site-wide records (incidents, cases, assets, archives) rather
+# than Graylog through the asker's own identity: not offered to an AI-chat-only login.
+LOCAL_DATA_TOOLS = frozenset({"list_security_incidents", "get_security_incident", "list_security_cases",
+                              "get_security_case", "security_risk_ranking", "archive_status"})
+
+
+def for_ctx(tools: list, ctx) -> list:
+    """The tools this asker may use: no LOCAL_DATA_TOOLS (and no jt-ipam tools) for an
+    AI-chat-only login; no jt-ipam tools over MCP or towards an LLM they may not reach."""
+    local = getattr(ctx, "local_data", True)
+    ipam_ok = local and getattr(ctx, "ipam_ok", True) and getattr(ctx, "channel", "chat") != "mcp"
+    return [t for t in tools
+            if (local or t.name not in LOCAL_DATA_TOOLS)
+            and (ipam_ok or getattr(t, "source", "") != "jt-ipam")]
+
+
+def _ipam_tool(spec: dict) -> Tool:
+    """One jt-ipam read tool offered to the chat as ipam_<name>."""
+    from glogarch.integrations import ipam
+    name = spec["name"]
+
+    async def run(args: dict, ctx: Ctx):
+        try:
+            return await ipam.call(ctx.settings.ipam, name, args)
+        except ipam.IpamError as e:
+            raise RuntimeError(str(e)) from e
+    schema = spec.get("inputSchema") if isinstance(spec.get("inputSchema"), dict) else {"type": "object", "properties": {}}
+    return Tool(ipam.CHAT_PREFIX + name,
+                ("jt-ipam, this site's IP address management (hosts, devices, owners, switch ports, DHCP, DNS): "
+                 + str(spec.get("description") or ""))[:1000], schema, run, source="jt-ipam")
+
+
+_ipam_warned = False
+
+
+async def _ipam_tools(settings) -> list[Tool]:
+    """The jt-ipam tools picked in the AI settings, when jt-ipam and its chat use are on."""
+    global _ipam_warned
+    from glogarch.integrations import ipam
+    cfg = getattr(settings, "ipam", None)
+    if cfg is None or not (ipam.ready(cfg) and cfg.use_chat):
+        return []
+    want = set(getattr(_cfg(settings), "ipam_tools", None) or ipam.CHAT_DEFAULT) & ipam.ALLOWED
+    try:
+        specs = await ipam.tool_specs(cfg)
+    except ipam.IpamError as e:
+        if not _ipam_warned:
+            _ipam_warned = True
+            log.warning("jt-ipam tools unavailable", error=str(e))
+        return []
+    _ipam_warned = False
+    return [_ipam_tool(sp) for sp in specs if sp.get("name") in want]
+
+
+async def available_tools(settings, local_data: bool = True) -> list[Tool]:
     cfg = _cfg(settings)
     enabled = set(getattr(cfg, "mcp_graylog_tools", None) or MCPG_DEFAULT)
-    tools = list(_own_tools())
+    tools = [t for t in _own_tools() if local_data or t.name not in LOCAL_DATA_TOOLS]
+    if local_data:
+        tools += await _ipam_tools(settings)
     try:
         tools += [t for t in await _mcpg_tools() if t.name in enabled]
     except Exception as e:  # the own tools still work without it
@@ -1174,7 +1399,7 @@ ZERO_HINT_TOOLS = ("count_messages", "top_values", "aggregate", "sample_messages
 async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
     """Run one tool and return {"ok": bool, "result"|"error", "truncated"}.
     Never raises: a failed tool is an answer the model can read."""
-    tools = {t.name: t for t in await available_tools(ctx.settings)}
+    tools = {t.name: t for t in for_ctx(await available_tools(ctx.settings), ctx)}
     t = tools.get(name)
     if t is None:
         return {"ok": False, "error": f"unknown or disabled tool: {name}"}
@@ -1186,6 +1411,10 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         return {"ok": False, "error": f"unknown argument(s): {', '.join(sorted(extra))}"}
     args = clamp_to_schema(t.schema, args)
     problem = query_problem(args.get("query")) if "query" in allowed else None
+    if problem and problem.startswith(LEADING_WILDCARD_MSG) and await leading_wildcard_allowed(ctx, args["query"]):
+        problem = query_problem(args.get("query"), allow_leading=True)
+    if not problem and "query" in allowed:
+        problem = await pattern_problem(ctx, args.get("query"))
     if problem:
         return {"ok": False, "error": problem}
     cap = float(getattr(_cfg(ctx.settings), "max_range_hours", 24) or 24)
@@ -1233,8 +1462,15 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         if lim.get("bare_words") == "message":
             q1 = scope_bare_words(q0)
             if q1 != q0:
-                rewrite = {"from": q0, "to": q1}
+                rewrite = {"from": q0, "to": q1, "bare_words": True}
                 args = {**args, "query": q1}
+    identity_notes = []
+    if isinstance(args.get("query"), str) and "query" in allowed:
+        q2, identity_notes = await identity_expand(args["query"], ctx, args={**args, "range_from": args.get("range_from")
+                                                    or (t.schema.get("properties", {}).get("range_from") or {}).get("default")}, tool=name)
+        if identity_notes:
+            rewrite = {"from": q0, "to": q2, "bare_words": bool(rewrite and rewrite.get("bare_words")), "identity": True}
+            args = {**args, "query": q2}
     try:
         try:
             result = await t.run(args, ctx)
@@ -1244,7 +1480,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
             if not q1 or q1 == q0:
                 raise
             mark_bare_words_scoped(ctx)
-            rewrite = {"from": q0, "to": q1}
+            rewrite = {"from": q0, "to": q1, "bare_words": True}
             args = {**args, "query": q1}
             result = await t.run(args, ctx)
     except Exception as e:
@@ -1260,9 +1496,11 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
     if rewrite and isinstance(result, dict):
         qr = result.get("query_rewritten") if isinstance(result.get("query_rewritten"), dict) else None
         if qr and isinstance(qr.get("rewrites"), list):
-            qr["rewrites"] = [rewrite, *qr["rewrites"]]
+            qr["rewrites"] = [{"from": rewrite["from"], "to": rewrite["to"]}, *qr["rewrites"]]
         else:
             result["query_rewritten"] = _rewrite_note(rewrite)
+    if identity_notes and isinstance(result, dict):
+        result["identity_expanded"] = identity_notes
     if narrowed and isinstance(result, dict):
         result["range_narrowed"] = narrowed["note"]
     if name in ZERO_HINT_TOOLS and isinstance(result, dict):

@@ -206,6 +206,52 @@ def _rich_html(message: str, code_open: str = "<code>", link_base: str = "") -> 
     return out
 
 
+_E_CODE = '<code style="background:#f0f0f5;padding:1px 5px;border-radius:4px;font-size:13px">'
+
+
+def _email_rich_html(message: str, link_base: str = "") -> str:
+    """A rich message as e-mail HTML (1.39): the "Label：value" rows of a block in a two-column table, so
+    every value starts at the same place; a heading line in bold; a link into jt-glogarch as a short
+    link ("Open incident #79 in jt-glogarch") instead of the bare address; other lines as paragraphs.
+    Values keep the same escaping and code spans as _rich_html; a log-derived URL is never a link."""
+    def inline(text: str) -> str:
+        return "".join(f"{_E_CODE}{_html.escape(p[1:-1])}</code>" if len(p) > 1 and p[0] == p[-1] == "`"
+                       else _html.escape(p) for p in re.split(r"(`[^`\n]*`)", text))
+    out, rows = [], []
+
+    def flush():
+        if rows:
+            out.append('<table style="border-collapse:collapse;margin:2px 0 6px">' + "".join(
+                f'<tr><td style="padding:3px 14px 3px 0;vertical-align:top;white-space:nowrap;font-weight:600;color:#444">'
+                f'{_html.escape(k)}</td><td style="padding:3px 0;vertical-align:top">{v}</td></tr>' for k, v in rows)
+                + "</table>")
+            rows.clear()
+    for raw in message.split("\n"):
+        line = raw.strip()
+        if not line:
+            flush()
+            out.append('<div style="height:10px"></div>')
+            continue
+        if link_base and line.startswith(link_base + "/") and re.fullmatch(r"[A-Za-z0-9:/?=&._-]+", line):
+            flush()
+            m = re.search(r"[?&]incident=(\d+)", line)
+            text = _t("link_incident", id=m.group(1)) if m else _t("link_open")
+            out.append(f'<div style="margin:4px 0 8px"><a href="{_html.escape(line)}" '
+                       f'style="color:#6c63ff;font-weight:600;text-decoration:none">{_html.escape(text)} →</a></div>')
+            continue
+        lm = _RICH_LABEL.match(line)
+        if line.startswith(_RICH_HEAD):
+            flush()
+            out.append(f'<div style="font-size:15px;font-weight:700;margin:6px 0 4px">{inline(line)}</div>')
+        elif lm:
+            rows.append((lm.group(1), inline(lm.group(3))))
+        else:
+            flush()
+            out.append(f'<div style="margin:2px 0">{inline(line)}</div>')
+    flush()
+    return "".join(out)
+
+
 def _telegram_rich(title: str, message: str, ts: str) -> str:
     return f"<b>[jt-glogarch] {_html.escape(title)}</b>\n\n{_rich_html(message)}\n\n<i>{_html.escape(ts)}</i>"
 
@@ -440,9 +486,7 @@ async def _send_email(cfg, title: str, message: str, ts: str, rich: bool = False
         # brute force, an IDS signature), and `<url>` placeholders vanished as
         # unknown tags before this.
         if rich:
-            code = '<code style="background:#f0f0f5;padding:1px 5px;border-radius:4px;font-size:13px">'
-            body_html = (f'<div style="font-size:14px;line-height:1.6">'
-                         f'{_rich_html(message, code, _link("")).replace(chr(10), "<br>")}</div>')
+            body_html = f'<div style="font-size:14px;line-height:1.6">{_email_rich_html(message, _link(""))}</div>'
         else:
             body_html = (f'<pre style="background:#f5f5f5;padding:12px;border-radius:6px;white-space:pre-wrap">'
                          f'{_html.escape(message)}</pre>')
@@ -550,10 +594,12 @@ _MSG = {
         "sec_l_ai": "AI verdict", "sec_l_summary": "Summary",
         "sec_ai_head": "{icon} {sev} · {det} · #{id}",
         "sec_colon": ": ", "sec_ai_conf": " ({confidence})",
-        "sec_external": " (external)",
+        "sec_external": " (external)", "sec_l_ipam": "Host", "sec_l_person": "Person", "sec_ipam_exposed": " (reachable from the internet: {p})", "sec_person_names": " ({n} names on this site)", "sec_ipam_unreg": "internal address not registered in jt-ipam",
         "sec_footer": "Last {minutes} min of logs on Graylog server {server}\nOpen Security Incidents in jt-glogarch for details.",
         "sec_ai_title": "🤖 AI analysis: {n} incident(s)",
         "sec_ai_footer": "Graylog server {server} · Advice from the AI model; verify before acting.",
+        "link_incident": "Open incident #{id} in jt-glogarch",
+        "link_open": "Open in jt-glogarch",
         "sec_ai_v_malicious": "malicious", "sec_ai_v_suspicious": "suspicious", "sec_ai_v_benign": "benign",
         "sec_ai_v_unclear": "unclear", "sec_ai_c_low": "low confidence", "sec_ai_c_medium": "medium confidence",
         "sec_ai_c_high": "high confidence",
@@ -668,10 +714,12 @@ _MSG = {
         "sec_l_ai": "AI 判定", "sec_l_summary": "摘要",
         "sec_ai_head": "{icon} {sev}｜{det}｜#{id}",
         "sec_colon": "：", "sec_ai_conf": "（{confidence}）",
-        "sec_external": "（外部）",
+        "sec_external": "（外部）", "sec_l_ipam": "主機", "sec_l_person": "人員", "sec_ipam_exposed": "（可從網際網路連到：{p}）", "sec_person_names": "（本站共 {n} 個名稱）", "sec_ipam_unreg": "jt-ipam 未登記的內部位址",
         "sec_footer": "Graylog 伺服器 {server} 最近 {minutes} 分鐘的記錄\n詳情請到 jt-glogarch 的「資安事件」頁面查看。",
         "sec_ai_title": "🤖 AI 分析：{n} 件事件",
         "sec_ai_footer": "Graylog 伺服器 {server} · AI 模型的建議，採取行動前請先查證。",
+        "link_incident": "在 jt-glogarch 開啟事件 #{id}",
+        "link_open": "在 jt-glogarch 開啟",
         "sec_ai_v_malicious": "惡意", "sec_ai_v_suspicious": "可疑", "sec_ai_v_benign": "無害",
         "sec_ai_v_unclear": "無法判斷", "sec_ai_c_low": "把握程度低", "sec_ai_c_medium": "把握程度中",
         "sec_ai_c_high": "把握程度高",
@@ -788,10 +836,12 @@ _MSG = {
         "sec_l_ai": "AI 判定", "sec_l_summary": "要約",
         "sec_ai_head": "{icon} {sev}｜{det}｜#{id}",
         "sec_colon": "：", "sec_ai_conf": "（{confidence}）",
-        "sec_external": "（外部）",
+        "sec_external": "（外部）", "sec_l_ipam": "ホスト", "sec_l_person": "人物", "sec_ipam_exposed": "（インターネットから到達可能：{p}）", "sec_person_names": "（このサイトで {n} 個の名前）", "sec_ipam_unreg": "jt-ipam に未登録の内部アドレス",
         "sec_footer": "Graylog サーバー {server} の直近 {minutes} 分のログ\n詳細は jt-glogarch の「セキュリティインシデント」ページを確認してください。",
         "sec_ai_title": "🤖 AI 分析：{n} 件のインシデント",
         "sec_ai_footer": "Graylog サーバー {server} · AI モデルの助言です。対応する前に確認してください。",
+        "link_incident": "jt-glogarch でインシデント #{id} を開く",
+        "link_open": "jt-glogarch で開く",
         "sec_ai_v_malicious": "悪意あり", "sec_ai_v_suspicious": "不審", "sec_ai_v_benign": "無害",
         "sec_ai_v_unclear": "判断できません", "sec_ai_c_low": "確信度 低", "sec_ai_c_medium": "確信度 中",
         "sec_ai_c_high": "確信度 高",
@@ -1129,6 +1179,21 @@ def _sec_detail(detector: str, entity: str, external, m: dict, *, size: bool = T
     sep = _t("sec_colon")
     kind = _ENTITY_KIND.get(detector, "entity")
     lines = [f"{_t('sec_e_' + kind)}{sep}{_plain(entity)}{_t('sec_external') if external else ''}"]
+    ip = m.get("ipam") if isinstance(m.get("ipam"), dict) else None
+    if ip and ip.get("found"):
+        parts = []
+        for k in ("hostname", "device", "switch_port", "customer"):
+            v = str(ip.get(k) or "").strip()
+            if v and v not in parts:
+                parts.append(v)
+        if parts:
+            lines.append(f"{_t('sec_l_ipam')}{sep}{_plain(' · '.join(parts))}"
+                         + (_t("sec_ipam_exposed", p=", ".join(ip.get("ports") or []) or "-") if ip.get("exposed") else ""))
+    elif ip and ip.get("internal"):
+        lines.append(f"{_t('sec_l_ipam')}{sep}{_t('sec_ipam_unreg')}")
+    pr = m.get("person") if isinstance(m.get("person"), dict) else None
+    if pr and pr.get("label") and int(pr.get("names") or 0) > 1:
+        lines.append(f"{_t('sec_l_person')}{sep}{_plain(str(pr['label']))}{_t('sec_person_names', n=int(pr['names']))}")
     ctx = m.get("context") if isinstance(m.get("context"), dict) else {}
     for k in _CONTEXT_ORDER:
         if k in ("uri", "http_response_code"):
@@ -1191,6 +1256,11 @@ async def notify_security_ai(items: list[dict], server: str):
         m = inc.get("metrics") or {}
         det = str(inc.get("detector") or "")
         summary = " ".join(str((row.get("result") or {}).get("summary") or "").split())[:300]
+        try:     # the model copies UTC times from the evidence ("02:21:53Z"): the reader's local time
+            from glogarch.ai.summary_report import localize_times
+            summary = localize_times(summary)
+        except Exception as e:
+            log.debug("AI summary times not localized", error=str(e))
         sev = inc.get("severity") or ""
         lines = [_t("sec_ai_head", icon=_SEV_ICON.get(sev, "🤖"), sev=_t("sec_sev_" + sev) if sev else "",
                     det=_sec_det(det, m), id=inc["id"])]

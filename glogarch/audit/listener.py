@@ -18,6 +18,36 @@ from glogarch.core.config import ApiAuditConfig, Settings
 from glogarch.core.database import ArchiveDB
 from glogarch.utils.logging import get_logger
 
+# the fields a user change is told by (no secret is among them: Graylog never returns a password)
+USER_FIELDS = ("roles", "permissions", "account_status", "email", "full_name", "first_name", "last_name",
+               "timezone", "session_timeout_ms", "read_only", "service_account", "startpage")
+
+
+def user_state(u: dict) -> dict:
+    return {k: u.get(k) for k in USER_FIELDS if k in u}
+
+
+def user_changes(old: dict | None, new: dict) -> str:
+    """What a user change did, short: "roles +Admin −Reader; email a@x → b@x". Without an earlier state,
+    the roles it now has (the change the audit needs most)."""
+    roles = sorted(str(r) for r in (new.get("roles") or []))
+    if not old:
+        return f"roles: {', '.join(roles)}" if roles else ""
+    parts = []
+    for k in ("roles", "permissions"):
+        if k not in new or k not in old:
+            continue
+        a, b = {str(x) for x in old.get(k) or []}, {str(x) for x in new.get(k) or []}
+        add, rem = sorted(b - a), sorted(a - b)
+        if add or rem:
+            bits = [f"+{x}" for x in add[:5]] + [f"−{x}" for x in rem[:5]]
+            more = len(add) + len(rem) - len(bits)
+            parts.append(f"{k} {' '.join(bits)}" + (f" (+{more} more)" if more > 0 else ""))
+    for k in USER_FIELDS[2:]:
+        if k in new and k in old and new.get(k) != old.get(k):
+            parts.append(f"{k} {str(old.get(k))[:60]} → {str(new.get(k))[:60]}")
+    return "; ".join(parts) if parts else "no change to roles, permissions or account details"
+
 log = get_logger("audit.listener")
 
 
@@ -54,6 +84,8 @@ class AuditSyslogListener:
         self._token_cache_task: asyncio.Task | None = None
         self._session_cache: dict[str, str] = {}  # session_id → username
         self._resource_cache: dict[str, str] = {}  # resource_id → name
+        # user id -> the fields a change is told by (1.39): a PUT carries the whole user, not what changed
+        self._user_snap: dict[str, dict] = {}
 
     async def start(self) -> None:
         """Start the UDP listener + periodic tasks."""
@@ -612,6 +644,7 @@ class AuditSyslogListener:
         # resources accumulated for the life of the process; clearing it
         # first would instead leave a window where lookups return blanks.
         _new: dict[str, str] = {}
+        _snap: dict[str, dict] = {}
         import httpx
         for srv in self.settings.servers:
             try:
@@ -705,13 +738,40 @@ class AuditSyslogListener:
                             if uid and uname:
                                 full = u.get("full_name") or uname
                                 _new[f"user:{uid}"] = full
-                    log.debug("Resource cache refreshed", total=len(self._resource_cache))
-                return
+                                _snap[uid] = user_state(u)
+                    log.debug("Resource cache refreshed", total=len(_new))
+                # the first server that answers is enough. This was a `return`, which skipped the swap
+                # below: the cache stayed empty and every audit target showed a bare id.
+                break
             except Exception as e:
                 log.warning("Resource cache refresh failed - audit target names will be stale", error=str(e))
 
         if _new:
             self._resource_cache = _new
+        if _snap:
+            self._user_snap = _snap
+
+    def _describe_user_change(self, entry: dict, uri: str, body_raw: str) -> None:
+        """A user change names the account and what changed (1.39): Graylog 7 edits by id and sends the
+        whole user, so the account comes from the body and the change from the last known state."""
+        import json as _json
+        try:
+            body = _json.loads(body_raw) if body_raw and body_raw != "-" else None
+        except ValueError as e:
+            log.debug("User change body is not JSON", error=str(e)[:80])
+            return
+        if not isinstance(body, dict) or not body.get("username"):
+            return
+        m = re.search(r"/api/users/(?:id/)?([a-f0-9]{24})(?:/|$|\?)", uri)
+        uid = m.group(1) if m else str(body.get("id") or "")
+        name = str(body.get("username"))[:100]
+        change = user_changes(self._user_snap.get(uid), body)
+        target = entry.get("target_name") or ""
+        if not target or re.fullmatch(r"[a-f0-9]{24}", target):
+            target = name
+        entry["target_name"] = (f"{target} · {change}" if change else target)[:500]
+        if uid and str(entry.get("status_code", "")).startswith("2"):
+            self._user_snap[uid] = user_state(body)     # the next change is told against this one
 
     def _resolve_token_username(self, username: str) -> str:
         """If username is token:XXXXXXXX..., try to resolve from cache."""
@@ -952,6 +1012,8 @@ class AuditSyslogListener:
         target_name = self._resolve_target_name(uri, method)
         if target_name:
             entry["target_name"] = target_name
+        if entry.get("operation") == "user.modify":
+            self._describe_user_change(entry, uri, raw.get("request_body") or "")
 
         # For search operations, extract the query
         if entry.get("operation") in ("search.execute", "search.create", "search.update") and not entry.get("target_name"):

@@ -87,7 +87,8 @@ def incident_detectors(request: Request):
 
 @router.get("/security/incidents")
 def list_incidents(request: Request, status: str = "", severity: str = "", detector: str = "",
-                   limit: int = 100, offset: int = 0, q: str = "", days: str = ""):
+                   limit: int = 100, offset: int = 0, q: str = "", days: str = "",
+                   sort: str = "", order: str = "desc"):
     if status and status not in _STATUSES:
         return JSONResponse({"error": "Unknown status"}, status_code=400)
     if severity and severity not in SEVERITIES:
@@ -95,7 +96,8 @@ def list_incidents(request: Request, status: str = "", severity: str = "", detec
     db = _db(request)
     rows, total = db.list_security_incidents(
         status=status or None, severity=severity or None, detector=detector or None,
-        limit=max(1, min(int(limit), 500)), offset=max(0, int(offset)), q=q, since=_since(days))
+        limit=max(1, min(int(limit), 500)), offset=max(0, int(offset)), q=q, since=_since(days),
+        sort=sort, order=order)
     verdicts = db.latest_security_verdicts([r["id"] for r in rows])
     cases = db.cases_for_incidents([r["id"] for r in rows])
     assets = db.list_security_assets()
@@ -1368,6 +1370,12 @@ async def save_settings(request: Request):
     new.renotify_hours = max(1.0, min(float(new.renotify_hours or old.renotify_hours), 720.0))
     new.new_days = max(1, min(int(new.new_days or old.new_days), 365))
     new.sigma_max_rules = max(0, min(int(new.sigma_max_rules), 500))
+    doms = []
+    for d in new.internal_domains or []:
+        d = str(d).strip().lower().strip(".")
+        if d and re.fullmatch(r"[a-z0-9][a-z0-9.\-]{0,252}", d) and d not in doms:
+            doms.append(d)
+    new.internal_domains = doms[:50]
     new.digest_cron = (new.digest_cron or "").strip() or old.digest_cron
     from glogarch.security.digest import digest_cron_problem
     if digest_cron_problem(new.digest_cron):

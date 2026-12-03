@@ -26,8 +26,70 @@ TIMELINE_MAX_ROWS = 60
 
 _BLOCK = re.compile(r"```[ \t]*(html|mermaid|svg)[ \t]*\n(.*?)\n```", re.S | re.I)
 BLOCK_MAX = 400000           # characters of one page / drawing
-CAPTURE_WIDTH = 1100         # CSS px the page is drawn at (scaled to the PDF's width)
+CAPTURE_WIDTH = 900          # CSS px the page is drawn at (scaled to the PDF's ~650 px: 1100 made its text too small)
 CAPTURE_MAX_HEIGHT = 9000    # CSS px; a longer page is cut there
+PDF_WIDTH = 640              # CSS px a picture is shown at in the PDF card
+# a flowchart wider than this is also drawn the other way round and the narrower drawing kept: squeezed
+# into the card its text would be too small to read (left to right chains, and wide top-down trees)
+WIDE_FLOW = 900
+# CSS px of picture on the first page of a card (about half a page, so a card can start under what came
+# before it instead of leaving that page blank) and on each next page
+PAGE_FIRST, PAGE_REST = 520, 960
+# a tall diagram is cut into pieces about this high (PDF CSS px), between its boxes, that flow in one card:
+# a page ends after any piece, so the card fills a page whether it starts at the top or half way down
+PIECE_H = 300
+_DIR = re.compile(r"^(\s*(?:flowchart|graph)\s+)(LR|RL|TD|TB|BT)\b", re.M | re.I)
+
+
+def turned(src: str) -> str | None:
+    """The mermaid flowchart drawn the other way (left/right <-> top/bottom), or None when it is not a
+    flowchart with a direction."""
+    out, n = _DIR.subn(lambda m: m.group(1) + ("TD" if m.group(2).upper() in ("LR", "RL") else "LR"), src, count=1)
+    return out if n else None
+
+
+def cut_points(height: float, boxes: list, first: float, rest: float, stretch: float | None = None) -> list[float]:
+    """Where to cut a drawing `height` high into pieces of at most first, then rest: between the boxes
+    ([top, bottom] of each node, measured on the drawing), as low as fits. With no gap in reach, the next
+    gap up to `stretch` (a box taller than a piece stays whole); through a box only past that."""
+    busy = sorted([max(0.0, float(a)), min(height, float(b))] for a, b in boxes if b > a)
+    free, y = [], 0.0               # midpoints of the gaps between boxes
+    for a, b in busy:
+        if a > y:
+            free.append((y + a) / 2)
+        y = max(y, b)
+    cuts, start, limit = [], 0.0, first
+    while height - start > limit:
+        fit = [c for c in free if start + limit * 0.3 < c <= start + limit]
+        far = [c for c in free if start + limit < c <= start + (stretch or limit)] if not fit else []
+        c = max(fit) if fit else (min(far) if far else start + limit)
+        cuts.append(c)
+        start, limit = c, rest
+    return cuts
+
+
+def page_slices(png: bytes, shown_w: float, drawn_w: float, boxes: list | None = None) -> list[str]:
+    """A tall drawing (drawn drawn_w CSS px wide, shown shown_w wide in the PDF) cut into PIECE_H pieces
+    between its boxes (they flow in one card); without boxes, into page-high slices at blank rows."""
+    from io import BytesIO
+    from glogarch.report.graylog_data import png_to_data_uri, slice_tall_png
+    w = max(1.0, float(shown_w))
+    if not boxes:
+        return slice_tall_png(png, first_ratio=PAGE_FIRST / w, rest_ratio=PAGE_REST / w)
+    from PIL import Image
+    im = Image.open(BytesIO(png))
+    k = im.size[0] / max(1.0, float(drawn_w))          # png px per CSS px of the drawing
+    per = float(drawn_w) / w                           # drawing CSS px per PDF CSS px
+    cuts = cut_points(im.size[1] / k, boxes, PIECE_H * per, PIECE_H * per, PAGE_REST * per)
+    out, top = [], 0
+    for y in [round(c * k) for c in cuts] + [im.size[1]]:
+        if y - top < 2:
+            continue
+        buf = BytesIO()
+        im.crop((0, top, im.size[0], y)).save(buf, format="PNG")
+        out.append(png_to_data_uri(buf.getvalue()))
+        top = y
+    return out or [png_to_data_uri(png)]
 _FENCE_ANY = re.compile(r"```.*?```", re.S)
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 
@@ -225,15 +287,25 @@ def _dur(sec: float) -> str:
     return f"{sec}s" if sec < 60 else f"{sec // 60}m{sec % 60:02d}s" if sec < 3600 else f"{sec // 3600}h{sec % 3600 // 60:02d}m"
 
 
-def timeline_svg(tl: dict, accent: str = "#6c63ff") -> str:
+def _events_view(tl: dict) -> dict:
+    """From-to rows too short to see on the whole span read as events with their duration."""
     kind = tl.get("kind") or ("span" if any(r["end"] is not None for r in tl["rows"]) else "events")
     if kind == "span" and _bars_too_short(tl):
         rows = []
         for r in tl["rows"]:
             note = f'{r["start_text"]} → {r["end_text"]}' + (f' ({_dur((r["end"] - r["start"]).total_seconds())})' if r["end"] else "")
             rows.append(dict(r, note=(r.get("note") + " · " if r.get("note") else "") + note))
-        tl = dict(tl, rows=rows, kind="events")
-        kind = "events"
+        return dict(tl, rows=rows, kind="events")
+    return dict(tl, kind=kind)
+
+
+def _timeline_kind(tl: dict) -> str:
+    return _events_view(tl)["kind"]
+
+
+def timeline_svg(tl: dict, accent: str = "#6c63ff") -> str:
+    tl = _events_view(tl)
+    kind = tl["kind"]
     if kind == "events":
         return _events_svg(tl, accent)
     if kind == "series":
@@ -243,13 +315,20 @@ def timeline_svg(tl: dict, accent: str = "#6c63ff") -> str:
 
 def _events_svg(tl: dict, accent: str) -> str:
     """A real timeline: events in time order down a line, the time on the left, what happened on the right."""
+    return "".join(events_row_svgs(tl, accent))
+
+
+def events_row_svgs(tl: dict, accent: str = "#6c63ff") -> list[str]:
+    """The same timeline as one small drawing per event, so a PDF page can end after any event: one tall
+    drawing cannot be split, so it moved whole to the next page and left its title alone on a blank page.
+    Each piece draws its stretch of the line, so the pieces read as one line."""
     rows = sorted(tl["rows"], key=lambda r: r["start"])
     span = max((rows[-1]["start"] - rows[0]["start"]).total_seconds(), 1.0)
     time_only = rows[0]["start"].tzinfo is timezone.utc and rows[0]["start"].date() == _DAY0.date()
     esc = lambda v: html.escape(str(v), quote=True)
-    W, TX, LX, NX, top = 760, 150, 172, 192, 14
-    parts, ys, y, last_day = [], [], top, None
-    for r in rows:
+    W, TX, LX, NX = 760, 150, 172, 192
+    out, last_day = [], None
+    for k, r in enumerate(rows):
         d = r["start"] if time_only else r["start"].astimezone()
         day = d.strftime("%m-%d")
         tlabel = d.strftime("%H:%M") + (d.strftime(":%S") if span < 3600 else "")
@@ -257,19 +336,22 @@ def _events_svg(tl: dict, accent: str) -> str:
             tlabel = f"{day} {tlabel}"
         last_day = day
         h = 46 if r.get("note") else 32
-        cy = y + 12
-        ys.append(cy)
+        cy = 14 + 12 if k == 0 else 12
+        h += 14 if k == 0 else 0
+        y1 = cy if k == 0 else 0
+        y2 = cy if k == len(rows) - 1 else h
         label = r["label"] if len(r["label"]) <= 60 else r["label"][:59] + "…"
-        parts.append(f'<text x="{TX}" y="{cy + 4.5}" text-anchor="end" font-size="13" fill="#6b7280">{esc(tlabel)}</text>'
-                     f'<circle cx="{LX}" cy="{cy}" r="6" fill="{accent}" stroke="#ffffff" stroke-width="2.5"/>'
-                     f'<text x="{NX}" y="{cy + 4.5}" font-size="13.5" font-weight="600" fill="#1f2430">{esc(label)}</text>')
+        part = (f'<line x1="{LX}" x2="{LX}" y1="{y1}" y2="{y2}" stroke="#d6d9e6" stroke-width="2"/>' if y2 > y1 else "")
+        part += (f'<text x="{TX}" y="{cy + 4.5}" text-anchor="end" font-size="13" fill="#6b7280">{esc(tlabel)}</text>'
+                 f'<circle cx="{LX}" cy="{cy}" r="6" fill="{accent}" stroke="#ffffff" stroke-width="2.5"/>'
+                 f'<text x="{NX}" y="{cy + 4.5}" font-size="13.5" font-weight="600" fill="#1f2430">{esc(label)}</text>')
         if r.get("note"):
             note = r["note"] if len(r["note"]) <= 90 else r["note"][:89] + "…"
-            parts.append(f'<text x="{NX}" y="{cy + 22}" font-size="12" fill="#6b7280">{esc(note)}</text>')
-        y += h
-    line = f'<line x1="{LX}" x2="{LX}" y1="{ys[0]}" y2="{ys[-1]}" stroke="#d6d9e6" stroke-width="2"/>'
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {y + 4}" width="100%" role="img">'
-            + line + "".join(parts) + "</svg>")
+            part += f'<text x="{NX}" y="{cy + 22}" font-size="12" fill="#6b7280">{esc(note)}</text>'
+        if k == len(rows) - 1:
+            h += 4
+        out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="100%" role="img">{part}</svg>')
+    return out
 
 
 def _series_svg(tl: dict, accent: str) -> str:
@@ -350,6 +432,14 @@ def _span_svg(tl: dict, accent: str) -> str:
             + "".join(parts) + "</svg>")
 
 
+# the size the drawing was made at (its viewBox), before the page scaled it to fit
+NATURAL_JS = "e => { const b = e.viewBox && e.viewBox.baseVal; return b && b.width ? [b.width, b.height] : null; }"
+# [top, bottom] of each box of a diagram, CSS px from the drawing's top: a page is cut between them
+BOXES_JS = """e => { const t = e.getBoundingClientRect().top;
+  return [...e.querySelectorAll('g.node, g.cluster, g.edgeLabel, g.actor, rect.note, text.messageText')]
+    .map(n => n.getBoundingClientRect()).filter(r => r.height > 0).map(r => [r.top - t, r.bottom - t]); }"""
+
+
 async def capture(specs: list[dict]) -> dict:
     """{id: {"ok", "slices": [data URI ...]} | {"ok": False, "error"}} for the html / svg /
     mermaid specs. One browser for all; the context is offline and refuses every request."""
@@ -370,23 +460,46 @@ async def capture(specs: list[dict]) -> dict:
             for s in todo:
                 page = await ctx.new_page()
                 try:
-                    await page.set_content(preview_document(s["kind"], s["src"], "light"), wait_until="load",
-                                           timeout=20000)
-                    if s["kind"] == "mermaid":
-                        await page.wait_for_selector("pre.mermaid svg, pre.err", timeout=15000)
-                    else:
-                        await page.wait_for_timeout(1500)      # charts drawing (Chart.js animates)
-                    if s["kind"] == "mermaid" and await page.query_selector("pre.err"):
-                        raise RuntimeError((await page.inner_text("pre.err"))[:200])
+                    async def draw(src):
+                        await page.set_content(preview_document(s["kind"], src, "light"), wait_until="load",
+                                               timeout=20000)
+                        if s["kind"] == "mermaid":
+                            await page.wait_for_selector("pre.mermaid svg, pre.err", timeout=15000)
+                        else:
+                            await page.wait_for_timeout(1500)      # charts drawing (Chart.js animates)
+                        if s["kind"] == "mermaid" and await page.query_selector("pre.err"):
+                            raise RuntimeError((await page.inner_text("pre.err"))[:200])
+
+                    await draw(s["src"])
                     if s["kind"] in ("mermaid", "svg"):
                         # the drawing itself, not the page around it (a small diagram sat in a sea of white)
-                        el = await page.query_selector("pre.mermaid svg" if s["kind"] == "mermaid" else "svg")
+                        sel = "pre.mermaid svg" if s["kind"] == "mermaid" else "svg"
+                        el = await page.query_selector(sel)
                         if el is None:
                             raise RuntimeError("nothing was drawn")
+                        nat = await el.evaluate(NATURAL_JS)
+                        other = turned(s["src"]) if s["kind"] == "mermaid" else None
+                        if other and nat and nat[0] > WIDE_FLOW:
+                            first = nat
+                            await draw(other)
+                            el = await page.query_selector(sel)
+                            nat = await el.evaluate(NATURAL_JS) if el else None
+                            if el is None or not nat or nat[0] >= first[0]:     # no better: as the model drew it
+                                await draw(s["src"])
+                                el = await page.query_selector(sel)
                         box = await el.bounding_box() or {}
                         png = await el.screenshot()
-                        out[s["id"]] = {"ok": True, "slices": [png_to_data_uri(png)],
-                                        "width": int(box.get("width") or CAPTURE_WIDTH)}
+                        bw, bh = float(box.get("width") or CAPTURE_WIDTH), float(box.get("height") or 0)
+                        shown = min(bw, PDF_WIDTH)
+                        # taller than a page at the width it is shown: cut at blank rows, never squeezed
+                        flow = False
+                        if bh * shown / bw > PAGE_FIRST * 1.06:
+                            boxes = await el.evaluate(BOXES_JS)
+                            slices = page_slices(png, shown, bw, boxes)
+                            flow = bool(boxes) and len(slices) > 1
+                        else:
+                            slices = [png_to_data_uri(png)]
+                        out[s["id"]] = {"ok": True, "slices": slices, "width": int(bw), "flow": flow}
                         continue
                     # a report page is light: a dashboard the model wrote for the dark chat theme is
                     # turned light before the shot
@@ -403,12 +516,14 @@ async def capture(specs: list[dict]) -> dict:
                     rects = await page.evaluate(BLOCKS_JS)
                     blocks = []
                     for r in rects or []:
-                        clip = {"x": max(0, r["x"] - 2), "y": max(0, r["y"] - 2),
-                                "width": min(CAPTURE_WIDTH, r["w"] + 4), "height": min(CAPTURE_MAX_HEIGHT, r["h"] + 4)}
+                        pad = 0 if isinstance(r.get("g"), (int, float)) else 2    # list pieces meet edge to edge
+                        clip = {"x": max(0, r["x"] - pad), "y": max(0, r["y"] - pad),
+                                "width": min(CAPTURE_WIDTH, r["w"] + 2 * pad), "height": min(CAPTURE_MAX_HEIGHT, r["h"] + 2 * pad)}
                         if clip["width"] < 20 or clip["height"] < 16:
                             continue
                         blocks.append({"img": png_to_data_uri(await page.screenshot(clip=clip)),
-                                       "width": int(clip["width"]), "height": int(clip["height"]), "half": bool(r["half"])})
+                                       "width": int(clip["width"]), "height": int(clip["height"]), "half": bool(r["half"]),
+                                       "group": int(r["g"]) if isinstance(r.get("g"), (int, float)) else -1})
                     if len(blocks) >= 2:
                         out[s["id"]] = {"ok": True, "blocks": blocks, "width": CAPTURE_WIDTH}
                         continue
@@ -459,12 +574,38 @@ BLOCKS_JS = r"""() => {
     const border = ['Top', 'Right', 'Bottom', 'Left'].some((d) => parseFloat(cs['border' + d + 'Width']) > 0 && cs['border' + d + 'Style'] !== 'none');
     return hasBg || border || (cs.boxShadow && cs.boxShadow !== 'none'); };
   const rect = (el) => { const b = el.getBoundingClientRect(); return {x: b.left + scrollX, y: b.top + scrollY, w: b.width, h: b.height}; };
-  const blocks = [];
+  const blocks = [], groups = [];
+  // a long list of alike rows (a timeline's events, a log list): a few page-high pieces at the list's own
+  // width, never one card per row (sixty half-width cards of tiny text)
+  const CHUNK = 760, PIECE = 260;   // a list longer than CHUNK goes in pieces of about PIECE px
+  const rowList = (c) => {
+    const ks = [...c.children].filter((k) => { const b = k.getBoundingClientRect(); return b.width >= 10 && b.height >= 8; });
+    if (ks.length < 6) return null;
+    const bs = ks.map((k) => k.getBoundingClientRect());
+    for (let i = 1; i < bs.length; i++) if (bs[i].top < bs[i - 1].bottom - 2) return null;     // one column
+    const hs = bs.map((b) => b.height).sort((a, b) => a - b), med = hs[hs.length >> 1];
+    const ws = bs.map((b) => b.width).sort((a, b) => a - b), wmed = ws[ws.length >> 1];
+    const alike = bs.filter((b) => b.height <= med * 2.2 && b.height >= med * 0.45 && Math.abs(b.width - wmed) <= wmed * 0.1).length;
+    return med <= 140 && alike >= bs.length * 0.8 ? bs : null;
+  };
+  let ngroups = 0;
+  const chunk = (c, bs) => {
+    const r = rect(c), gid = ngroups++;
+    let top = r.y, bot = r.y;
+    for (const b of bs) {
+      const bt = b.top + scrollY, bb = b.bottom + scrollY;
+      if (bb - top > PIECE && bot > top) { groups.push({el: c, g: gid, x: r.x, y: top, w: r.w, h: bot - top, half: false}); top = bot; }
+      bot = bb;
+    }
+    // a panel stretched by its grid row ends with empty space: stop just after the last row
+    groups.push({el: c, g: gid, x: r.x, y: top, w: r.w, h: Math.min(r.y + r.h, bot + 16) - top, half: false});
+  };
   const visit = (el) => {
     for (const c of el.children) {
       if (['SCRIPT', 'STYLE', 'TEMPLATE'].includes(c.tagName)) continue;
       const r = c.getBoundingClientRect();
       if (r.width < 10 || r.height < 10) continue;
+      if (r.height > CHUNK) { const bs = rowList(c); if (bs) { chunk(c, bs); continue; } }
       const kids = [...c.children].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 40 && b.height > 28; });
       const tiles = kids.length >= 2 && kids.every((k) => boxed(k) && k.getBoundingClientRect().width < W * 0.3)
                     && kids.every((k) => Math.abs(k.getBoundingClientRect().top - kids[0].getBoundingClientRect().top) < r.height);
@@ -479,9 +620,10 @@ BLOCKS_JS = r"""() => {
     }
   };
   visit(document.body);
-  const rs = blocks.map((b) => Object.assign(rect(b), {half: b.getBoundingClientRect().width < W * 0.6}));
+  const rs = blocks.map((b) => Object.assign(rect(b), {half: b.getBoundingClientRect().width < W * 0.6}))
+    .concat(groups.map((g) => ({x: g.x, y: g.y, w: g.w, h: g.h, half: false, g: g.g})));
   // loose text outside every block: headings and notes, merged into full-width bands
-  const inBlock = (el) => blocks.some((b) => b.contains(el));
+  const inBlock = (el) => blocks.some((b) => b.contains(el)) || groups.some((g) => g.el.contains(el));
   const bands = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
@@ -494,8 +636,18 @@ BLOCKS_JS = r"""() => {
                hit.x = Math.min(hit.x, r.x); hit.w = Math.max(hit.x + hit.w, r.x + r.w) - hit.x; }
     else bands.push({x: r.x, y: r.y, w: r.w, h: r.h, half: false});
   }
-  return rs.concat(bands.filter((b) => !rs.some((r) => b.y >= r.y && b.y + b.h <= r.y + r.h)))
+  const all = rs.concat(bands.filter((b) => !rs.some((r) => b.y >= r.y && b.y + b.h <= r.y + r.h)))
            .sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  // the pieces of one list stay together, where its first piece is (a block of the other column
+  // must not land between them)
+  const out = [], done = new Set();
+  for (const b of all) {
+    if (b.g === undefined) { out.push(b); continue; }
+    if (done.has(b.g)) continue;
+    done.add(b.g);
+    out.push(...all.filter((x) => x.g === b.g));
+  }
+  return out;
 }"""
 
 
@@ -509,8 +661,12 @@ def report_widget(spec: dict, title: str = "", shot: dict | None = None) -> dict
             return {"kind": "blocks", "title": title, "blocks": shot["blocks"]}
         # drawn at 2x: CSS width = what it measured on the page, never wider than the card
         return {"kind": "image", "title": title, "slices": shot["slices"],
-                "img_width": min(int(shot.get("width") or CAPTURE_WIDTH), CAPTURE_WIDTH), "tall": len(shot["slices"]) > 1}
+                "img_width": min(int(shot.get("width") or CAPTURE_WIDTH), CAPTURE_WIDTH),
+                "flow": bool(shot.get("flow")), "tall": len(shot["slices"]) > 1 and not shot.get("flow")}
     tl = spec["timeline"]
+    if _timeline_kind(tl) == "events":
+        return {"kind": "svgrows", "title": title, "svgs": events_row_svgs(_events_view(tl)),
+                "description": tl["start_name"] + (" → " + tl["end_name"] if tl["end_name"] else "")}
     w = {"kind": "svg", "title": title, "svg": timeline_svg(tl),
          "description": tl["start_name"] + (" → " + tl["end_name"] if tl["end_name"] else "")}
     return w

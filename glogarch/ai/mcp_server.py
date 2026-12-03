@@ -22,7 +22,7 @@ import time
 import httpx
 
 from glogarch.ai.chat import _audit_tool
-from glogarch.ai.graylog_tools import Ctx, available_tools, call_tool
+from glogarch.ai.graylog_tools import Ctx, available_tools, call_tool, for_ctx
 from glogarch.utils.logging import get_logger
 
 log = get_logger("ai.mcp")
@@ -148,7 +148,7 @@ async def handle(msg, ctx: Ctx, version: str, ip: str = "") -> dict | None:
     if method == "ping":
         return _ok(id_, {})
     if method == "tools/list":
-        tools = await available_tools(ctx.settings)
+        tools = for_ctx(await available_tools(ctx.settings), ctx)   # no jt-ipam tools over MCP
         return _ok(id_, {"tools": [{"name": t.name, "description": t.description, "inputSchema": t.schema}
                                    for t in tools]})
     if method == "tools/call":

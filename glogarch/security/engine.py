@@ -9,6 +9,7 @@ scripting-API fetcher; tests pass a fake.
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Awaitable, Callable
@@ -65,13 +66,34 @@ def metric_key(fn: str, fld: str | None) -> str:
     return fn if fld is None else f"{fn}:{fld}"
 
 
-def is_external(value: str) -> bool | None:
-    """True for a public address, False for private/loopback/link-local,
-    None when the entity is not an address."""
+class InternalSpace(list):
+    """The site's own networks (a list of ip_network) and its internal DNS domains (`.domains`)."""
+    def __init__(self, nets=None, domains=None):
+        super().__init__(nets or [])
+        self.domains = [str(d).strip().lower().strip(".") for d in (domains or []) if str(d).strip(" .")]
+
+
+_HOST_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-]{0,62}")
+
+
+def is_external(value: str, nets=None) -> bool | None:
+    """True for a public address, False for private/loopback/link-local or an address inside
+    `nets` (the site's own networks, e.g. jt-ipam's subnets, which may be public ranges),
+    None when the entity is not an address. With internal domains set (InternalSpace.domains), a
+    host name under one of them, or a single-label host name, is internal (False)."""
     try:
         ip = ipaddress.ip_address(value.strip())
     except ValueError:
+        doms = getattr(nets, "domains", None)
+        v = str(value or "").strip().lower().rstrip(".")
+        if doms and v:
+            if any(v == d or v.endswith("." + d) for d in doms):
+                return False
+            if _HOST_LABEL.fullmatch(v) and not v.isdigit():
+                return False
         return None
+    if nets and any(ip.version == n.version and ip in n for n in nets):
+        return False
     return not (ip.is_private or ip.is_loopback or ip.is_link_local
                 or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
 
@@ -128,10 +150,12 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                         global_exclude: str = "",
                         sigma_rules: list[dict] | None = None,
                         fetch_pairs=None,
-                        field_map: dict | None = None) -> RunResult:
+                        field_map: dict | None = None,
+                        internal_nets=None) -> RunResult:
     """`settings` maps detector id -> {"enabled": bool, "min_count": int,
     "exclude": str}; missing keys fall back to the detector's defaults.
-    `field_map` = security.field_map (fieldmap.py): where this site keeps what."""
+    `field_map` = security.field_map (fieldmap.py): where this site keeps what.
+    `internal_nets`: the site's own networks (jt-ipam), internal even when public."""
     settings = settings or {}
     fm = FieldMap.from_config(field_map)
     PROBES = fm.probes()
@@ -202,7 +226,7 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                                                        exclude, global_exclude))
             for r in hits:
                 ent = str(r["entity"])
-                ext = is_external(ent)
+                ext = is_external(ent, internal_nets)
                 sev = severity_for(eff, r, ext)
                 if sev is None:
                     continue
@@ -216,14 +240,15 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                                       exclude, global_exclude),
                 ))
     for rule in sigma_rules or []:
-        await _sigma(fetch, res, rule, time_from, time_to, global_exclude)
+        await _sigma(fetch, res, rule, time_from, time_to, global_exclude, internal_nets)
     return res
 
 
 SIGMA_LEVELS = {"informational": "low", "low": "low", "medium": "medium", "high": "high", "critical": "high"}
 
 
-async def _sigma(fetch, res: RunResult, rule: dict, time_from, time_to, global_exclude: str) -> None:
+async def _sigma(fetch, res: RunResult, rule: dict, time_from, time_to, global_exclude: str,
+                 internal_nets=None) -> None:
     """One enabled Sigma rule: its converted query, counted per `group_by` (a host
     by default); every group at or above the rule's threshold is a finding."""
     fld = rule.get("group_by") or "source"
@@ -246,7 +271,7 @@ async def _sigma(fetch, res: RunResult, rule: dict, time_from, time_to, global_e
             detector=f"sigma:{rule['id']}", entity=ent, entity_field=fld,
             severity=SIGMA_LEVELS.get(rule.get("level"), "medium"),
             metrics={"count": n, "sigma_title": rule["title"], "sigma_tags": list(rule.get("tags") or [])},
-            external=is_external(ent),
+            external=is_external(ent, internal_nets),
             query=build_query(f"({rule['query']}) AND {fld}:{lucene_quote(ent)}", global_exclude)))
 
 

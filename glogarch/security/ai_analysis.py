@@ -340,6 +340,9 @@ async def analyze_incident(settings, db, incident_id: int, *, lang: str = "en",
         server = settings.get_server(inc.get("server") or None)
         ctx = server_ctx(settings, db, server)
         ev = await collect_evidence(inc, ctx, int(settings.security.window_minutes))
+        # jt-ipam's record of the address goes to an LLM outside the private network only when allowed
+        from glogarch.integrations import ipam
+        ev = ipam.strip_for_llm(settings, ipam.llm_is_external(cfg), ev)
         row["evidence"] = _evidence_for_storage(ev)
         rule = language_rule(lang)
         messages = [{"role": "system", "content": SYSTEM.format(language=LANG_NAMES.get(lang, LANG_NAMES["en"]))

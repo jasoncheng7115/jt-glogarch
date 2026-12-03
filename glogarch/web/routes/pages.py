@@ -10,7 +10,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from glogarch.web.authz import check_graylog_role, mark_authenticated, session_is_authenticated
+from glogarch.web.authz import (ACCESS_AI, ACCESS_FULL, ai_chat_allowed, check_graylog_role,
+                                 mark_authenticated, session_access, session_is_authenticated)
 from glogarch import __version__ as _APP_VERSION
 from glogarch.utils.logging import get_logger
 
@@ -27,11 +28,17 @@ def _render(name: str, request: Request, context: dict | None = None):
     ctx = {"request": request, "version": _APP_VERSION}
     if context:
         ctx.update(context)
+    if name == "index.html":
+        ctx["access"] = session_access(request.session, request.app.state.settings)
+        ctx["username"] = str(request.session.get("username") or "")[:80]    # shown at the foot of the sidebar
+        if ctx["access"] == ACCESS_AI and ctx.get("page") != "ai-chat":
+            return RedirectResponse(url="/ai-chat", status_code=303)   # an AI-chat-only login has that page only
     return templates.TemplateResponse(request=request, name=name, context=ctx)
 
 
 def _is_logged_in(request: Request) -> bool:
-    return session_is_authenticated(request.session)
+    return (session_is_authenticated(request.session)
+            and bool(session_access(request.session, request.app.state.settings)))
 
 
 def _is_unconfigured(request: Request) -> bool:
@@ -114,13 +121,17 @@ def login_page(request: Request):
     error = request.query_params.get("error", "")
     if error not in _VALID_LOGIN_ERRORS:
         error = ""
+    # signed out by a service restart or an upgrade, not by the user: say so (a sign-in clears it)
+    from glogarch.web.authz import signed_out_by_restart
+    notice, notice_ver = signed_out_by_restart(request.session) if not error else ("", "")
     # Issue a per-session anti-CSRF token embedded as a hidden field in the
     # login form and verified on POST (mitigates login CSRF; complements the
     # SameSite=Strict session cookie).
     import secrets
     csrf_token = secrets.token_urlsafe(32)
     request.session["csrf_token"] = csrf_token
-    return _render("login.html", request, {"error": error, "csrf_token": csrf_token,
+    return _render("login.html", request, {"error": error, "csrf_token": csrf_token, "notice": notice,
+                                           "notice_ver": notice_ver,
                                            "next": _safe_next(request.query_params.get("next"))})
 
 
@@ -186,7 +197,9 @@ async def login_submit(request: Request):
                     # an allowed role (web.allowed_graylog_roles).
                     rc = await check_graylog_role(client, server.url, auth,
                                                   settings.web.allowed_graylog_roles)
-                    if not rc.allowed:
+                    # no allowed role, but listed for AI chat: signs in for that page only
+                    ai_only = rc.allowed is False and ai_chat_allowed(rc.roles, rc.username, settings.ai)
+                    if not rc.allowed and not ai_only:
                         graylog_ok = True
                         if denied != "role_not_allowed":
                             denied = "role_not_allowed" if rc.allowed is False else "role_unknown"
@@ -201,7 +214,8 @@ async def login_submit(request: Request):
                     if len(display_name) > 30:
                         display_name = "token-user"
                     _start_login(request)
-                    mark_authenticated(request.session, display_name)
+                    mark_authenticated(request.session, display_name,
+                                       access=ACCESS_AI if ai_only else ACCESS_FULL, roles=rc.roles)
                     request.session["gl_server"] = server.name
                     await _remember_graylog_identity(request, server, username, password)
                     await _remember_other_servers(request, server, servers, username, password)
@@ -209,8 +223,9 @@ async def login_submit(request: Request):
                     if _gli.signed_in_servers(request.session):
                         # an identity kept on another server only also ends with this process
                         _gli.mark_login(request.session)
-                    _audit(request, "login_success", f"User: {display_name} @ {server.name}")
-                    return RedirectResponse(url=_after_login(nxt), status_code=303)
+                    _audit(request, "login_success", f"User: {display_name} @ {server.name}"
+                           + (" (AI chat only)" if ai_only else ""))
+                    return RedirectResponse(url="/ai-chat" if ai_only else _after_login(nxt), status_code=303)
                 # This server responded but rejected the credentials — Graylog is
                 # reachable, so keep trying the other servers before giving up.
                 graylog_ok = True

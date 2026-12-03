@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
 from glogarch.utils.tlsverify import verify_for_url
+from glogarch.web.authz import ACCESS_AI, session_access
 from glogarch.archive.storage import ArchiveStorage
 from glogarch.cleanup.cleaner import Cleaner
 from glogarch.core.archive_status import job_eta_seconds as _job_eta_seconds
@@ -657,7 +658,9 @@ async def import_capacity_estimate(request: Request):
         return JSONResponse({"error": reason}, status_code=400)
     token, user, pw = target_credentials(body, ic, url)
     if not token and not (user and pw):
-        return JSONResponse({"error": "Provide a token or username + password"}, status_code=400)
+        # not an error while the dialog is still being filled in: the page waits (a 400 here showed as a
+        # console error every time the import dialog opened on a site with no stored target login)
+        return {"pending": "credentials"}
 
     pf = PreflightChecker(api_url=url, api_token=token, api_username=user,
                           api_password=pw, verify_ssl=False)
@@ -1707,14 +1710,25 @@ def get_status(request: Request):
 
     # Sparkline data: daily aggregates for last 30 days
     sparkline = _get_sparkline_data(db)
+    try:
+        db.record_disk_sample(storage_stats.get("available_mb") or 0)
+    except Exception as e:                  # a trend point is not worth failing the dashboard for
+        log.warning("Disk sample not stored", error=str(e))
+    try:
+        trends = db.dashboard_trends()
+    except Exception as e:
+        log.warning("Dashboard trends unavailable", error=str(e))
+        trends = {}
 
     return {
         "archive_stats": stats,
         "storage_stats": storage_stats,
         "retention_estimate": retention_estimate,
         "archive_days": db.get_archive_day_coverage(),
+        "health": db.dashboard_health(),
         "disk_alert_months": settings.retention.disk_alert_months,
         "sparkline": sparkline,
+        "trends": trends,
         "servers": [
             {"name": s.name, "url": s.url}
             for s in settings.servers
@@ -2467,14 +2481,14 @@ def get_audit_nginx_config(request: Request):
 def list_audit(request: Request, page: int = 1, page_size: int = 50,
                username: str = "", method: str = "", uri: str = "",
                status_code: str = "", sensitive_only: bool = False,
-               time_from: str = "", time_to: str = ""):
+               time_from: str = "", time_to: str = "", sort: str = "", order: str = "desc"):
     db = _db(request)
     offset = (page - 1) * page_size
     items, total = db.list_api_audit(
         limit=page_size, offset=offset,
         username=username, method=method, uri=uri,
         status_code=status_code, sensitive_only=sensitive_only,
-        time_from=time_from, time_to=time_to,
+        time_from=time_from, time_to=time_to, sort=sort, order=order,
     )
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
@@ -2534,6 +2548,12 @@ def get_operation_history(request: Request, limit: int = 100):
 @router.get("/logs/audit/stats")
 def get_app_audit_stats(request: Request):
     return _db(request).get_app_audit_stats(hours=24)
+
+
+@router.get("/logs/audit/timeline")
+def get_app_audit_timeline(request: Request, days: int = 30):
+    """Per-day counts of jt-glogarch's own operations (the chart above the list)."""
+    return _db(request).app_audit_timeline(days=days)
 
 
 @router.get("/logs/audit")
@@ -4040,6 +4060,11 @@ def report_download(request: Request, hist_id: int):
     db = _db(request)
     rec = db.get_report_history_entry(hist_id)
     if not rec or not rec.get("file_path"):
+        return JSONResponse({"error": "Not found"}, status_code=404)
+    # an AI-chat-only login downloads only the summary PDFs it made itself
+    if session_access(request.session, _settings(request)) == ACCESS_AI and not (
+            rec.get("report_name") == "ai-summary"
+            and rec.get("triggered_by") == f"ai:{request.session.get('username', '')}"):
         return JSONResponse({"error": "Not found"}, status_code=404)
     # A01 (Broken Access Control) defense-in-depth: only ever serve files that
     # resolve to inside the reports directory — never an arbitrary path, even if
