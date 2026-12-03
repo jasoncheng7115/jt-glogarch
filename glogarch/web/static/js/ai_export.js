@@ -714,11 +714,11 @@ function aiAlertPreview() {
     if (!el) return;
     const g = document.getElementById('aix-al-group').value;
     el.innerHTML = `${icon('bell', 14)}<span>${esc(t(g ? 'ai_alert_preview_group' : 'ai_alert_preview')
-        .replace('{e}', document.getElementById('aix-al-every').value || '?')
-        .replace('{w}', document.getElementById('aix-al-win').value || '?')
-        .replace('{o}', document.getElementById('aix-al-op').value)
-        .replace('{n}', document.getElementById('aix-al-th').value || '?')
-        .replace('{g}', g))}</span>`;
+        .replaceAll('{e}', document.getElementById('aix-al-every').value || '?')
+        .replaceAll('{w}', document.getElementById('aix-al-win').value || '?')
+        .replaceAll('{o}', document.getElementById('aix-al-op').value)
+        .replaceAll('{n}', document.getElementById('aix-al-th').value || '?')
+        .replaceAll('{g}', g))}</span>`;   // {g} is named twice in the sentence
 }
 
 function aiAlertSignin() {

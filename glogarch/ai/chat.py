@@ -200,6 +200,12 @@ def split_followups(text: str) -> tuple[str, list[str]]:
     return answer, followups
 
 
+def has_answer(text: str) -> bool:
+    """Something to show besides the suggestion blocks: a reply that is only follow-up questions or chart
+    ideas (or only a loop stop with nothing written) is an empty reply and is asked again."""
+    return bool(split_suggestions(text or "")[0].strip())
+
+
 def visible_answer(text: str) -> str:
     """What the page may show while the reply is written: never a marker, never
     the start of one at the end (a stream stops anywhere, "[[fol" / "[[cha" included)."""
@@ -627,9 +633,10 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
                 answer, finish = rep.content, rep.finish
             except llm.LLMLoop as e:
                 cut = loopguard.answer_loop(e.partial or "")
-                answer, finish = ((e.partial or "")[:cut] if cut else (e.partial or "")), "loop"
+                answer = (e.partial or "")[:cut] if cut else (e.partial or "")
+                finish = "loop" if has_answer(answer) else "stop"
         empty_tries = 0
-        while not answer and finish != "loop" and empty_tries < MAX_EMPTY_RETRIES:
+        while not has_answer(answer) and empty_tries < MAX_EMPTY_RETRIES:
             # an empty reply (a reasoning model that spent its turn thinking, a dropped stream): asked again,
             # a few times; from the second time a qwen3 model is told not to think first
             empty_tries += 1
@@ -643,7 +650,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
                 answer, finish = rep.content, rep.finish
             except llm.LLMLoop as e:
                 cut = loopguard.answer_loop(e.partial or "")
-                answer, finish = ((e.partial or "")[:cut] if cut else (e.partial or "")), "loop"
+                answer = (e.partial or "")[:cut] if cut else (e.partial or "")
+                finish = "loop" if has_answer(answer) else "stop"
         if empty_tries:
             notes.append("empty_retry")
         for _ in range(MAX_CONTINUATIONS):

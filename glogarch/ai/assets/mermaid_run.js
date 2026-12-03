@@ -83,6 +83,23 @@
         }
         return changed ? lines.join('\n') : null;
     }
+    // an e-mail address or a URL in a label (sasl_username=jason@example.com) is turned into a Markdown link and
+    // drawn as "Unsupported markdown: link". A zero-width space after "@", "://" or "www." looks the same and is
+    // no link any more (entities are not decoded at securityLevel strict, see above).
+    function fixLinkLabels(src) {
+        var lines = src.split('\n'), changed = false;
+        for (var i = 1; i < lines.length; i++) {
+            if (SKIP.test(lines[i])) continue;
+            var fixed = lines[i].replace(/@(?=[A-Za-z0-9])/g, '@\u200b').replace(/:\/\//g, ':\u200b//')
+                .replace(/\bwww\./gi, function (w) { return w.slice(0, 3) + '\u200b.'; });
+            if (fixed !== lines[i]) { changed = true; lines[i] = fixed; }
+        }
+        return changed ? lines.join('\n') : null;
+    }
+    function fixMarkdownLabels(src) {
+        var a = fixListLabels(src), b = fixLinkLabels(a || src);
+        return b || a;
+    }
     var UNSUPPORTED = /Unsupported markdown/;
 
     // a flowchart wider than the place it is shown in is squeezed until its text cannot be read (a left-to-right
@@ -139,10 +156,11 @@
                 if (!again.error) { got = again; used = true; }
             }
             if (!got.error && UNSUPPORTED.test(got.svg)) {
-                var lc = fixListLabels(cur);
+                var lc = fixMarkdownLabels(cur);
                 if (lc) {
                     var lg = await draw(lc);
-                    if (!lg.error && !UNSUPPORTED.test(lg.svg)) { got = lg; used = true; }
+                    // the fixed source is kept: a diagram turned below is drawn from it, not from the original
+                    if (!lg.error && !UNSUPPORTED.test(lg.svg)) { got = lg; cur = lc; used = true; }
                 }
             }
             if (!got.error) {

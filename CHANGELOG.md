@@ -2,6 +2,14 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.1] - 2026-12-04
+
+### Fixed
+- **AI chat: texts that name a value twice show it twice**: the alert dialog read "an event for each {g}" and the identity note "not {t}", because only the first of two places was filled.
+- **AI chat: a Graylog alert grouped by a field is created**: Graylog refused it (HTTP 400, a key field must be defined as an event field), so every alert with a "group by" failed. The grouped field is now an event field filled from the message, and the alert is created.
+- **Diagrams: an e-mail address or URL in a label is shown as written**: Mermaid turned it into a Markdown link and drew "Unsupported markdown: link" in its place (in the preview pane and the summary PDF). A zero-width space after "@", "://" or "www." keeps the text as it reads; a diagram that is also drawn the other way round keeps the fix.
+- **AI chat: a reply with only follow-up questions is asked again**: a reply that held nothing but the suggested questions (or that a loop stop cut off before any text) was stored as "no answer" without the retries. It now counts as an empty reply and is asked again, at most 3 times like any empty reply.
+
 ## [1.39.0] - 2026-12-02
 
 ### Added
