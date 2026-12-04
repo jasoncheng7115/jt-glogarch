@@ -2,6 +2,11 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.2] - 2026-12-04
+
+### Added
+- **Two content packs in the Jason Tools library: BIND DNS and UCS domain controller.** BIND DNS parses named records (queries, upstream resolution failures, denied queries, zone transfers and dynamic updates, rate limiting, zone loads and transfers, rndc commands) with a five-tab dashboard and four alerts. UCS domain controller parses OpenLDAP (slapd), Kerberos, the UCS admin diary (who created, changed or removed users, groups and DNS records), directory change records and Univention service errors, with a four-tab dashboard and three alerts. Both claim records by program name only, so each record is still handled by one pack; both install on Graylog 7.1 and 7.2. Each download guide gives the BIND or UCS side settings (named logging and querylog, rsyslog forwarding in RFC 5424, the UCS slapd log level and bind template).
+
 ## [1.39.1] - 2026-12-04
 
 ### Fixed

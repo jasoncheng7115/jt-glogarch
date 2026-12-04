@@ -486,11 +486,13 @@ def reports():
                      "ブランド付きの複数ページのレポートを、データから再構成するか画面から撮影します。"), body, alt=True)
 
 
-PACKS = [("Apache HTTP Server", "Apache HTTP Server", "Apache HTTP Server"), ("FortiADC", "FortiADC", "FortiADC"),
+PACKS = [("Apache HTTP Server", "Apache HTTP Server", "Apache HTTP Server"), ("BIND DNS", "BIND DNS", "BIND DNS"),
+         ("FortiADC", "FortiADC", "FortiADC"),
          ("FortiWAN", "FortiWAN", "FortiWAN"), ("Linux SSH and sudo logins", "Linux 登入與 SSH", "Linux の SSH と sudo ログイン"),
          ("Microsoft DNS Server", "Microsoft DNS Server", "Microsoft DNS Server"), ("NetFlow", "NetFlow", "NetFlow"),
          ("PCAP packet analysis", "PCAP 封包分析", "PCAP パケット分析"), ("Proxmox VE", "Proxmox VE", "Proxmox VE"),
          ("QNAP NAS", "QNAP NAS", "QNAP NAS"), ("SQL Server", "SQL Server", "SQL Server"), ("Synology NAS", "Synology NAS", "Synology NAS"),
+         ("UCS domain controller", "UCS 網域控制站", "UCS ドメインコントローラー"),
          ("Windows Active Directory", "Windows Active Directory", "Windows Active Directory"),
          ("Windows logon events", "Windows 登入事件", "Windows ログオンイベント")]
 
@@ -511,7 +513,7 @@ def packs():
           "匯出的套件無法直接裝到較舊版本時，會先轉換",
           "エクスポートがそのまま入らない古い Graylog 向けに変換します"),
     ])
-    lib = (f'<div class="pack-list"><div class="pack-list-head"><strong>{t("13 Jason Tools packs ship with jt-glogarch", "jt-glogarch 隨附 13 個 Jason Tools 套件", "jt-glogarch に付属する Jason Tools のパック（13 個）")}</strong></div>'
+    lib = (f'<div class="pack-list"><div class="pack-list-head"><strong>{t(f"{len(PACKS)} Jason Tools packs ship with jt-glogarch", f"jt-glogarch 隨附 {len(PACKS)} 個 Jason Tools 套件", f"jt-glogarch に付属する Jason Tools のパック（{len(PACKS)} 個）")}</strong></div>'
            f'<ul class="pack-chips">{chips}</ul><p class="pack-list-note">{t("Pipelines into GIM fields, dashboards and alerts; no pack touches another pack’s records. Other packs are provided by Jason Tools separately and are not part of this repository.", "管線解析成 GIM 欄位，附看板與告警，套件之間互不影響。其他套件由 Jason Tools 另行提供，不隨本專案原始碼發布。", "パイプラインで GIM フィールドに解析し、ダッシュボードとアラート付き。パック同士は互いのレコードに触れません。その他のパックは Jason Tools が別途提供し、このリポジトリには含まれません。")}</p></div>')
     shots = (f'<div class="shots two-shots">{shot("9_packs", t("The library: dashboards, pipelines and rules per pack", "套件庫：每個套件的看板、管線與規則數", "ライブラリ：パックごとのダッシュボード・パイプライン・ルール数"))}'
              f'{shot("10_pack_dashboard", t("Dashboard preview before installing (illustrative shapes, no query runs)", "安裝前預覽看板（圖形只是示意，不執行查詢）", "インストール前にダッシュボードをプレビュー（図は例示、クエリは実行しません）"))}</div>')

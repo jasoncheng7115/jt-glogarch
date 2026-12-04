@@ -2,6 +2,11 @@
 
 jt-glogarch 所有重要變更皆記錄於此檔案。
 
+## [1.39.2] - 2026-12-04
+
+### 新增
+- **Jason Tools 套件庫新增兩個內容套件：BIND DNS 與 UCS 網域控制站。** BIND DNS 解析 named 的記錄（查詢、上游解析失敗、查詢、區域傳送、動態更新被拒、速率限制、區域載入與傳送、rndc 指令），附 5 個分頁的看板與 4 條告警。UCS 網域控制站解析 OpenLDAP（slapd）、Kerberos、UCS 管理記錄（誰新增、修改、刪除了使用者、群組、DNS 記錄）、目錄異動記錄與 Univention 服務錯誤，附 4 個分頁的看板與 3 條告警。兩者都只依程式名認領記錄，每筆記錄仍只由一個套件處理；Graylog 7.1 與 7.2 都能安裝。下載時附的說明寫明 BIND 或 UCS 端的設定（named 的 logging 與 querylog、rsyslog 以 RFC 5424 轉送、UCS 的 slapd 記錄等級與 bind 範本）。
+
 ## [1.39.1] - 2026-12-04
 
 ### 修正
