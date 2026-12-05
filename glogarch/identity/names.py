@@ -3,7 +3,7 @@
 """Field names and values that name a person, in the shapes different products write them.
 
 Fields: chosen by name (user, account, login, principal, upn, email, actor, target user, display
-name, lookup ...; CamelCase like TargetUserName split first), never addresses, agents, geo, ids,
+name on its own, lookup ...; CamelCase like TargetUserName split first), never addresses, agents, geo, ids,
 sizes or times. Values: `jason`, `jason@corp.example`, `CORP\\jason`, `CORP+jason` (Graylog's
 Windows domain separator), `jason@REALM`, `root(uid=0)`, display names `Jason Cheng`. A search
 term matches a value when it is the value's account part, or a whole word of a display name -
@@ -16,7 +16,7 @@ import re
 _NAME = re.compile(
     r"(^|_)(user|users|username|user_name|userid|account|accountname|account_name|login|logon|principal|upn|"
     r"sam|samaccountname|email|e_mail|mail_from|mail_to|sender|recipient|owner|actor|subject_user|"
-    r"target_user|targetuser|src_user|dst_user|display|displayname|display_name|lookup|uid|remote_user|"
+    r"target_user|targetuser|src_user|dst_user|lookup|uid|remote_user|"
     r"member|identity|person|employee|operator|by_user|common_name|cn)(_|$)|(^|_)(from|to)$", re.I)
 _SKIP = re.compile(
     r"((^|_)(agent|ip|ips|addr|address|pid|port|city|country|geo|geolocation|latitude|longitude|domain|id|ids|"
@@ -24,6 +24,11 @@ _SKIP = re.compile(
     r"hash|sid|guid|truncated|code|status|url|path|file|before|after|agent|id|disk|page|pages|queued|reads|"
     r"writes|samples|total|max|min|package|profile|process|service|task|index|counter|bytes|special)(_|$)|"
     r"(^|_)subject$)", re.I)
+# A display name names a person only on its own or next to a person word (UserDisplayName,
+# actor_display_name: the person word already matched above). appDisplayName, resourceDisplayName,
+# deviceDisplayName (Entra ID sign-ins) name an application, a resource or a device, and
+# displayMessage is a message.
+_DISPLAY_NAME = re.compile(r"^display_?name$", re.I)
 _TARGET = re.compile(r"(target|dst|dest|affected|victim|recipient|(^|_)to$|member|_new_)", re.I)
 
 
@@ -35,7 +40,8 @@ def field_key(name: str) -> str:
 
 def is_identity_field(name: str) -> bool:
     k = field_key(name)
-    return bool(k) and bool(_NAME.search(k)) and not _SKIP.search(k) and k not in ("message", "full_message")
+    return (bool(k) and bool(_NAME.search(k) or _DISPLAY_NAME.match(k)) and not _SKIP.search(k)
+            and k not in ("message", "full_message"))
 
 
 def role(name: str) -> str:

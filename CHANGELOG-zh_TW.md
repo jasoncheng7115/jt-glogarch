@@ -2,6 +2,11 @@
 
 jt-glogarch 所有重要變更皆記錄於此檔案。
 
+## [1.39.5] - 2026-12-05
+
+### 修正
+- **身分欄位不再把應用程式、資源或裝置名稱當成人**：之前欄位名稱裡只要出現「display」或「display name」就算是記錄人的欄位，所以 Entra ID 登入記錄的 `appDisplayName`、`resourceDisplayName`、`deviceDisplayName` 和 `displayMessage` 都被列進身分欄位，智慧問答查某個人時也會用這些欄位擴大查詢。現在顯示名稱只有單獨出現（`displayName`）或和代表人的字一起出現（`UserDisplayName`、`TargetUserDisplayName`、`initiatedBy.user.displayName`）時才算。身分對照下次重建時會移除其他欄位；如果站台確實用這類欄位記錄人，仍可手動新增。
+
 ## [1.39.4] - 2026-12-05
 
 ### 變更

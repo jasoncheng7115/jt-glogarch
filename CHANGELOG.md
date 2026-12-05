@@ -2,6 +2,11 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.5] - 2026-12-05
+
+### Fixed
+- **Identity fields no longer take an application, resource or device name for a person**: a field was counted as naming people when its name held "display" or "display name" anywhere, so Entra ID sign-in records added `appDisplayName`, `resourceDisplayName`, `deviceDisplayName` and `displayMessage` to the identity fields, and AI chat widened a person's search with them. A display name now counts on its own (`displayName`) or with a person word (`UserDisplayName`, `TargetUserDisplayName`, `initiatedBy.user.displayName`). The directory drops the other fields at its next rebuild; a site that uses such a field for people can still add it by hand.
+
 ## [1.39.4] - 2026-12-05
 
 ### Changed
