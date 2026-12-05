@@ -44,6 +44,9 @@ def nav():
         reg(k, en, zh, ja)
         if sid in ("what", "setup", "ask", "read", "faq"):     # a short top bar
             out.append(f'<a href="#{sid}" data-t="{k}">{en}</a>')
+        if sid == "what":                                       # the demo videos follow "what it does"
+            reg("an_videos", "Demo videos", "示範影片", "デモ動画")
+            out.append('<a href="#videos" data-t="an_videos">Demo videos</a>')
     out.append('<a href="how.html" id="how-link" data-t="nav_how">How it works</a>')
     return "".join(out)
 
