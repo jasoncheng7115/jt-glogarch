@@ -415,7 +415,8 @@ def ai():
     ])
     shots = f'<div class="shots two-shots">{shot("11_ai_chat", t("Breakdowns computed by Graylog, with the query under the answer", "分組統計由 Graylog 計算，答案下方附上查詢", "内訳は Graylog が計算し、回答の下にクエリ"))}' \
             f'{shot("12_ai_preview", t("A dashboard the model wrote, previewed beside the chat", "模型寫的看板在旁邊預覽", "モデルが書いたダッシュボードを横でプレビュー"))}</div>'
-    more = f'<div class="btns more-btns"><a class="btn primary" href="ai.html" id="ai-more">{tk("ai_more")}</a></div>'
+    more = (f'<div class="btns more-btns"><a class="btn primary" href="ai.html" id="ai-more">{tk("ai_more")}</a>'
+            f'<a class="btn" href="ai.html#videos" id="ai-videos">{tk("ai_videos")}</a></div>')
     body = fig + f'<div class="two top"><div>{left}{more}</div><div>{shots}</div></div>'
     return section("ai", t("Ask Graylog in plain language", "用自然語言問 Graylog", "Graylog に自然な言葉で聞く"),
                    t("The model queries Graylog through read-only tools as the signed-in user; every tool call is audited. Off by default.",

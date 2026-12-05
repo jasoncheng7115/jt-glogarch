@@ -13,6 +13,7 @@ def register():
     reg("nav_how", "How it works", "運作架構", "仕組み")
     reg("nav_ai_page", "AI chat guide", "智慧問答詳解", "AI チャット詳細")
     reg("ai_more", "AI chat in depth: setup and usage →", "智慧問答完整介紹與用法 →", "AI チャットの詳しい説明と使い方 →")
+    reg("ai_videos", "Watch the demo videos →", "看示範影片 →", "デモ動画を見る →")
     reg("disc",
         "jt-glogarch is provided “as is” without warranty of any kind (AGPL-3.0, sections 15 and 16). You are responsible "
         "for testing it in your own environment before relying on it, and for keeping your own copies of what matters. "
