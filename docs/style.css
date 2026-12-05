@@ -421,3 +421,6 @@ section.alt .outcard { background: var(--panel-2); }
 .outcard .bigshot { margin-top: 16px; box-shadow: none; }
 .outmore .ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 @media (max-width: 860px) { .setup-grid, .outcards, ul.qlist.cols, .outmore .ticks { grid-template-columns: minmax(0, 1fr); } }
+/* demo videos: the player fills its card at 16:9 */
+.outcard .yt { position: relative; width: 100%; aspect-ratio: 16 / 9; margin-top: 4px; border-radius: 10px; overflow: hidden; background: #0f0d1a; }
+.outcard .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

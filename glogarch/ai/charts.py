@@ -96,11 +96,13 @@ def spec_from_call(call: dict, index: int) -> dict | None:
         groups = _as_list(args.get("group_by"))
         if not groups or len(groups) > G.AGG_MAX_GROUPS or not all(G._GROUP_RE.fullmatch(g) for g in groups):
             return None
-        metrics = _as_list(args.get("metrics")) or ["count"]
+        gone = set(call.get("metrics_dropped") or [])     # left out when it ran: a chart shows what ran
+        metrics = [m for m in _as_list(args.get("metrics")) if m.strip() not in gone] or ["count"]
         if len(metrics) > G.AGG_MAX_METRICS or not all(G._METRIC_RE.fullmatch(m) for m in metrics):
             return None
         spec["group_by"], spec["metrics"] = groups, metrics
-        spec["sort"] = str(args.get("sort") or "")[:80]
+        sort = str(args.get("sort") or "")[:80]
+        spec["sort"] = "" if sort.split(" ")[0] in gone else sort
         if isinstance(args.get("limit"), int) and not isinstance(args.get("limit"), bool):
             spec["limit"] = max(1, min(args["limit"], G.AGG_MAX_LIMIT))
         time_first = _group_field(groups[0]) == "timestamp"
@@ -399,6 +401,10 @@ def report_widget(spec: dict, data: dict, title: str = "", notes_lang: str = "en
     return w
 
 
+MESSAGE_COLS_MAX = 6          # columns a message list keeps side by side on an A4 page
+MESSAGE_SHORT_CHARS = 24      # a field whose values all fit this stays a column
+
+
 def _messages_widget(spec: dict, data: dict, title: str, lang: str) -> dict:
     """The records as a table, oldest first: time (local), the fields asked for, then source and the
     message when they were not among them."""
@@ -421,6 +427,21 @@ def _messages_widget(spec: dict, data: dict, title: str, lang: str) -> dict:
         rows.append(row)
     w = {"kind": "table", "title": title, "columns": [column_label(c, lang) for c in cols], "rows": rows,
          "col_align": ["" for _ in cols], "keep_words": False}
+    if len(cols) > MESSAGE_COLS_MAX:
+        # too many columns for a page: the long ones (a URL, a user agent, the message) go on a full-width
+        # line under their record, as Graylog's "show message in new row", and the short ones stay columns
+        # (squeezed into ten columns every value broke into pieces of three letters)
+        width = [max((len(r[i]) for r in rows), default=0) for i in range(len(cols))]
+        longc = [i for i, c in enumerate(cols) if c != "timestamp" and (c == "message" or width[i] > MESSAGE_SHORT_CHARS)]
+        keep = [i for i in range(len(cols)) if i not in longc]
+        if longc and keep:
+            msg = [i for i in longc if cols[i] == "message"]
+            order = [i for i in longc if cols[i] != "message"] + msg
+            w["columns"] = [w["columns"][i] for i in keep]
+            w["col_align"] = ["" for _ in keep]
+            w["rows"] = [{"cells": [r[i] for i in keep],
+                          "preview": "\n".join((r[i] if cols[i] == "message" else f"{column_label(cols[i], lang)}: {r[i]}")
+                                               for i in order if r[i])} for r in rows]
     total = data.get("total")
     if isinstance(total, int) and total > len(rows):
         w["rows_note"] = _more_rows_note(total, len(rows), lang)

@@ -95,6 +95,10 @@ def what():
          t("An HTML dashboard or a Mermaid diagram the model writes opens beside the chat while it is still being written, in a sandbox with no network access.",
            "模型寫的 HTML 看板或 Mermaid 圖，在撰寫過程中就會在對話旁邊預覽，預覽在無法連網的沙箱中執行。",
            "モデルが書く HTML ダッシュボードや Mermaid 図は、書いている途中から会話の横に表示されます。ネットワークに出られないサンドボックスです。")),
+        ("⤳", t("Attack paths and process trees", "攻擊鏈與程序樹", "攻撃経路とプロセスツリー"),
+         t("Asked about one address, the network graph follows it: the hosts it got into, then the new connections those hosts made afterwards, up to six hops with branches, ports on every line and failed tries in red. A process tree shows what started what on Windows hosts. Both are counted by Graylog and drawn by jt-glogarch, not by the model.",
+           "問某個位址時，網路行為圖會沿著它往下追：它連進去的主機，以及這些主機之後新出現的連線，最多 6 跳，包含分支，每條線標出埠號，失敗的嘗試畫成紅線。程序樹顯示 Windows 主機上哪個程式啟動了哪個程式。兩者都由 Graylog 統計、jt-glogarch 畫出，不是模型畫的。",
+           "あるアドレスについて聞くと、ネットワーク図はそこから辿ります。入り込んだホスト、そのホストがその後に新しく張った接続を最大 6 ホップまで分岐も含めて描き、各線にポート、失敗した試行は赤で示します。プロセスツリーは Windows ホストでどのプログラムが何を起動したかを示します。どちらも Graylog が集計し、jt-glogarch が描きます。モデルが描くものではありません。")),
         ("⇄", t("Your own LLM, or several", "自己的 LLM，可設多台", "自前の LLM を複数でも"),
          t("llama.cpp, vLLM, LM Studio, Ollama or any OpenAI-compatible server, and the Claude API. Pick the server per question; context length is read from the server.",
            "支援 llama.cpp、vLLM、LM Studio、Ollama 等 OpenAI 相容伺服器，以及 Claude API。每個問題可選用不同伺服器，上下文長度會向伺服器查詢。",
@@ -418,11 +422,12 @@ VIDEO_TITLES = {
     "trail": ("One user's trail across systems", "跨系統的人員行為軌跡", "システムをまたぐ人物の行動"),
     "pve": ("PVE cluster troubleshooting", "PVE 叢集故障查修", "PVE クラスタの障害調査"),
     "mail": ("Mail troubleshooting", "郵件問題查修", "メールの障害調査"),
-    "intrusion": ("Suspicious logins and attacks", "可疑登入與攻擊", "不審なログインと攻撃"),
-    "outage": ("Service outage", "服務中斷", "サービス停止"),
+    "intrusion": ("Investigating an intrusion", "入侵事件調查", "侵入事件の調査"),
+    "outage": ("Tracing a service outage", "服務中斷排查", "サービス停止の調査"),
     "hardware": ("Hardware faults and OOM", "硬體與 OOM 異常", "ハードウェア障害と OOM"),
-    "accounts": ("Password spraying and accounts", "密碼噴灑與帳號", "パスワードスプレーとアカウント"),
-    "network": ("Firewall and port scans", "防火牆與掃描", "ファイアウォールとスキャン"),
+    "accounts": ("Account security audit", "帳號安全稽核", "アカウントのセキュリティ監査"),
+    "network": ("Spotting a network scan", "網路掃描偵測", "ネットワークスキャンの検知"),
+    "egress": ("Late-night outbound traffic spike", "深夜對外流量異常", "深夜の外向き通信の急増"),
 }
 
 
@@ -441,7 +446,7 @@ def videos():
         zid = v.get("zh-TW") if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", v.get("zh-TW") or "") else ""
         cards.append(f'<div class="outcard"><h3>{t(en, zh, ja)}</h3><div class="yt"><iframe loading="lazy" title="{en}" '
                      f'data-yt-en="{v["en"]}"{f" data-yt-zh={chr(34)}{zid}{chr(34)}" if zid else ""} '
-                     f'allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div></div>')
+                     f'referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div></div>')
     return section("videos", t("Demo videos", "示範影片", "デモ動画"),
                    t("Real questions on invented demo data: what was asked, what Graylog was asked, and the answer.",
                      "以虛構的示範資料實際發問：問了什麼、向 Graylog 查了什麼，以及得到的答案。",

@@ -50,6 +50,48 @@ if _bp:
 _BAND_MM = 11
 _GAP_MM = 6
 _MARGIN_MM = _BAND_MM + _GAP_MM   # 17mm
+# A table wider than its card ran off the right edge of the page: column count alone (".wide" from 7
+# columns) does not tell, since long field names and numbers that must not break make even 6 columns too
+# wide. Measured in the page before printing (the viewport is the printed width, margins are 0 at the
+# sides), each overflowing table steps down until it fits: smaller type, then a header may break after
+# _ ( . and a number or time at its space, then any word may break, then smaller type again. Tables that fit are not touched.
+FIT_TABLES_JS = """() => {
+  const room = (t) => { const p = t.parentElement, cs = getComputedStyle(p);
+    return p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
+  const over = (t) => t.getBoundingClientRect().width > room(t) + 1;
+  const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const tight = (t) => {
+    t.classList.add('fit-tight');
+    for (const th of t.querySelectorAll('th')) {
+      if (th.children.length) continue;
+      if (!th.querySelector('wbr')) th.innerHTML = esc(th.textContent).replace(/([_(.])/g, '$1<wbr>');
+    }
+  };
+  // every table first: a short value (a time, an address, a method, a status) is never split across
+  // lines, and a header breaks only where a word ends or a name joins (_ ( . or camelCase), not inside it
+  for (const t of document.querySelectorAll('table.data')) {
+    for (const td of t.querySelectorAll('td')) {
+      if (!td.children.length && td.textContent.trim().length <= 16) td.classList.add('nw');
+    }
+    for (const th of t.querySelectorAll('th')) {
+      if (th.children.length) continue;
+      th.innerHTML = esc(th.textContent).replace(/([_(.])/g, '$1<wbr>').replace(/([a-z])([A-Z])/g, '$1<wbr>$2');
+      th.classList.add('hw');
+    }
+  }
+  const steps = [(t) => t.classList.add('wide'), tight,
+                 (t) => t.classList.remove('keep'), (t) => t.classList.add('fit-min'),
+                 // last resort, only when nothing else fits it: short values may break too
+                 (t) => { for (const x of t.querySelectorAll('.nw, .hw')) x.classList.remove('nw', 'hw'); }];
+  let changed = 0;
+  for (const t of document.querySelectorAll('table.data')) {
+    if (!over(t)) continue;
+    changed++;
+    for (const step of steps) { step(t); if (!over(t)) break; }
+  }
+  return changed;
+}"""
+
 _DEFAULT_MARGIN = {"top": f"{_MARGIN_MM}mm", "bottom": f"{_MARGIN_MM}mm",
                    "left": "0mm", "right": "0mm"}
 
@@ -142,6 +184,12 @@ async def html_to_pdf(
             except Exception as e:
                 log.debug("document.fonts.ready not available before rendering", error=str(e))
             await page.wait_for_timeout(250)  # let Chart.js finish drawing
+            try:
+                fitted = await page.evaluate(FIT_TABLES_JS)
+                if fitted:
+                    log.info("narrowed tables wider than the page", tables=fitted)
+            except Exception as e:
+                log.warning("could not fit wide tables to the page", error=str(e))
             # Reserve the top/bottom margins for the bands, but DON'T use
             # Chromium's own header/footer — it leaves a white gap at the right
             # edge (a known Chromium quirk) and can't skip the cover page. We
@@ -448,6 +496,24 @@ def _draw_bands(pdf: bytes, brand_color: str, report_title: str, header_text: st
             except Exception:
                 page.insert_textbox(rect, text, fontsize=8, color=white, align=align)
 
+        # the footer's title ends before the time in the middle starts: a long title (an English AI
+        # summary title) ran under the time. Measured with the font the band is written in; cut with "…".
+        try:
+            _font = fitz.Font(fontfile=fontfile) if fontfile else fitz.Font("helv")
+        except Exception as e:
+            log.debug("footer font could not be measured", error=str(e))
+            _font = None
+
+        def _width(text):
+            return _font.text_length(text, fontsize=8) if _font else len(text) * 4.4
+
+        def _fit(text, room):
+            if _width(text) <= room:
+                return text
+            while text and _width(text.rstrip() + "…") > room:
+                text = text[:-1]
+            return text.rstrip() + "…"
+
         for i in range(n):
             page = doc[i]
             r = page.rect
@@ -487,7 +553,9 @@ def _draw_bands(pdf: bytes, brand_color: str, report_title: str, header_text: st
             hy0, hy1 = band_h / 2 - 6, band_h / 2 + 8
             fy0, fy1 = H - band_h / 2 - 6, H - band_h / 2 + 8
             _txt(page, fitz.Rect(pad, hy0, W - pad, hy1), header_text, fitz.TEXT_ALIGN_RIGHT)
-            _txt(page, fitz.Rect(pad, fy0, W * 0.5, fy1), report_title or "jt-glogarch", fitz.TEXT_ALIGN_LEFT)
+            title_end = (W - _width(generated_at or "")) / 2 - 10 if generated_at else W * 0.55
+            _txt(page, fitz.Rect(pad, fy0, max(pad + 40, title_end) + 2, fy1),
+                 _fit(report_title or "jt-glogarch", max(40, title_end - pad)), fitz.TEXT_ALIGN_LEFT)
             _txt(page, fitz.Rect(W * 0.3, fy0, W * 0.7, fy1), generated_at, fitz.TEXT_ALIGN_CENTER)
             _txt(page, fitz.Rect(W * 0.55, fy0, W - pad, fy1),
                  f"jt-glogarch   |   {i + 1} / {n}", fitz.TEXT_ALIGN_RIGHT)

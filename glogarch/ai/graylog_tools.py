@@ -551,6 +551,12 @@ async def server_limits(ctx: Ctx) -> dict:
             lim["no_pattern"] = sorted(str(f.get("name")) for f in types if isinstance(f, dict) and f.get("name")
                                        and (((f.get("type") or {}).get("type") in _NUMBER_TYPES)
                                             or "numeric" in ((f.get("type") or {}).get("properties") or [])))
+            # text fields (keyword or full text): Graylog refuses min/max/sum/avg/stddev/percentile on
+            # them with a 400 (measured 7.2.2); date fields: min/max come back as epoch milliseconds
+            lim["text"] = sorted(str(f.get("name")) for f in types if isinstance(f, dict) and f.get("name")
+                                 and (f.get("type") or {}).get("type") == "string")
+            lim["dates"] = sorted(str(f.get("name")) for f in types if isinstance(f, dict) and f.get("name")
+                                  and (f.get("type") or {}).get("type") == "date")
     except Exception as e:
         log.info("Graylog field types not readable; message and full_message treated as full text",
                  server=key, error=str(e)[:200])
@@ -865,6 +871,11 @@ AGG_MAX_ROWS = 10000               # product of the group sizes
 AGG_MAX_TIME_BUCKETS = 500
 AGG_MAX_METRICS = 8
 _TIME_METRICS = ("min(timestamp)", "max(timestamp)", "latest(timestamp)")
+# metrics that need a number (or date) field: on a text field Graylog answers 400
+# "Field [x] of type [keyword] is not supported for aggregation [max]" (measured 7.2.2, every one of
+# these on keyword and full-text fields; count, card and latest work on any field)
+NUMBER_ONLY_METRICS = ("min", "max", "sum", "avg", "stddev", "percentile")
+_AGG_TYPE_REFUSED = re.compile(r"Field \[([A-Za-z0-9_.@-]+)\] of type \[(\w+)\] is not supported for aggregation")
 _FIELD = r"[A-Za-z0-9_.@-]{1,100}"
 _METRIC_RE = re.compile(rf"(count|card|min|max|sum|avg|latest|stddev|p(\d{{1,2}}(?:\.\d+)?))(?::({_FIELD}))?")
 _GROUP_RE = re.compile(rf"({_FIELD})(?::(\d+|\d+[smhdw]))?")
@@ -893,6 +904,11 @@ def _metric_spec(m: str) -> tuple[dict, str]:
         if fld:
             spec["field"] = fld
     return spec, (f"{fn}({fld})" if fld else fn)
+
+
+def _is_date_minmax(label: str, dates: set) -> bool:
+    m = re.fullmatch(r"(min|max)\((.+)\)", label)
+    return bool(m and m.group(2) in dates)
 
 
 async def _aggregate(args: dict, ctx: Ctx):
@@ -946,6 +962,7 @@ async def _aggregate(args: dict, ctx: Ctx):
         sp, lb = _metric_spec(m)
         specs.append(sp)
         labels.append(lb)
+    raw_labels = list(labels)
     sort = str(args.get("sort") or "").strip()
     if sort:
         parts = sort.split()
@@ -955,6 +972,25 @@ async def _aggregate(args: dict, ctx: Ctx):
         if lb not in labels or order not in ("asc", "desc"):
             raise ValueError("sort: one of the metrics and asc|desc, e.g. \"count desc\" or \"card:user_name desc\"")
         specs[labels.index(lb)]["sort"] = order
+    # field types first (read once an hour per server): a number-only metric on a text field is left
+    # out and the model told why, instead of the whole aggregation failing
+    lims = await server_limits(ctx)
+    textf = set(lims.get("text") or [])
+    dropped = []
+    for i in reversed(range(len(specs))):
+        sp = specs[i]
+        if sp["function"] in NUMBER_ONLY_METRICS and sp.get("field") in textf:
+            dropped.insert(0, str(raw_metrics[i]).strip())
+            notes.insert(0, f"{labels[i]} left out: {sp['field']} is a text field in this Graylog, and min, max, "
+                            "sum, avg, stddev and percentiles need a number or date field (Graylog refuses them). "
+                            f"For a text field use card:{sp['field']} (distinct values), latest:{sp['field']} "
+                            f"or group_by {sp['field']}.")
+            if sp.get("sort"):
+                notes.append(f"sort {labels[i]} {sp['sort']} dropped with it")
+            del specs[i], labels[i]
+    if not specs:
+        specs, labels = [{"function": "count"}], ["count"]
+        notes.append("no metric was left: counted the messages instead")
     text = await no_group_fields(ctx)
     bad = [i for i, g in enumerate(groups) if g["field"] in text]
     if bad:
@@ -969,8 +1005,27 @@ async def _aggregate(args: dict, ctx: Ctx):
     hidden = [{"function": "count", "field": f} for f in probe_fields]
     body = {"query": str(args.get("query") or "*"), "timerange": tr, "group_by": groups,
             "metrics": specs + hidden}
-    res = await _graylog_post(ctx, "/api/search/aggregate", body)
+    for _ in range(AGG_MAX_METRICS):
+        try:
+            res = await _graylog_post(ctx, "/api/search/aggregate", body)
+            break
+        except Exception as e:
+            # the type list missed it (a field added since it was read, or text in some indices and a
+            # number in others): Graylog names the field, so that metric is left out and asked again
+            m = _AGG_TYPE_REFUSED.search(str(e))
+            hit = [i for i, sp in enumerate(specs) if m and sp.get("field") == m.group(1)
+                   and sp["function"] in NUMBER_ONLY_METRICS]
+            if not hit or len(specs) == len(hit):
+                raise
+            for i in reversed(hit):
+                dropped.append(str(raw_metrics[raw_labels.index(labels[i])]).strip())
+                notes.append(f"{labels[i]} left out: Graylog refused it, {m.group(1)} is of type {m.group(2)} "
+                             f"(in at least part of the range). Use card:{m.group(1)} or latest:{m.group(1)}.")
+                del specs[i], labels[i]
+            probe_fields = sorted({sp["field"] for sp in specs if sp.get("field")})
+            body["metrics"] = specs + [{"function": "count", "field": f} for f in probe_fields]
     ng, nm = len(groups), len(specs)
+    dates = set(lims.get("dates") or [])
     rows, have = [], {f: 0 for f in probe_fields}
     for r in res.get("datarows") or []:
         row = {names[i]: r[i] for i in range(ng)}
@@ -978,7 +1033,7 @@ async def _aggregate(args: dict, ctx: Ctx):
             v = r[ng + j] if ng + j < len(r) else None
             if isinstance(v, float) and v.is_integer() and lb.startswith(("count", "card")):
                 v = int(v)
-            elif lb in _TIME_METRICS and isinstance(v, (int, float)) and v > 0:
+            elif (lb in _TIME_METRICS or _is_date_minmax(lb, dates)) and isinstance(v, (int, float)) and v > 0:
                 # min/max/latest of timestamp come back as epoch milliseconds
                 v = datetime.fromtimestamp(v / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
             row[lb] = v
@@ -989,10 +1044,13 @@ async def _aggregate(args: dict, ctx: Ctx):
     for f, n in have.items():
         if rows and n == 0:
             notes.append(f"no matching message has the field {f}: its metrics read 0 (check the field name with list_fields)")
-    return {"query": body["query"], "timerange": tr, "group_by": names, "metrics": labels, "exact": True,
-            "rows_total": len(rows), "rows": rows, "notes": notes,
-            "note": '"(Empty Value)" = matching messages without a value in that field. Every number is exact '
-                    "(an aggregation in Graylog), not a sample."}
+    out = {"query": body["query"], "timerange": tr, "group_by": names, "metrics": labels, "exact": True,
+           "rows_total": len(rows), "rows": rows, "notes": notes,
+           "note": '"(Empty Value)" = matching messages without a value in that field. Every number is exact '
+                   "(an aggregation in Graylog), not a sample."}
+    if dropped:
+        out["metrics_dropped"] = dropped     # chat.call_record keeps it: charts and dashboards follow what ran
+    return out
 
 
 SUMMARY_PAGE = 500                 # messages per Graylog request
@@ -1199,7 +1257,7 @@ def _own_tools() -> list[Tool]:
     return [
         Tool("count_messages", "EXACT number of messages matching a Graylog query in a time range (aggregation, nothing is sampled). Use this for any 'how many' question.",
              {"type": "object", "properties": {**q, **rng}}, _count),
-        Tool("network_graph", "DRAW NETWORK BEHAVIOUR: who connected to whom (source -> destination, ports, counts, first and last seen, blocked), counted by Graylog and drawn by jt-glogarch on the page as a graph. Use it when a question is about connections, lateral movement, scanning, an address's peers or an attack path; with ip= it centres on one address, with ordered=true the connections are numbered by first seen. Describe the result; never redraw it yourself.",
+        Tool("network_graph", "DRAW NETWORK BEHAVIOUR: who connected to whom (source -> destination, ports, counts, first and last seen, blocked), counted by Graylog and drawn by jt-glogarch on the page as a graph. Use it when a question is about connections, lateral movement, scanning, an address's peers or an attack path; with ip= it centres on one address and follows the chain from it (lateral movement: where it got in, where those hosts went next), with ordered=true the connections are numbered by first seen. Describe the result; never redraw it yourself.",
              {"type": "object", "properties": {**q, **rng,
                                                "ip": {"type": "string", "description": "Optional: one address to centre on (its connections both ways)."},
                                                "ordered": {"type": "boolean", "description": "Number the connections by first seen (an attack path). Default false."}}}, _network_graph),
@@ -1232,7 +1290,7 @@ def _own_tools() -> list[Tool]:
                  "group_by": {"type": "array", "items": {"type": "string"},
                               "description": "1-3 fields. 'field' or 'field:<rows>' (default 10 for the first, 5 for the others, at most 1000); 'timestamp:<step>' for time buckets (1m 5m 15m 30m 1h 3h 6h 12h 1d 1w; too fine a step is made coarser). E.g. [\"user_name\", \"source_ip:5\"] or [\"timestamp:1h\", \"event_outcome\"]. Not message or full_message: full text cannot be grouped (use summarize_messages)."},
                  "metrics": {"type": "array", "items": {"type": "string"},
-                             "description": "Default [\"count\"]. Any of: count, count:<field> (messages having it), card:<field> (distinct values), min:<field>, max:<field> (min:timestamp / max:timestamp = first / last seen), sum:<field>, avg:<field>, latest:<field>, stddev:<field>, p95:<field> (any percentile)."},
+                             "description": "Default [\"count\"]. Any of: count, count:<field> (messages having it), card:<field> (distinct values), min:<field>, max:<field> (min:timestamp / max:timestamp = first / last seen), sum:<field>, avg:<field>, latest:<field>, stddev:<field>, p95:<field> (any percentile). min/max/sum/avg/stddev/pNN need a number or date field: on a text field (a host name, an address, a user) they are left out; use card or latest there."},
                  "sort": {"type": "string", "description": "One metric and asc|desc, e.g. \"count desc\" (default) or \"card:user_name desc\"."},
                  "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "Rows of the first group_by field when it gives none, 1-1000. Default 10."}},
               "required": ["group_by"]}, _aggregate),

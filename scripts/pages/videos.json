@@ -3,43 +3,48 @@
  "videos": [
   {
    "key": "trail",
-   "en": "",
-   "zh-TW": ""
+   "en": "jsfGjoJI4vk",
+   "zh-TW": "oRsvHCXtUZ4"
   },
   {
    "key": "pve",
-   "en": "",
-   "zh-TW": ""
+   "en": "olyW3fSeRaM",
+   "zh-TW": "6ijjRxdgpVM"
   },
   {
    "key": "mail",
-   "en": "",
-   "zh-TW": ""
+   "en": "ilf3ZWE9pNg",
+   "zh-TW": "XMhCNRFQApE"
   },
   {
    "key": "intrusion",
-   "en": "",
-   "zh-TW": ""
+   "en": "P49wfYC0SQA",
+   "zh-TW": "wILhmCrdJMs"
   },
   {
    "key": "outage",
-   "en": "",
-   "zh-TW": ""
+   "en": "603eHujhY0M",
+   "zh-TW": "Sql32jWrKMo"
   },
   {
    "key": "hardware",
-   "en": "",
-   "zh-TW": ""
+   "en": "-V0j8EzYYTs",
+   "zh-TW": "PjkiUyseNjw"
   },
   {
    "key": "accounts",
-   "en": "",
-   "zh-TW": ""
+   "en": "Y9e_412R2VQ",
+   "zh-TW": "hxFgxx-iK7c"
   },
   {
    "key": "network",
-   "en": "",
-   "zh-TW": ""
+   "en": "UlQAO1ex3rs",
+   "zh-TW": "Ka4bx6lmoyw"
+  },
+  {
+   "key": "egress",
+   "en": "UdvMdyHGFAE",
+   "zh-TW": "wFcKiZQpkIU"
   }
  ]
 }

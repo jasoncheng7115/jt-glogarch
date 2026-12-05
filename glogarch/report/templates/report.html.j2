@@ -98,6 +98,15 @@
   /* Wide message tables: shrink font so more columns fit within the page. */
   table.data.wide { font-size: 9px; }
   table.data.wide th, table.data.wide td { padding: 3px 5px; }
+  /* still wider than its card after that (measured in the browser, renderer FIT_TABLES_JS): smaller
+     again, a header breaks after _ ( . (the script marks those places) and a number or time at its space */
+  table.data.fit-tight { font-size: 8px; }
+  table.data.fit-tight th, table.data.fit-tight td { padding: 2px 4px; }
+  table.data.fit-tight td.num { white-space: normal; }
+  table.data.fit-min { font-size: 7px; }
+  /* set by FIT_TABLES_JS on every table: short values stay on one line, headers break between words */
+  table.data td.nw { white-space: nowrap; }
+  table.data th.hw { overflow-wrap: break-word; word-break: normal; }
 
   /* Heatmap grid (row-pivot × column-pivot, colour-graded cells) */
   .heat-scroll { width: 100%; overflow: hidden; }

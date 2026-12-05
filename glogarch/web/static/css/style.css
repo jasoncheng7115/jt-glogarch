@@ -3529,6 +3529,8 @@ td .fp-verify { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 
 /* Graphs drawn by jt-glogarch under an AI answer (ai_graph.js): network behaviour and process trees */
 .ai-graph { margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); overflow: hidden; max-width: 100%; }
+/* the whole width of the chat, not the answer text's 860 px: a chain of several hops is wide (same rule as .aix-tl) */
+.ai-msg-bot > .ai-graph { box-sizing: border-box; width: calc(100cqw - 48px); max-width: none; }
 .ai-graph-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .ai-graph-title { font-weight: 600; color: var(--text); }
 .ai-graph-sum { color: var(--text-muted); font-size: 0.85em; }

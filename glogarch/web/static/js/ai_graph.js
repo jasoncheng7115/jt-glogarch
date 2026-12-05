@@ -64,19 +64,20 @@ function _layoutTree(g) {
     return {pos, colW: 250, rowH: 46};
 }
 
+const NET_MAX_COLS = 8;
 // network: columns by how far a node is from where connections start; a cycle falls back to first seen
 function _layoutNet(g) {
     const ins = {}, outs = {};
     g.nodes.forEach(n => { ins[n.id] = []; outs[n.id] = []; });
     (g.edges || []).forEach(e => { if (outs[e.from] && ins[e.to] && e.from !== e.to) { outs[e.from].push(e.to); ins[e.to].push(e.from); } });
     // columns by the longest path from where connections start (a node fed by a node of its own column moves
-    // one column right); cycles stop after a few rounds, at most 5 columns
+    // one column right); cycles stop after a few rounds, at most NET_MAX_COLS columns (a chain followed 6 hops = 7)
     const col = {};
     g.nodes.forEach(n => { col[n.id] = 0; });
-    for (let round = 0; round < 6; round++) {
+    for (let round = 0; round < NET_MAX_COLS + 1; round++) {
         let moved = false;
         g.nodes.forEach(n => ins[n.id].forEach(u => {
-            if (col[u] + 1 > col[n.id] && col[u] + 1 <= 4) { col[n.id] = col[u] + 1; moved = true; }
+            if (col[u] + 1 > col[n.id] && col[u] + 1 <= NET_MAX_COLS - 1) { col[n.id] = col[u] + 1; moved = true; }
         }));
         if (!moved) break;
     }
@@ -107,7 +108,8 @@ function _layoutNet(g) {
         const srcs = cols[c].filter(id => outs[id].length);
         srcs.forEach((id, k) => { lanes[id] = {k, n: srcs.length}; });
     });
-    return {pos, colW: 320, rowH: 44, lanes};
+    // a long chain (six hops = seven columns) packs its columns closer, so the whole of it opens readable
+    return {pos, colW: keys.length > 5 ? 240 : 320, rowH: 44, lanes};
 }
 
 // horizontal, then vertical, then horizontal, with rounded corners (no curves across the page)
@@ -205,11 +207,22 @@ function _drawGraph(sec, g, call) {
     });
     // fit, zoom, drag
     const bb = () => { const b = world.getBBox(); return {x: b.x - 20, y: b.y - 20, w: Math.max(200, b.width + 40), h: Math.max(120, b.height + 40)}; };
-    // start readable: when the whole graph would shrink the text below ~90 %, show its top-left part
-    // at 90 % and leave "fit to view" to the button
+    // start readable: a network graph that still reads at half size or more opens WHOLE (a chain of six hops
+    // must be seen end to end) in a box as tall as the graph; otherwise its top-left part at 90 % and the
+    // "fit to view" button. CSSOM height (allowed by the CSP, unlike a style attribute).
+    const body = sec.querySelector('.ai-graph-body');
     const start = () => {
-        const b = bb(), r = svg.getBoundingClientRect();
-        const W = r.width || 800, H = r.height || 460;
+        const b = bb(), W = svg.getBoundingClientRect().width || 800;
+        if (!proc && W / b.w >= 0.5) {
+            const k = Math.min(1, W / b.w);
+            body.style.height = `${Math.round(Math.max(200, Math.min(640, b.h * k)))}px`;
+            const H = svg.getBoundingClientRect().height || 460;
+            const v = {x: b.x, y: b.y, w: W / k, h: H / k};
+            v.x = b.x - (v.w - b.w) / 2; v.y = b.y - (v.h - b.h) / 2;
+            return v;
+        }
+        const r = svg.getBoundingClientRect();
+        const H = r.height || 460;
         const k = Math.min(W / b.w, H / b.h);
         if (k >= 0.9) return b;
         const v = {x: b.x, y: b.y, w: W / 0.9, h: H / 0.9};
