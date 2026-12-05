@@ -1289,6 +1289,16 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 - [ ] 身分對照補強：目錄沒有的名稱以即時查詢找到（快取 1 小時）；只能用智慧問答的帳號只用自己的即時查詢擴大；人員卡片：確認「Jason Cheng ↔ jason」後查任一個都涵蓋兩者、拒絕一組、新增與刪除人員；帳號類事件顯示人員標籤，通知有「人員」一行。內部網域讓主機名稱視為內部；jt-ipam 已登記且可從網際網路連到的主機顯示警告與埠；jt-ipam 客戶與區段篩選會縮小內部網段。儀表板：四張健康卡片（最近歸檔、壓縮比、近 24 小時作業且失敗為紅色、完整性驗證）。Sigma：`logsource:product:windows = <查詢>` 限定規則，沒有這行則不變（`tests/test_identity.py`、`tests/test_ipam.py`、`tests/test_security_sigma.py`）。
 - [ ] 問題範例：「使用者軌跡」一組（4 個）在 en、zh-TW、ja 都出現在資安調查與維運之間；點一下帶進輸入框；時間軸看板的範例在預覽窗格畫出直式時間軸（`tests/test_ai.py::test_every_prompt_idea_has_its_text_in_every_language`）。
 - [ ] `scripts/ui-sim-test.py` 第 9 步，對實際網站：最新一則智慧問答對話有定期問答、標記誤報和告警三個按鈕，每個對話框都能打開、沒有 JS 錯誤（只看不建立任何東西）。報表單次時間範圍改用日期選擇器的 `.value` 設定（1.38 起原生欄位是隱藏的），等待改用 `evaluate` 輪詢（頁面的 CSP 不允許字串形式的 `wait_for_function`）。匯入對話框的容量估算在沒有目標帳密時回 `pending`（`tests/test_archive_ids_endpoint.py`）。
+- [ ] 智慧問答網路行為圖帶 ip= 時沿著攻擊鏈追 6 跳：只經過沒被擋下、不是登入失敗的連線，只追主機被連進去之後新出現的連線（不含之前 7 天就有的），每一跳標埠號，紅線代表被擋下或登入失敗（`tests/test_ai_graphs.py`；示範資料：攻擊者 → app-02 → db-01 → nas-01 → dc-01 → fs-02 → 外部，備份、DNS、上網流量都排除）。
+- [ ] 網路行為圖使用整個對話區的寬度；6 跳的鏈開啟時就顯示全圖且看得清楚（不必按縮放），小圖維持原尺寸置中；用錄影的尺寸（CSS 1920x1080、縮放 1.333）兩種圖各截圖檢查（`tests/test_ai_graphs.py` 固定 CSS 寬度、長鏈欄距與開啟時顯示全圖的規則）。
+- [ ] 摘要報告 PDF 中比卡片寬的表格會縮到放得下（`tests/test_report_table_fit.py`：以列印寬度開真的 Chromium，6 欄與 7 欄、欄名很長的表格經 `FIT_TABLES_JS` 後都放得下，原本放得下的表格 class 不變）；實際產生一份摘要報告 PDF，逐頁看寬表格：沒有超出卡片右邊，標題只在 `_`、`(`、`.` 後換行。
+- [ ] 摘要報告 PDF 中有子圖的長流程圖，每頁都排到只剩不到一排方框的空白（`tests/test_summary_pdf_layout.py::test_a_subgraph_frame_is_not_one_uncuttable_block` 與 `test_the_flowchart_really_cuts_inside_a_subgraph`，真的 Chromium + Mermaid：沒有一段高過 `PIECE_H`）；實際產生一份摘要報告 PDF，逐頁看流程圖：頁尾空白不超過一排方框，除非下一個方框本身就那麼高（例如判斷用的菱形）。
+- [ ] 流程圖的子圖標題在顯示比例 1、1.333、1.5 下都維持一行且在外框內，標題比子圖裡的方框寬時也一樣（`tests/test_ai_137.py::test_a_subgraph_title_stays_on_one_line_inside_its_frame`）。
+- [ ] PDF 頁尾標題停在時間之前，太長時以「…」截斷（`tests/test_report_footer.py`）；實際產生一份標題很長的英文摘要報告 PDF，檢查頁尾。
+- [ ] 看板裡的表格在摘要報告 PDF 中是整張一張圖，不會拆成格子；任兩張圖不重疊；數值卡片旁邊的項目名稱和卡片在同一張圖（`tests/test_summary_pdf_layout.py`，實際用 Chromium）；實際產生一份含「大卡片內對照表」看板的摘要報告 PDF，不能出現只有格子、沒有標題的頁面，也不能同一張表出現兩次。
+- [ ] `aggregate` 遇到文字欄位上的 min/max/sum/avg/stddev/百分位數時不送出並說明原因；Graylog 因型別拒絕時移除該指標再查一次；日期欄位的 min/max 以時間顯示（`tests/test_ai_field_types.py`）；對真實 Graylog 查詢 `max:<文字欄位>` 加上其他指標，其他指標照常回傳。
+- [ ] 超過 6 欄的訊息清單把長欄位放到每筆記錄下方的整列；短值（時間、位址、方法）不被拆開，欄名在 `_`、駝峰處換行（`tests/test_report_table_fit.py`，實際用 Chromium）；檢查一份真實摘要報告 PDF 的訊息清單頁面。
+- [ ] 摘要報告的「請核對」不會列出句尾位址的前半段（`198.51.100.200.` 不是數字 198.51；`tests/test_ai_137.py`）。
 - [ ] Jason Tools 套件庫只放 owner 同意公開的套件，現在加上 BIND DNS 與 UCS 網域控制站（`tests/test_packs.py`、`tests/test_contentpack_guard.py`）；兩個新套件的下載說明含 BIND/UCS 端的設定（`contrib` 建置：在拋棄式 Graylog 7.1 與 7.2 跑 `test_bind_pack.py`、`test_ucs_pack.py` 與全套件隔離測試）。
 - [ ] 介面文字裡同一個佔位符出現兩次時，用 `replaceAll` 填入（`tests/test_i18n_repeated_placeholders.py`；`.replace` 只會填第一個）。
 - [ ] 智慧問答依欄位分組的告警能在真的 Graylog 建立：`scripts/e2e-ai-dashboard-test.py` 的告警步驟（建立為停用、鍵值欄位已定義在 field_spec、依欄位分組、最後刪除）。單元測試只看得到我們自己產生的 JSON，要靠這一步才抓得到 Graylog 拒絕（1.39.0 的格式在這一步會收到 Graylog 的 400）。

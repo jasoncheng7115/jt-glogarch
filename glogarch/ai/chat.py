@@ -729,6 +729,8 @@ def call_record(name: str, args, res: dict, ms: int, scope: dict | None = None) 
             rec["range"] = {"from": tr["from"][:40], "to": tr["to"][:40]}
         if isinstance(out.get("count"), int) and not isinstance(out.get("count"), bool):
             rec["count"] = out["count"]
+        if isinstance(out.get("metrics_dropped"), list):   # not run (a number-only metric on a text field)
+            rec["metrics_dropped"] = [str(m)[:100] for m in out["metrics_dropped"][:10]]
         pg = out.get("_paging") if isinstance(out.get("_paging"), dict) else {}
         if isinstance(pg.get("rows_total"), int):
             rec["rows"] = pg["rows_total"]          # a paged result: all its rows, not the page shown

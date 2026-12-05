@@ -35,9 +35,10 @@ WIDE_FLOW = 900
 # CSS px of picture on the first page of a card (about half a page, so a card can start under what came
 # before it instead of leaving that page blank) and on each next page
 PAGE_FIRST, PAGE_REST = 520, 960
-# a tall diagram is cut into pieces about this high (PDF CSS px), between its boxes, that flow in one card:
-# a page ends after any piece, so the card fills a page whether it starts at the top or half way down
-PIECE_H = 300
+# a tall diagram is cut into pieces of at most this high (PDF CSS px), between its boxes, that flow in one
+# card: a page ends after any piece, so the card fills a page whether it starts at the top or half way
+# down. About one row of boxes: at 300 a page could end with up to 300 px left blank
+PIECE_H = 170
 _DIR = re.compile(r"^(\s*(?:flowchart|graph)\s+)(LR|RL|TD|TB|BT)\b", re.M | re.I)
 
 
@@ -62,6 +63,8 @@ def cut_points(height: float, boxes: list, first: float, rest: float, stretch: f
     while height - start > limit:
         fit = [c for c in free if start + limit * 0.3 < c <= start + limit]
         far = [c for c in free if start + limit < c <= start + (stretch or limit)] if not fit else []
+        if not fit and not far and height <= start + (stretch or limit):
+            break                   # the rest is one box to the bottom: one last, taller piece
         c = max(fit) if fit else (min(far) if far else start + limit)
         cuts.append(c)
         start, limit = c, rest
@@ -435,8 +438,11 @@ def _span_svg(tl: dict, accent: str) -> str:
 # the size the drawing was made at (its viewBox), before the page scaled it to fit
 NATURAL_JS = "e => { const b = e.viewBox && e.viewBox.baseVal; return b && b.width ? [b.width, b.height] : null; }"
 # [top, bottom] of each box of a diagram, CSS px from the drawing's top: a page is cut between them
+# what a cut must not go through: each node and label, and a subgraph's title, but not the subgraph's
+# frame itself (a subgraph as one block made a piece as tall as the whole group: it did not fit what was
+# left of the page, moved on whole and left most of each page blank)
 BOXES_JS = """e => { const t = e.getBoundingClientRect().top;
-  return [...e.querySelectorAll('g.node, g.cluster, g.edgeLabel, g.actor, rect.note, text.messageText')]
+  return [...e.querySelectorAll('g.node, g.cluster-label, g.edgeLabel, g.actor, rect.note, text.messageText')]
     .map(n => n.getBoundingClientRect()).filter(r => r.height > 0).map(r => [r.top - t, r.bottom - t]); }"""
 
 
@@ -605,6 +611,14 @@ BLOCKS_JS = r"""() => {
       if (['SCRIPT', 'STYLE', 'TEMPLATE'].includes(c.tagName)) continue;
       const r = c.getBoundingClientRect();
       if (r.width < 10 || r.height < 10) continue;
+      // a table is one block, never its cells: a two-line cell is boxed and wide enough to pass for a
+      // card, and the rest of the table then came out again as loose text (the table twice, the second
+      // time as label-less cells). A long table goes in pieces cut between its rows.
+      if (c.tagName === 'TABLE') {
+        const bs = [...c.rows].map((k) => k.getBoundingClientRect()).filter((b) => b.height >= 4);
+        if (r.height > CHUNK && bs.length >= 2) chunk(c, bs); else blocks.push(c);
+        continue;
+      }
       if (r.height > CHUNK) { const bs = rowList(c); if (bs) { chunk(c, bs); continue; } }
       const kids = [...c.children].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 40 && b.height > 28; });
       const tiles = kids.length >= 2 && kids.every((k) => boxed(k) && k.getBoundingClientRect().width < W * 0.3)
@@ -612,7 +626,8 @@ BLOCKS_JS = r"""() => {
       if (r.width >= W * 0.45 && tiles && r.height <= MAXH) { blocks.push(c); continue; }
       if (r.width >= W * 0.28 && r.height >= 50 && boxed(c) && (r.height <= MAXH || !c.querySelector('*'))) {
         // a wrapper around the whole page is not a block: look inside it
-        const inner = [...c.querySelectorAll('*')].filter((k) => boxed(k) && k.getBoundingClientRect().width >= W * 0.28 && k.getBoundingClientRect().height >= 50);
+        const inner = [...c.querySelectorAll('*')].filter((k) => !k.closest('table') && boxed(k)
+          && k.getBoundingClientRect().width >= W * 0.28 && k.getBoundingClientRect().height >= 50);
         if (r.width >= W * 0.9 && inner.length >= 2 && r.height > 600) { visit(c); continue; }
         blocks.push(c); continue;
       }
@@ -636,8 +651,33 @@ BLOCKS_JS = r"""() => {
                hit.x = Math.min(hit.x, r.x); hit.w = Math.max(hit.x + hit.w, r.x + r.w) - hit.x; }
     else bands.push({x: r.x, y: r.y, w: r.w, h: r.h, half: false});
   }
-  const all = rs.concat(bands.filter((b) => !rs.some((r) => b.y >= r.y && b.y + b.h <= r.y + r.h)))
-           .sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  // text already inside a picture: inside it both ways (text BESIDE a block, at its height, is not in it)
+  const inside = (b, r) => b.y >= r.y - 1 && b.y + b.h <= r.y + r.h + 1 && b.x >= r.x - 1 && b.x + b.w <= r.x + r.w + 1;
+  let all = rs.concat(bands.filter((b) => !rs.some((r) => inside(b, r)))
+                         .map((b) => Object.assign(b, {text: true})));
+  // never cut wrongly: pictures that overlap show the same content twice (a table's cells as blocks AND
+  // the table as loose text), and loose text level with a block belongs to the same row (a label beside
+  // its value card). Both become one picture; the pieces of one list only meet edge to edge.
+  const ovY = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  const ovX = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  for (let again = true; again;) {
+    again = false;
+    for (let i = 0; i < all.length && !again; i++) for (let j = i + 1; j < all.length && !again; j++) {
+      const a = all[i], b = all[j];
+      if (a.g !== undefined && a.g === b.g) continue;
+      if (ovY(a, b) > 3 && (ovX(a, b) > 3 || a.text || b.text)) {
+        const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+        all[i] = {x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y, merged: true};
+        all[i].half = all[i].w < W * 0.6;
+        all.splice(j, 1);
+        again = true;
+      }
+    }
+  }
+  // a merge that grew taller than a picture can be: no blocks at all (the page is then cut at its
+  // blank rows), rather than a wrong cut
+  if (all.some((r) => r.merged && r.h > MAXH)) return [];
+  all.sort((a, b) => (a.y - b.y) || (a.x - b.x));
   // the pieces of one list stay together, where its first piece is (a block of the other column
   // must not land between them)
   const out = [], done = new Set();

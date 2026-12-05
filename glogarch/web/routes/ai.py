@@ -783,6 +783,13 @@ _MERMAID_STYLE = ("<style>.mermaid-bad{border:1px solid #e5484d55;border-left:4p
                   "foreignObject>div[style*=\"max-width\"]{display:table!important;white-space:break-spaces!important;"
                   # a token with no space (event_category:authentication) still ran ~1 px past the box
                   "overflow-wrap:anywhere}"
+                  # a subgraph's title: Mermaid wraps it at 200 px but makes room for one line only, so the
+                  # second line was cut off or lay over the first box; the frame is wider than that. One line,
+                  # centred on where Mermaid put the title, shown even where it runs past its 200 px box
+                  ".cluster-label foreignObject{overflow:visible}"
+                  ".cluster-label foreignObject>div{display:block!important;width:max-content!important;"
+                  "max-width:none!important;white-space:nowrap!important;position:relative;left:50%;"
+                  "transform:translateX(-50%)}"
                   "</style>")
 
 

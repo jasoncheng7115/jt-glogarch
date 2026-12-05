@@ -384,6 +384,39 @@ def _ts(v) -> str:
     return s if s not in ("0", "0.0") else ""
 
 
+NET_HOPS_MAX = 6          # how far a chain is followed from the address asked about (the page draws up to 8 columns)
+NET_HOP_FANOUT = 8        # per hop, only the busiest reached addresses are followed (a server's normal traffic would flood it)
+NET_HABIT_DAYS = 7        # a connection a host already made in the days before it was reached is its normal traffic, not a hop
+
+
+def _q_any(field: str, values: list[str]) -> str:
+    return f"{field}:(" + " OR ".join(_q(v) for v in values) + ")"
+
+
+def reached(rows: list, refused: dict, sources: set, since: dict) -> dict:
+    """Addresses the `sources` got into: a pair with at least one connection that was neither blocked nor a failed
+    login, seen at or after the source itself was reached (`since`, ISO text; '' = from the start). Returns
+    {address: first time it was reached}, the busiest NET_HOP_FANOUT."""
+    got = {}
+    for r in rows:
+        if len(r) < 6:
+            continue
+        s, d = str(r[0]), str(r[1])
+        if s not in sources or not d or d in sources or "(Empty Value)" in (s, d):
+            continue
+        n = int(float(r[2] or 0))
+        if n - refused.get((s, d), 0) <= 0:
+            continue
+        first, last = _ts(r[4]), _ts(r[5])
+        if since.get(s) and last and last < since[s]:
+            continue                       # only traffic after the source itself was reached
+        t = max(first, since.get(s) or "") if first else (since.get(s) or "")
+        if d not in got or (t and t < got[d][1]):
+            got[d] = (n, t)
+    best = sorted(got.items(), key=lambda kv: -kv[1][0])[:NET_HOP_FANOUT]
+    return {a: t for a, (n, t) in best}
+
+
 async def network_graph(args: dict, ctx) -> dict:
     """The network_graph tool."""
     from glogarch.ai.graylog_tools import _graylog_post, _timerange
@@ -416,15 +449,18 @@ async def network_graph(args: dict, ctx) -> dict:
         port_rows = pres.get("datarows") or []
     except Exception as e:
         log.info("Top ports not read", error=str(e)[:150])
-    blocked = {}
-    try:
-        bres = await _graylog_post(ctx, "/api/search/aggregate", {
-            "query": f"({q}) AND {blocked_query()}", "timerange": tr,
-            "group_by": [{"field": sf, "limit": NET_ROWS[0]}, {"field": df, "limit": NET_ROWS[1]}],
-            "metrics": [{"function": "count"}]})
-        blocked = {(str(r[0]), str(r[1])): int(float(r[2] or 0)) for r in bres.get("datarows") or [] if len(r) >= 3}
-    except Exception as e:
-        log.info("Blocked connections not counted", error=str(e)[:150])
+    async def per_pair(query: str) -> dict:
+        try:
+            r = await _graylog_post(ctx, "/api/search/aggregate", {
+                "query": query, "timerange": tr,
+                "group_by": [{"field": sf, "limit": NET_ROWS[0]}, {"field": df, "limit": NET_ROWS[1]}],
+                "metrics": [{"function": "count"}]})
+            return {(str(x[0]), str(x[1])): int(float(x[2] or 0)) for x in r.get("datarows") or [] if len(x) >= 3}
+        except Exception as e:
+            log.info("Connections not counted", error=str(e)[:150])
+            return {}
+    # red on the page = refused: blocked by a firewall, or a failed login (a spray shows where it failed and where it got in)
+    refused_q = f"{blocked_query()} OR event_outcome:failure"
     internal = None
     try:
         from glogarch.security.engine import is_external
@@ -433,7 +469,113 @@ async def network_graph(args: dict, ctx) -> dict:
         internal = lambda v: is_external(v, nets)
     except Exception as e:
         log.info("Internal networks not read; zones from private ranges only", error=str(e)[:150])
-    g = build_network(res.get("datarows") or [], blocked, focus, bool(args.get("ordered")), internal, port_rows)
+    blocked = await per_pair(f"({q}) AND ({refused_q})")
+    rows = list(res.get("datarows") or [])
+    async def habitual(hq: str, sources: dict) -> set:
+        """Pairs these sources already had before they were reached (NET_HABIT_DAYS back)."""
+        starts = [t for t in sources.values() if t]
+        if not starts:
+            return set()
+        from datetime import datetime, timedelta
+        try:
+            end = datetime.fromisoformat(max(starts).replace("Z", "+00:00"))
+        except ValueError:
+            return set()
+        f = lambda d: d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        try:
+            r = await _graylog_post(ctx, "/api/search/aggregate", {
+                "query": hq, "timerange": {"type": "absolute", "from": f(end - timedelta(days=NET_HABIT_DAYS)), "to": f(end)},
+                "group_by": [{"field": sf, "limit": NET_ROWS[0]}, {"field": df, "limit": NET_ROWS[1]}],
+                "metrics": [{"function": "count"}, {"function": "min", "field": "timestamp"}]})
+        except Exception as e:
+            log.info("Earlier connections not read", error=str(e)[:150])
+            return set()
+        out = set()
+        for x in r.get("datarows") or []:          # [src, dst, count, min(timestamp)]
+            if len(x) >= 4:
+                first = _ts(x[3])
+                if first and sources.get(str(x[0])) and first < sources[str(x[0])]:
+                    out.add((str(x[0]), str(x[1])))
+        return out
+    # follow the chain: what the addresses the focus got into did afterwards (a hop is followed only through a
+    # connection that was neither blocked nor a failed login)
+    hops_done, hop_info = 0, []
+    # how far is not the model's choice (it asked for 3 hops in a recording and the chain stopped half way):
+    # the tool schema has no `hops`; only a caller in code may pass one
+    try:
+        hops = int(args.get("_hops") if args.get("_hops") is not None else (NET_HOPS_MAX if focus else 0))
+    except (TypeError, ValueError):
+        hops = NET_HOPS_MAX if focus else 0
+    hops = max(0, min(NET_HOPS_MAX, hops)) if focus else 0
+    if hops:
+        seen_pairs = {(str(r[0]), str(r[1])) for r in rows if len(r) >= 2}
+        refused = dict(blocked)
+        since = {focus: ""}
+        visited = {focus}
+        frontier = reached(rows, refused, {focus}, since)
+        # the hops follow every connection: the model's query narrows only the address's own connections (in a
+        # recording it sent `source_ip:"<ip>" OR destination_ip:"<ip>"`, which kept every hop empty)
+        base_q = ""
+        def outside(a):          # an address outside the site is drawn but not followed: what it does is not our host's
+            try:
+                return internal is not None and internal(a) is True
+            except Exception as e:
+                log.info("Address zone not read", error=str(e)[:100])
+                return False
+        for h in range(1, hops):
+            new = {a: t for a, t in frontier.items() if a not in visited and not outside(a)}
+            if not new:
+                break
+            visited |= set(new)
+            since.update(new)
+            hop_info.append({"hop": h, "reached": sorted(new)})
+            hq = _q_any(sf, sorted(new))
+            hq = f"({base_q}) AND {hq}" if base_q else hq
+            try:
+                hres = await _graylog_post(ctx, "/api/search/aggregate", {
+                    "query": hq, "timerange": tr,
+                    "group_by": [{"field": sf, "limit": NET_ROWS[0]}, {"field": df, "limit": NET_ROWS[1]}],
+                    "metrics": [{"function": "count", "sort": "desc"}, {"function": "card", "field": pf},
+                                {"function": "min", "field": "timestamp"}, {"function": "max", "field": "timestamp"}]})
+            except Exception as e:
+                log.info("Next hop not read", hop=h, error=str(e)[:150])
+                break
+            hrefused = await per_pair(f"({hq}) AND ({refused_q})")
+            # a hop is a NEW connection: the pair must not appear before the source was reached (in that time range,
+            # or in the NET_HABIT_DAYS before it); a host's own backups, DNS and browsing are its normal traffic
+            habit = await habitual(hq, new)
+            hrows = []
+            for r in hres.get("datarows") or []:
+                if len(r) < 6:
+                    continue
+                pair = (str(r[0]), str(r[1]))
+                first = _ts(r[4])
+                if pair in seen_pairs or pair in habit or (since.get(pair[0]) and first and first < since[pair[0]]):
+                    continue
+                hrows.append(r)
+            for r in hrows:
+                pair = (str(r[0]), str(r[1]))
+                seen_pairs.add(pair)
+                rows.append(r)
+                if pair in hrefused:
+                    blocked[pair] = hrefused[pair]
+            if hrows:
+                try:
+                    hp = await _graylog_post(ctx, "/api/search/aggregate", {
+                        "query": hq, "timerange": tr,
+                        "group_by": [{"field": sf, "limit": NET_ROWS[0]}, {"field": df, "limit": NET_ROWS[1]}, {"field": pf, "limit": NET_ROWS[2]}],
+                        "metrics": [{"function": "count", "sort": "desc"}]})
+                    keep = {(str(r[0]), str(r[1])) for r in hrows}
+                    port_rows += [r for r in hp.get("datarows") or [] if len(r) >= 4 and (str(r[0]), str(r[1])) in keep]
+                except Exception as e:
+                    log.info("Ports of a hop not read", hop=h, error=str(e)[:150])
+            refused.update(hrefused)
+            frontier = reached(hrows, hrefused, set(new), since)
+            hops_done = h
+        last_new = {a: t for a, t in frontier.items() if a not in visited and not outside(a)}
+        if hops_done and last_new:
+            hop_info.append({"hop": hops_done + 1, "reached": sorted(last_new)})
+    g = build_network(rows, blocked, focus, bool(args.get("ordered")), internal, port_rows)
     if not g["edges"]:
         # nothing is drawn on the page: the model must not describe a graph "above"
         return {"query": q, "timerange": tr, "layout": name, "fields": {"source": sf, "destination": df, "port": pf},
@@ -447,6 +589,11 @@ async def network_graph(args: dict, ctx) -> dict:
                       "fields": {"source": sf, "destination": df, "port": pf},
                       "focus": focus, "truncated": g["truncated"]},
             "connections": len(g["edges"]), "connections_total": g["edges_total"], "busiest": busiest,
+            **({"chain": hop_info} if hop_info else {}),
             "note": "jt-glogarch draws this graph on the page from Graylog's counts; describe what it shows, do not redraw it."
                     + (" Edges are numbered by first seen." if args.get("ordered") else "")
+                    + (f" The chain was followed from {focus}: `chain` lists, hop by hop, the addresses it got into (only through"
+                       " connections that were neither blocked nor failed logins, and only NEW connections after they were reached,"
+                       " not the ones they already made before); red lines were blocked or failed logins;"
+                       " describe the path in that order." if hop_info else "")
                     + (f" Only the busiest {len(g['edges'])} of {g['edges_total']} connections are drawn." if g["truncated"] else "")}

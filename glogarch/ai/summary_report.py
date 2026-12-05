@@ -334,7 +334,8 @@ async def _ask(cfg, messages: list[dict], phase=None) -> llm.Reply:
 
 _DATEISH = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?Z?|\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}/\d{1,2}")
 _NUM = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w])|(?<![\w.,])\d{2,}(?:\.\d+)?(?![\w%])")
-_ADDR = re.compile(r"(?<![\w.:])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?<![\w:])[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")
+# an address may end a sentence ("... at 198.51.100.200."): a full stop not followed by a digit ends it too
+_ADDR = re.compile(r"(?<![\w.:])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)|(?<![\w:])[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")
 
 
 def _numbers(text: str) -> set[str]:
