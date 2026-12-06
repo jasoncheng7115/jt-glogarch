@@ -2,6 +2,25 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.6] - 2026-12-06
+
+### Fixed
+- **AI chat statistics no longer fail on a message metric**: `aggregate` adds a hidden count per metric field to tell a missing field from a zero, and for `latest:message` that was a count of the message field. Graylog refuses to count a full-text field ("Text fields are not optimised for operations that require per-document field data"), so the whole step failed although `latest` itself works. Full-text fields (`message`, `full_message` and any field Graylog does not mark as groupable) are no longer counted that way, and a `count:` or `card:` on one is left out with a note saying what to use instead; the other metrics run. A full-text field the hourly type list does not know yet makes the tools read the types again at once and ask once more.
+- **A word with a hyphen is searched as written**: in full text (`message`, or a bare word) an unquoted `pve-01` is split at the hyphen, so `message:pve-01` found any message containing `pve` or `01` (32 where the phrase found 1); a backslash before the hyphen changes nothing. The tools now put such a word in quotes before searching. Keyword fields such as `source` are left as they are, since `source:pve-01` and `source:"pve-01"` find the same records.
+- **A leading wildcard on full text no longer fails the step**: `message:*ixgbe*` is refused by Graylog unless the site allows leading wildcards. Full text is matched word by word, so the tools now search `message:ixgbe*` instead (the same messages on the measured data). On a keyword field (`source:*web*`) a part inside the value can only be found with a regex on the whole value, so the tools search `source:/.*web.*/` instead, with every character the regex syntax reserves escaped (keyword values are matched whole and as stored in both forms: `application_name:zimbra*` and `/.*imbra.*/` found the same 80). A wildcard on a number or date field is still refused, now with the advice to use a range.
+- **A timestamp range is written the way Graylog reads it**: in a query, `timestamp:[2026-12-03 02:20:00 TO 2026-12-03 04:00:00]` failed with HTTP 500, and the same range in quotes but without milliseconds, or with dates only, found nothing without saying so. The tools now write each end as `"YYYY-MM-DD HH:MM:SS.sss"` in quotes (a date alone covers its whole day; an ISO time with a `T` is converted too). Relative ends (`now-1h`) are unchanged.
+- **Other steps that failed for a detail of how they were asked**:
+  - `aggregate` with more than three groupings now groups by the first three and says which were left out (Graylog takes three).
+  - Groupings whose rows together would pass 10,000 (30 users × 5 hosts × one-minute buckets over a day) are fitted instead of refused: the time step is made coarser first, then the largest per-field row count lowered, and the note says what was used.
+  - A metric or sort in stray quotes (`"sum:network_bytes desc"`) is read without them.
+  - A sort on a grouping field (`destination_port asc`) orders the rows by that field after the search; Graylog sorts by metrics only, and the step used to fail.
+  - A condition written as a grouping (`destination_port:<1024`) goes into the query, and the step groups by the field.
+  - A relative time with two units (`now-2h30m`) is read.
+  - An argument a tool does not take (`range_from` on the incident list, a note of the model's own) is left out and named in the result. A misspelt one (`querry`) is still refused, with the right name.
+
+- **A PDF table row stays with its second line**: in a summary PDF the query reference table (and any message list with a line under each record) could put a page break between a row and its query line, leaving that line alone at the top of the next page. The two now move together.
+- Every such change is recorded with the step: the query list shows the query that ran with a note, and the Graylog link, case evidence and charts use it. The query guide given to the model says the same.
+
 ## [1.39.5] - 2026-12-05
 
 ### Fixed

@@ -133,6 +133,9 @@
      fields row drops its bottom border so it joins the message line, and the
      separator falls after the message instead of between them. */
   table.data tr.has-preview > td { border-bottom: 0; padding-bottom: 1px; }
+  /* ...and a page never falls between an entry and its second line */
+  table.data tr.has-preview { break-after: avoid; page-break-after: avoid; }
+  table.data tr.msg-preview { break-inside: avoid; page-break-inside: avoid; }
   table.data tr.msg-preview td { border-top: 0; padding-top: 0; padding-bottom: 6px;
     color: #1f6feb; font-family: "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 8px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; }

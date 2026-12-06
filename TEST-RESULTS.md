@@ -3,10 +3,10 @@
 | Item | Value |
 |---|---|
 | **Status** | ✅ ALL PASSED |
-| **Version** | v1.39.5 |
-| **Date** | 2026-12-05 13:17:33 UTC |
+| **Version** | v1.39.6 |
+| **Date** | 2026-12-06 21:41:50 UTC |
 | **Platform** | Python 3.10.12 / Linux 5.15.0-202-generic x86_64 |
-| **Results** | 2199 passed  / 1 skipped in 1002.53s |
+| **Results** | 2249 passed  / 1 skipped in 780.76s |
 | **Version Check** | ✅ OK |
 | **Bandit (source security)** | Bandit: OK (HIGH 0, MEDIUM 0, gated LOW 8/8; 9 LOW total, 1 owned by the except-ratchet sweep) |
 | **SBOM** | ✅ 60 components (CycloneDX 1.5, sbom.cdx.json) |
@@ -16,15 +16,15 @@
 
 ```
 ============================= test session starts ==============================
-collecting ... collected 2200 items
+collecting ... collected 2250 items
 
 tests/test_ai.py::test_vendored_file_is_the_manifest_version PASSED
 tests/test_ai.py::test_it_loads_on_this_python PASSED
-tests/test_ai.py::test_status_says_why_when_it_cannot_load 2026-12-05 21:18:32 [warning  ] mcp_graylog could not be loaded; its tools are unavailable error='mcp_graylog could not be loaded on Python 3.10: SyntaxError: f-string expression part cannot include a backslash'
+tests/test_ai.py::test_status_says_why_when_it_cannot_load 2026-12-07 05:42:29 [warning  ] mcp_graylog could not be loaded; its tools are unavailable error='mcp_graylog could not be loaded on Python 3.10: SyntaxError: f-string expression part cannot include a backslash'
 PASSED
 tests/test_ai.py::test_wildcard_queries_never_reach_mcp_graylog PASSED
 tests/test_ai.py::test_heavy_mcp_graylog_tools_are_opt_in PASSED
-tests/test_ai.py::test_event_tools_are_offered_and_search_events_gets_the_long_range 2026-12-05 21:18:34 [info     ] AI tool failed                 channel=chat error='Failed to search events: Network error: All connection attempts failed' tool=search_events
+tests/test_ai.py::test_event_tools_are_offered_and_search_events_gets_the_long_range 2026-12-07 05:42:30 [info     ] AI tool failed                 channel=chat error='Failed to search events: Network error: All connection attempts failed' tool=search_events
 PASSED
 tests/test_ai.py::test_lookback_is_capped PASSED
 tests/test_ai.py::test_own_tools_work_without_mcp_graylog PASSED
@@ -37,13 +37,14 @@ tests/test_ai.py::test_range_hours[2026-11-19T00:00:00Z-2026-11-19T06:00:00Z-6] 
 tests/test_ai.py::test_range_hours[now-1w-now-168] PASSED
 tests/test_ai.py::test_range_hours[yesterday-now-None] PASSED
 tests/test_ai.py::test_range_hours[now-5x-now-None] PASSED
-tests/test_ai.py::test_call_tool_refuses_unknown_tool_args_and_narrows_long_ranges 2026-12-05 21:18:40 [info     ] AI tool failed                 channel=chat error='All connection attempts failed' tool=count_messages
+tests/test_ai.py::test_call_tool_refuses_unknown_tool_args_and_narrows_long_ranges 2026-12-07 05:42:32 [info     ] AI tool failed                 channel=chat error='All connection attempts failed' tool=count_messages
+2026-12-07 05:42:32 [info     ] AI tool failed                 channel=chat error='All connection attempts failed' tool=count_messages
 PASSED
-tests/test_ai.py::test_top_values_is_exact_and_validates_the_field 2026-12-05 21:18:42 [info     ] Graylog field list not readable; bare words left as they are error='All connection attempts failed' server=http://127.0.0.1:1
-2026-12-05 21:18:42 [info     ] Graylog field types not readable; message and full_message treated as full text error='All connection attempts failed' server=http://127.0.0.1:1
-2026-12-05 21:18:42 [info     ] AI tool failed                 channel=chat error='field: a Graylog field name, e.g. source_ip' tool=top_values
+tests/test_ai.py::test_top_values_is_exact_and_validates_the_field 2026-12-07 05:42:33 [info     ] Graylog field list not readable; bare words left as they are error='All connection attempts failed' server=http://127.0.0.1:1
+2026-12-07 05:42:33 [info     ] Graylog field types not readable; message and full_message treated as full text error='All connection attempts failed' server=http://127.0.0.1:1
+2026-12-07 05:42:33 [info     ] AI tool failed                 channel=chat error='field: a Graylog field name, e.g. source_ip' tool=top_values
 PASSED
-tests/test_ai.py::test_results_too_big_are_kept_and_paged_not_cut 2026-12-05 21:18:44 [info     ] AI tool failed                 channel=chat error='result_id: unknown or expired (results are kept 30 minutes); run the tool again' tool=read_result
+tests/test_ai.py::test_results_too_big_are_kept_and_paged_not_cut 2026-12-07 05:42:34 [info     ] AI tool failed                 channel=chat error='result_id: unknown or expired (results are kept 30 minutes); run the tool again' tool=read_result
 PASSED
 tests/test_ai.py::test_parse_reply_native_text_and_think PASSED
 tests/test_ai.py::test_check_url_private_first PASSED
@@ -71,7 +72,7 @@ tests/test_ai.py::test_markdown_renderer_escapes_before_formatting PASSED
 tests/test_ai.py::test_streamed_text_resets_when_a_round_turns_into_tool_calls PASSED
 tests/test_ai.py::test_a_continuation_streams_onto_the_text_already_shown PASSED
 tests/test_ai.py::test_stream_client_assembles_text_tool_calls_and_usage PASSED
-tests/test_ai.py::test_stream_falls_back_to_a_plain_request_when_refused 2026-12-05T13:19:23.364768Z [info     ] LLM server refused a streamed request; using plain requests error='stream not supported'
+tests/test_ai.py::test_stream_falls_back_to_a_plain_request_when_refused 2026-12-06T21:42:58.692535Z [info     ] LLM server refused a streamed request; using plain requests error='stream not supported'
 PASSED
 tests/test_ai.py::test_stream_dropped_mid_reply_is_an_llm_error PASSED
 tests/test_ai.py::test_a_long_streamed_answer_is_not_cut_by_the_envelope_bytes PASSED
@@ -90,8 +91,8 @@ tests/test_ai.py::test_number_columns_are_right_aligned_and_do_not_wrap PASSED
 tests/test_ai.py::test_a_tool_that_does_not_report_its_range_gets_it_from_its_arguments PASSED
 tests/test_ai.py::test_another_users_running_conversation_reads_as_not_found PASSED
 tests/test_ai.py::test_stop_and_delete_cancel_on_the_event_loop PASSED
-tests/test_ai.py::test_an_answer_that_cannot_be_stored_ends_the_run 2026-12-05T13:19:42.602279Z [warning  ] AI answer could not be stored  conversation=1 error='database is locked'
-2026-12-05T13:19:42.602746Z [warning  ] AI chat ended without an answer conversation=1 error='The answer could not be stored: database is locked'
+tests/test_ai.py::test_an_answer_that_cannot_be_stored_ends_the_run 2026-12-06T21:43:13.680237Z [warning  ] AI answer could not be stored  conversation=1 error='database is locked'
+2026-12-06T21:43:13.680637Z [warning  ] AI chat ended without an answer conversation=1 error='The answer could not be stored: database is locked'
 PASSED
 tests/test_ai.py::test_an_absurd_range_from_the_model_does_not_end_the_answer PASSED
 tests/test_ai.py::test_stream_assembly_survives_odd_servers PASSED
@@ -119,7 +120,7 @@ tests/test_ai.py::test_a_silent_model_server_is_reported_and_then_cleared[header
 tests/test_ai.py::test_a_silent_model_server_is_reported_and_then_cleared[body] PASSED
 tests/test_ai.py::test_a_queued_request_is_reported_although_the_server_sends_an_empty_chunk PASSED
 tests/test_ai.py::test_a_server_that_answers_at_once_gives_no_wait_notice PASSED
-tests/test_ai.py::test_a_failing_wait_notice_never_fails_the_request 2026-12-05T13:19:53.378201Z [warning  ] LLM wait notice failed         error='page gone'
+tests/test_ai.py::test_a_failing_wait_notice_never_fails_the_request 2026-12-06T21:43:22.450240Z [warning  ] LLM wait notice failed         error='page gone'
 PASSED
 tests/test_ai.py::test_run_chat_shows_the_wait_and_gives_the_phase_line_back PASSED
 tests/test_ai.py::test_the_page_names_the_wait PASSED
@@ -150,9 +151,8 @@ tests/test_ai_136.py::test_a_big_result_becomes_a_valid_view_with_a_summary PASS
 tests/test_ai_136.py::test_text_results_come_in_pages PASSED
 tests/test_ai_136.py::test_kept_results_expire PASSED
 tests/test_ai_136.py::test_aggregate_builds_the_graylog_request PASSED
-tests/test_ai_136.py::test_aggregate_coarsens_time_buckets_and_caps_rows 2026-12-05T13:19:59.381984Z [info     ] AI tool failed                 channel=chat error='group_by: up to 1,000,000 rows; at most 10,000 (fewer rows per field, a coarser time step or a shorter range)' tool=aggregate
-2026-12-05T13:19:59.387622Z [info     ] AI tool failed                 channel=chat error='group_by: 1 to 3 fields, e.g. ["user_name", "source_ip:5"] or ["timestamp:1h", "event_outcome"]' tool=aggregate
-2026-12-05T13:19:59.392339Z [info     ] AI tool failed                 channel=chat error="metrics: 'median:x' is not one of count, count:<field>, card:<field>, min:<field>, max:<field>, sum:<field>, avg:<field>, latest:<field>, stddev:<field>, p95:<field>" tool=aggregate
+tests/test_ai_136.py::test_aggregate_coarsens_time_buckets_and_caps_rows 2026-12-06T21:43:28.422799Z [info     ] AI tool failed                 channel=chat error='group_by: 1 to 3 fields, e.g. ["user_name", "source_ip:5"] or ["timestamp:1h", "event_outcome"]' tool=aggregate
+2026-12-06T21:43:28.431762Z [info     ] AI tool failed                 channel=chat error="metrics: 'median:x' is not one of count, count:<field>, card:<field>, min:<field>, max:<field>, sum:<field>, avg:<field>, latest:<field>, stddev:<field>, p95:<field>" tool=aggregate
 PASSED
 tests/test_ai_136.py::test_aggregate_says_when_a_metric_field_is_missing PASSED
 tests/test_ai_136.py::test_summarize_reads_pages_and_merges_patterns PASSED
@@ -221,10 +221,10 @@ tests/test_ai_137.py::test_timeline_time_formats PASSED
 tests/test_ai_137.py::test_timeline_svg_escapes_labels_and_draws_bars_and_points PASSED
 tests/test_ai_137.py::test_dialog_titles_follow_the_language PASSED
 tests/test_ai_137.py::test_charts_of_an_answer_are_only_the_owners PASSED
-tests/test_ai_137.py::test_dashboard_route_checks_then_creates_as_the_user_and_audits 2026-12-05T13:21:03.071222Z [info     ] Graylog dashboard from an AI answer failed error='Graylog refused the dashboard (HTTP 403): no permission' server=s1
+tests/test_ai_137.py::test_dashboard_route_checks_then_creates_as_the_user_and_audits 2026-12-06T21:43:51.480392Z [info     ] Graylog dashboard from an AI answer failed error='Graylog refused the dashboard (HTTP 403): no permission' server=s1
 PASSED
 tests/test_ai_137.py::test_dashboard_refuses_charts_of_two_servers PASSED
-tests/test_ai_137.py::test_summary_route_refusals_and_one_at_a_time 2026-12-05T13:21:07.035650Z [warning  ] AI summary PDF failed          conversation=2 error='stop here'
+tests/test_ai_137.py::test_summary_route_refusals_and_one_at_a_time 2026-12-06T21:43:53.871604Z [warning  ] AI summary PDF failed          conversation=2 error='stop here'
 PASSED
 tests/test_ai_137.py::test_summary_says_what_it_is_doing PASSED
 tests/test_ai_137.py::test_no_remaining_time_guess_for_an_ai_summary PASSED
@@ -259,7 +259,7 @@ tests/test_ai_alert.py::test_bad_values_are_refused_with_the_reason[kw5-interval
 tests/test_ai_alert.py::test_bad_values_are_refused_with_the_reason[kw6-field name] PASSED
 tests/test_ai_alert.py::test_create_wraps_first_then_tries_flat_once PASSED
 tests/test_ai_alert.py::test_options_list_the_searches_once_and_ask_for_a_graylog_sign_in PASSED
-tests/test_ai_alert.py::test_create_checks_then_creates_as_the_user_and_audits 2026-12-05T13:22:24.373171Z [info     ] Graylog alert from an AI answer failed error='Graylog refused the alert (HTTP 403): no permission' server=s1
+tests/test_ai_alert.py::test_create_checks_then_creates_as_the_user_and_audits 2026-12-06T21:44:58.327102Z [info     ] Graylog alert from an AI answer failed error='Graylog refused the alert (HTTP 403): no permission' server=s1
 PASSED
 tests/test_ai_alert.py::test_ai_only_logins_cannot_reach_it PASSED
 tests/test_ai_alert.py::test_a_search_run_several_times_is_one_choice_with_every_field_it_was_grouped_by PASSED
@@ -274,7 +274,7 @@ tests/test_ai_field_types.py::test_number_and_date_fields_are_untouched_and_date
 tests/test_ai_field_types.py::test_unknown_field_types_change_nothing PASSED
 tests/test_ai_field_types.py::test_server_limits_reads_text_and_date_fields PASSED
 tests/test_ai_field_types.py::test_a_refusal_the_type_list_missed_drops_that_metric_and_asks_again PASSED
-tests/test_ai_field_types.py::test_other_graylog_errors_are_not_swallowed 2026-12-05T13:22:27.310832Z [info     ] AI tool failed                 channel=chat error='Graylog HTTP 500: boom' tool=aggregate
+tests/test_ai_field_types.py::test_other_graylog_errors_are_not_swallowed 2026-12-06T21:45:00.037707Z [info     ] AI tool failed                 channel=chat error='Graylog HTTP 500: boom' tool=aggregate
 PASSED
 tests/test_ai_graphs.py::test_process_tree_joins_by_guid_folds_repeats_and_marks_patterns PASSED
 tests/test_ai_graphs.py::test_process_tree_without_guids_joins_by_host_and_pid PASSED
@@ -292,10 +292,10 @@ tests/test_ai_limits.py::test_a_graylog_over_the_field_limit_gets_message_scoped
 tests/test_ai_limits.py::test_field_scoped_queries_and_everything_are_left_alone PASSED
 tests/test_ai_limits.py::test_a_small_graylog_keeps_bare_words_searching_every_field PASSED
 tests/test_ai_limits.py::test_the_field_list_is_read_once_per_server PASSED
-tests/test_ai_limits.py::test_a_refusal_the_field_list_did_not_predict_is_retried_scoped_and_remembered 2026-12-05T13:22:35.324894Z [info     ] Graylog field list not readable; bare words left as they are error='Graylog HTTP 403: forbidden' server=http://127.0.0.1:1
-2026-12-05T13:22:35.326130Z [info     ] Graylog field types not readable; message and full_message treated as full text error='Graylog HTTP 403: forbidden' server=http://127.0.0.1:1
+tests/test_ai_limits.py::test_a_refusal_the_field_list_did_not_predict_is_retried_scoped_and_remembered 2026-12-06T21:45:06.667460Z [info     ] Graylog field list not readable; bare words left as they are error='Graylog HTTP 403: forbidden' server=http://127.0.0.1:1
+2026-12-06T21:45:06.667717Z [info     ] Graylog field types not readable; message and full_message treated as full text error='Graylog HTTP 403: forbidden' server=http://127.0.0.1:1
 PASSED
-tests/test_ai_limits.py::test_a_failed_call_records_the_query_it_really_sent 2026-12-05T13:22:38.117739Z [info     ] AI tool failed                 channel=chat error='Graylog HTTP 500: something else' tool=count_messages
+tests/test_ai_limits.py::test_a_failed_call_records_the_query_it_really_sent 2026-12-06T21:45:07.556460Z [info     ] AI tool failed                 channel=chat error='Graylog HTTP 500: something else' tool=count_messages
 PASSED
 tests/test_ai_limits.py::test_the_link_of_a_rewritten_call_opens_the_same_search PASSED
 tests/test_ai_limits.py::test_the_model_is_told_the_limits_before_its_first_call PASSED
@@ -303,7 +303,7 @@ tests/test_ai_limits.py::test_run_chat_puts_the_limits_in_the_system_prompt PASS
 tests/test_ai_limits.py::test_grouping_by_message_alone_gives_message_patterns_instead_of_a_refusal PASSED
 tests/test_ai_limits.py::test_a_full_text_field_among_others_is_left_out_and_said_so PASSED
 tests/test_ai_limits.py::test_the_site_field_types_decide_not_a_fixed_list PASSED
-tests/test_ai_limits.py::test_unreadable_field_types_still_keep_message_out_of_a_grouping 2026-12-05T13:22:49.583806Z [info     ] Graylog field types not readable; message and full_message treated as full text error='Graylog HTTP 403: forbidden' server=http://127.0.0.1:1
+tests/test_ai_limits.py::test_unreadable_field_types_still_keep_message_out_of_a_grouping 2026-12-06T21:45:13.697812Z [info     ] Graylog field types not readable; message and full_message treated as full text error='Graylog HTTP 403: forbidden' server=http://127.0.0.1:1
 PASSED
 tests/test_ai_limits.py::test_top_values_of_message_gives_patterns PASSED
 tests/test_ai_limits.py::test_the_model_is_told_which_fields_cannot_be_grouped PASSED
@@ -313,7 +313,7 @@ tests/test_ai_limits.py::test_the_record_and_link_of_a_narrowed_call_show_the_ra
 tests/test_ai_only_access.py::test_who_may_sign_in_for_ai_chat_only PASSED
 tests/test_ai_only_access.py::test_which_apis_an_ai_chat_only_login_may_call PASSED
 tests/test_ai_only_access.py::test_a_listed_role_signs_in_to_ai_chat_and_nothing_else PASSED
-tests/test_ai_only_access.py::test_an_unlisted_role_is_still_refused 2026-12-05T13:22:57.013263Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='no allowed role' roles=['Viewer'] server=s1 user=alice
+tests/test_ai_only_access.py::test_an_unlisted_role_is_still_refused 2026-12-06T21:45:18.796227Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='no allowed role' roles=['Viewer'] server=s1 user=alice
 PASSED
 tests/test_ai_only_access.py::test_an_ai_chat_only_login_downloads_only_its_own_summary_pdf PASSED
 tests/test_ai_only_access.py::test_the_page_hides_what_this_login_may_not_use PASSED
@@ -379,13 +379,13 @@ tests/test_ai_scheduled.py::test_the_cron_must_fire_and_at_most_hourly[0 8 * * 8
 tests/test_ai_scheduled.py::test_clean_checks_every_value PASSED
 tests/test_ai_scheduled.py::test_the_notification_leaves_dashboards_out PASSED
 tests/test_ai_scheduled.py::test_the_table_stores_lists_and_records_runs PASSED
-tests/test_ai_scheduled.py::test_a_run_answers_as_the_server_and_stores_a_new_conversation 2026-12-05T13:23:00.392102Z [info     ] Scheduled question started     conversation=1 schedule='Weekly spray' source=scheduled
-2026-12-05T13:23:00.404391Z [info     ] Scheduled question finished    conversation=1 mailed=1 notified=2 pdf=x.pdf schedule='Weekly spray'
+tests/test_ai_scheduled.py::test_a_run_answers_as_the_server_and_stores_a_new_conversation 2026-12-06T21:45:22.308682Z [info     ] Scheduled question started     conversation=1 schedule='Weekly spray' source=scheduled
+2026-12-06T21:45:22.317508Z [info     ] Scheduled question finished    conversation=1 mailed=1 notified=2 pdf=x.pdf schedule='Weekly spray'
 PASSED
-tests/test_ai_scheduled.py::test_a_failed_or_off_run_says_why 2026-12-05T13:23:02.998898Z [info     ] Scheduled question started     conversation=1 schedule=n source=scheduled
-2026-12-05T13:23:02.999419Z [warning  ] Scheduled question failed      error='LLM unreachable' schedule=n
+tests/test_ai_scheduled.py::test_a_failed_or_off_run_says_why 2026-12-06T21:45:22.917278Z [info     ] Scheduled question started     conversation=1 schedule=n source=scheduled
+2026-12-06T21:45:22.917904Z [warning  ] Scheduled question failed      error='LLM unreachable' schedule=n
 PASSED
-tests/test_ai_scheduled.py::test_the_scheduler_registers_only_what_should_run 2026-12-05T13:23:04.571478Z [info     ] Scheduled AI question registered cron='0 8 * * 1' schedule=a
+tests/test_ai_scheduled.py::test_the_scheduler_registers_only_what_should_run 2026-12-06T21:45:23.810655Z [info     ] Scheduled AI question registered cron='0 8 * * 1' schedule=a
 PASSED
 tests/test_ai_scheduled.py::test_routes_save_list_run_and_delete PASSED
 tests/test_ai_scheduled.py::test_ai_only_logins_cannot_reach_it PASSED
@@ -423,12 +423,12 @@ tests/test_alerting.py::test_title_tags PASSED
 tests/test_alerting.py::test_disabled_definitions_stay_disabled PASSED
 tests/test_alerting.py::test_a_definition_edited_after_the_preview_is_not_overwritten PASSED
 tests/test_alerting.py::test_other_fields_edited_meanwhile_are_kept PASSED
-tests/test_alerting.py::test_one_failure_does_not_stop_the_rest_and_is_logged 2026-12-05T13:23:15.144782Z [warning  ] Alerting change failed         definition=b error='Graylog HTTP 500: boom'
+tests/test_alerting.py::test_one_failure_does_not_stop_the_rest_and_is_logged 2026-12-06T21:45:31.071761Z [warning  ] Alerting change failed         definition=b error='Graylog HTTP 500: boom'
 PASSED
 tests/test_alerting.py::test_expired_signin_stops_the_batch PASSED
 tests/test_alerting.py::test_cancel_stops_between_definitions PASSED
-tests/test_alerting.py::test_graylog_storing_a_different_state_is_a_failure_not_a_success 2026-12-05T13:23:19.174860Z [warning  ] Graylog changed an event definition's state; putting it back definition=off now=ENABLED was=DISABLED
-2026-12-05T13:23:19.183306Z [warning  ] Alerting change failed         definition=off error='Graylog stored something else: state changed DISABLED -> ENABLED'
+tests/test_alerting.py::test_graylog_storing_a_different_state_is_a_failure_not_a_success 2026-12-06T21:45:33.291755Z [warning  ] Graylog changed an event definition's state; putting it back definition=off now=ENABLED was=DISABLED
+2026-12-06T21:45:33.298509Z [warning  ] Alerting change failed         definition=off error='Graylog stored something else: state changed DISABLED -> ENABLED'
 PASSED
 tests/test_alerting.py::test_undo_restores_and_skips_what_was_changed_since PASSED
 tests/test_alerting.py::test_a_change_sent_but_never_confirmed_can_still_be_undone PASSED
@@ -439,7 +439,7 @@ tests/test_alerting.py::test_identity_secret_never_goes_into_the_cookie_session 
 tests/test_alerting.py::test_expired_identity_is_not_used PASSED
 tests/test_alerting.py::test_valid_until_parsing PASSED
 tests/test_alerting.py::test_login_keeps_a_graylog_session_not_the_password PASSED
-tests/test_alerting.py::test_token_login_keeps_the_token 2026-12-05T13:23:21.915194Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error=no server=log4
+tests/test_alerting.py::test_token_login_keeps_the_token 2026-12-06T21:45:34.969758Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error=no server=log4
 PASSED
 tests/test_alerting.py::test_no_graylog_identity_asks_to_sign_in_with_403_not_401 PASSED
 tests/test_alerting.py::test_preview_then_apply_runs_exactly_the_previewed_plan PASSED
@@ -451,7 +451,7 @@ tests/test_alerting.py::test_logout_closes_the_graylog_session PASSED
 tests/test_alerting.py::test_definition_detail_is_read_live_and_ids_are_checked PASSED
 tests/test_alerting.py::test_web_url_from_api_url PASSED
 tests/test_alerting.py::test_condition_and_duration_rendering_in_the_real_js PASSED
-tests/test_alerting.py::test_a_state_flipped_by_graylog_is_put_back_once 2026-12-05T13:23:27.532236Z [warning  ] Graylog changed an event definition's state; putting it back definition=off now=ENABLED was=DISABLED
+tests/test_alerting.py::test_a_state_flipped_by_graylog_is_put_back_once 2026-12-06T21:45:39.163254Z [warning  ] Graylog changed an event definition's state; putting it back definition=off now=ENABLED was=DISABLED
 PASSED
 tests/test_alerting.py::test_an_unknown_state_is_skipped_before_anything_is_written PASSED
 tests/test_alerting.py::test_a_failed_row_can_be_undone PASSED
@@ -481,8 +481,8 @@ tests/test_archive_alerts.py::test_days_left_follow_the_index_that_holds_the_arc
 tests/test_archive_alerts.py::test_the_set_with_the_shortest_retention_decides PASSED
 tests/test_archive_alerts.py::test_logs_already_deleted_are_named_with_their_period PASSED
 tests/test_archive_alerts.py::test_unreadable_ranges_or_no_archive_judge_nothing PASSED
-tests/test_archive_alerts.py::test_route_reports_blocked_unheard_and_the_deletion_estimate 2026-12-05T13:23:34.581129Z [error    ] Insufficient disk space        available_mb=80520.7 required_mb=1000000000
-2026-12-05T13:23:34.603552Z [error    ] Insufficient disk space        available_mb=80520.7 required_mb=1000000000
+tests/test_archive_alerts.py::test_route_reports_blocked_unheard_and_the_deletion_estimate 2026-12-06T21:45:44.939595Z [error    ] Insufficient disk space        available_mb=81462.2 required_mb=1000000000
+2026-12-06T21:45:44.960796Z [error    ] Insufficient disk space        available_mb=81462.4 required_mb=1000000000
 PASSED
 tests/test_archive_alerts.py::test_route_is_quiet_when_all_is_well PASSED
 tests/test_archive_alerts.py::test_the_banner_renders_in_the_page PASSED
@@ -506,14 +506,14 @@ tests/test_archive_status.py::test_jobs_schedules_and_running_eta PASSED
 tests/test_archive_status.py::test_empty_db PASSED
 tests/test_archive_status.py::test_the_ai_tool_returns_it PASSED
 tests/test_archive_status.py::test_eta_matches_the_old_rule PASSED
-tests/test_archive_streaming.py::test_streaming_returns_all_messages_incl_tricky_content 2026-12-05T13:24:01.881752Z [info     ] Archive written                messages=1000 path=/tmp/pytest-of-root/pytest-769/test_streaming_returns_all_mes0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.01
+tests/test_archive_streaming.py::test_streaming_returns_all_messages_incl_tricky_content 2026-12-06T21:46:04.372309Z [info     ] Archive written                messages=1000 path=/tmp/pytest-of-root/pytest-789/test_streaming_returns_all_mes0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.01
 PASSED
-tests/test_archive_streaming.py::test_empty_and_single 2026-12-05T13:24:01.963264Z [info     ] Archive written                messages=0 path=/tmp/pytest-of-root/pytest-769/test_empty_and_single0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:24:01.967646Z [info     ] Archive written                messages=1 path=/tmp/pytest-of-root/pytest-769/test_empty_and_single0/b/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
+tests/test_archive_streaming.py::test_empty_and_single 2026-12-06T21:46:04.447097Z [info     ] Archive written                messages=0 path=/tmp/pytest-of-root/pytest-789/test_empty_and_single0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:46:04.450149Z [info     ] Archive written                messages=1 path=/tmp/pytest-of-root/pytest-789/test_empty_and_single0/b/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
 PASSED
-tests/test_archive_streaming.py::test_batching_shape 2026-12-05T13:24:01.980268Z [info     ] Archive written                messages=105 path=/tmp/pytest-of-root/pytest-769/test_batching_shape0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
+tests/test_archive_streaming.py::test_batching_shape 2026-12-06T21:46:04.457934Z [info     ] Archive written                messages=105 path=/tmp/pytest-of-root/pytest-789/test_batching_shape0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
 PASSED
-tests/test_archive_streaming.py::test_memory_is_bounded_not_whole_file 2026-12-05T13:24:03.612110Z [info     ] Archive written                messages=20000 path=/tmp/pytest-of-root/pytest-769/test_memory_is_bounded_not_who0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.12
+tests/test_archive_streaming.py::test_memory_is_bounded_not_whole_file 2026-12-06T21:46:05.553426Z [info     ] Archive written                messages=20000 path=/tmp/pytest-of-root/pytest-789/test_memory_is_bounded_not_who0/test/s1/2026/01/01/test_s1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.12
 PASSED
 tests/test_audit.py::test_decode_username_basic PASSED
 tests/test_audit.py::test_decode_username_token PASSED
@@ -541,15 +541,15 @@ tests/test_audit.py::test_is_noise_prepare_preview PASSED
 tests/test_audit.py::test_is_noise_non_api PASSED
 tests/test_audit.py::test_is_noise_whitelisted PASSED
 tests/test_audit.py::test_is_noise_unlisted PASSED
-tests/test_audit.py::test_cleanup_uses_audit_retention 2026-12-05T13:24:11.480946Z [info     ] No archives to clean up        retention_days=1095
-2026-12-05T13:24:11.535682Z [info     ] Cleaned audit records          deleted=1 retention_days=180
-2026-12-05T13:24:11.537350Z [info     ] Cleanup completed              bytes_freed=0 files_deleted=0
-2026-12-05T13:24:11.587653Z [info     ] No archives to clean up        retention_days=1095
-2026-12-05T13:24:11.588392Z [info     ] Cleanup completed              bytes_freed=0 files_deleted=0
+tests/test_audit.py::test_cleanup_uses_audit_retention 2026-12-06T21:46:09.683441Z [info     ] No archives to clean up        retention_days=1095
+2026-12-06T21:46:09.705605Z [info     ] Cleaned audit records          deleted=1 retention_days=180
+2026-12-06T21:46:09.705908Z [info     ] Cleanup completed              bytes_freed=0 files_deleted=0
+2026-12-06T21:46:09.726412Z [info     ] No archives to clean up        retention_days=1095
+2026-12-06T21:46:09.735014Z [info     ] Cleanup completed              bytes_freed=0 files_deleted=0
 PASSED
-tests/test_audit.py::test_cleanup_audit_no_config 2026-12-05T13:24:13.781967Z [info     ] No archives to clean up        retention_days=1095
-2026-12-05T13:24:13.814314Z [info     ] Cleaned audit records          deleted=1 retention_days=180
-2026-12-05T13:24:13.814639Z [info     ] Cleanup completed              bytes_freed=0 files_deleted=0
+tests/test_audit.py::test_cleanup_audit_no_config 2026-12-06T21:46:11.288789Z [info     ] No archives to clean up        retention_days=1095
+2026-12-06T21:46:11.325332Z [info     ] Cleaned audit records          deleted=1 retention_days=180
+2026-12-06T21:46:11.325636Z [info     ] Cleanup completed              bytes_freed=0 files_deleted=0
 PASSED
 tests/test_audit_coverage.py::test_every_state_changing_route_is_audited PASSED
 tests/test_audit_coverage.py::test_destructive_routes_are_audited PASSED
@@ -613,50 +613,50 @@ tests/test_audit_operation_labels.py::test_every_sensitive_pattern_has_a_sample_
 tests/test_audit_user_change.py::test_the_change_lists_roles_added_and_removed_and_changed_fields PASSED
 tests/test_audit_user_change.py::test_the_audit_entry_names_the_account_and_remembers_the_new_state PASSED
 tests/test_audit_user_change.py::test_the_refreshed_name_cache_is_swapped_in PASSED
-tests/test_backpressure_stop.py::test_guard_raises_backpressure_stop_and_does_not_notify 2026-12-05T13:25:28.338976Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
-2026-12-05T13:25:28.339239Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 99% (over the hard limit 90%)']
-2026-12-05T13:25:28.339539Z [error    ] export stopped — backpressure did not clear signals=['JVM heap 99% (over the hard limit 90%)'] waited_sec=60
+tests/test_backpressure_stop.py::test_guard_raises_backpressure_stop_and_does_not_notify 2026-12-06T21:47:19.522186Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+2026-12-06T21:47:19.522480Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 99% (over the hard limit 90%)']
+2026-12-06T21:47:19.522712Z [error    ] export stopped — backpressure did not clear signals=['JVM heap 99% (over the hard limit 90%)'] waited_sec=60
 PASSED
-tests/test_backpressure_stop.py::test_api_stop_ends_the_run_not_the_chunk[manual:api-1] 2026-12-05T13:25:29.330297Z [info     ] Export started                 chunks=3 job_id=j1 time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00'
-2026-12-05T13:25:29.351255Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00' total=3
-2026-12-05T13:25:29.382045Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_api_stop_ends_the_run_not0/arch/s1/all/2026/07/01/s1_all_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:25:29.419436Z [error    ] Export failed                  error='Source load did not drain for over 30 minutes (JVM heap 92%) 1 record(s) were archived in this run before the stop and stay archived; the next run continues from there.' job_id=j1
+tests/test_backpressure_stop.py::test_api_stop_ends_the_run_not_the_chunk[manual:api-1] 2026-12-06T21:47:20.507073Z [info     ] Export started                 chunks=3 job_id=j1 time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00'
+2026-12-06T21:47:20.520199Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00' total=3
+2026-12-06T21:47:20.535384Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_api_stop_ends_the_run_not0/arch/s1/all/2026/07/01/s1_all_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:47:20.555821Z [error    ] Export failed                  error='Source load did not drain for over 30 minutes (JVM heap 92%) 1 record(s) were archived in this run before the stop and stay archived; the next run continues from there.' job_id=j1
 PASSED
-tests/test_backpressure_stop.py::test_api_stop_ends_the_run_not_the_chunk[scheduled:api:auto-export-0] 2026-12-05T13:25:30.154984Z [info     ] Export started                 chunks=3 job_id=j1 time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00'
-2026-12-05T13:25:30.167236Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00' total=3
-2026-12-05T13:25:30.178739Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_api_stop_ends_the_run_not1/arch/s1/all/2026/07/01/s1_all_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:25:30.200660Z [error    ] Export failed                  error='Source load did not drain for over 30 minutes (JVM heap 92%) 1 record(s) were archived in this run before the stop and stay archived; the next run continues from there.' job_id=j1
+tests/test_backpressure_stop.py::test_api_stop_ends_the_run_not_the_chunk[scheduled:api:auto-export-0] 2026-12-06T21:47:21.259036Z [info     ] Export started                 chunks=3 job_id=j1 time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00'
+2026-12-06T21:47:21.269142Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00' total=3
+2026-12-06T21:47:21.280709Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_api_stop_ends_the_run_not1/arch/s1/all/2026/07/01/s1_all_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:47:21.297901Z [error    ] Export failed                  error='Source load did not drain for over 30 minutes (JVM heap 92%) 1 record(s) were archived in this run before the stop and stay archived; the next run continues from there.' job_id=j1
 PASSED
-tests/test_backpressure_stop.py::test_os_stop_ends_the_run_not_the_index[manual:opensearch-1] 2026-12-05T13:25:30.978551Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:25:30.978860Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:25:30.979027Z [info     ] Found indices                  count=3 prefix=graylog
-2026-12-05T13:25:30.979175Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:25:30.979825Z [info     ] Index time range               docs=6 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:25:30.981062Z [info     ] Index time range               docs=6 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 02:59:59' index=graylog_1
-2026-12-05T13:25:30.992518Z [info     ] Export plan built              grand_total_docs=12 indices=2 prefixes=1
-2026-12-05T13:25:30.993023Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:25:31.017173Z [error    ] OpenSearch export failed       error='Source load did not drain for over 30 minutes (output buffer rising) 0 record(s) were archived in this run before the stop and stay archived; the next run continues from there.'
+tests/test_backpressure_stop.py::test_os_stop_ends_the_run_not_the_index[manual:opensearch-1] 2026-12-06T21:47:21.927373Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:47:21.927701Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:47:21.928097Z [info     ] Found indices                  count=3 prefix=graylog
+2026-12-06T21:47:21.928268Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:47:21.928754Z [info     ] Index time range               docs=6 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:47:21.929853Z [info     ] Index time range               docs=6 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 02:59:59' index=graylog_1
+2026-12-06T21:47:21.944474Z [info     ] Export plan built              grand_total_docs=12 indices=2 prefixes=1
+2026-12-06T21:47:21.945122Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:47:21.967062Z [error    ] OpenSearch export failed       error='Source load did not drain for over 30 minutes (output buffer rising) 0 record(s) were archived in this run before the stop and stay archived; the next run continues from there.'
 PASSED
-tests/test_backpressure_stop.py::test_os_stop_ends_the_run_not_the_index[scheduled:opensearch:x-0] 2026-12-05T13:25:32.390088Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:25:32.390419Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:25:32.390634Z [info     ] Found indices                  count=3 prefix=graylog
-2026-12-05T13:25:32.390811Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:25:32.391335Z [info     ] Index time range               docs=6 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:25:32.392882Z [info     ] Index time range               docs=6 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 02:59:59' index=graylog_1
-2026-12-05T13:25:32.433492Z [info     ] Export plan built              grand_total_docs=12 indices=2 prefixes=1
-2026-12-05T13:25:32.434050Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:25:32.530889Z [error    ] OpenSearch export failed       error='Source load did not drain for over 30 minutes (output buffer rising) 0 record(s) were archived in this run before the stop and stay archived; the next run continues from there.'
+tests/test_backpressure_stop.py::test_os_stop_ends_the_run_not_the_index[scheduled:opensearch:x-0] 2026-12-06T21:47:22.567927Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:47:22.568281Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:47:22.568765Z [info     ] Found indices                  count=3 prefix=graylog
+2026-12-06T21:47:22.568958Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:47:22.569471Z [info     ] Index time range               docs=6 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:47:22.570581Z [info     ] Index time range               docs=6 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 02:59:59' index=graylog_1
+2026-12-06T21:47:22.579013Z [info     ] Export plan built              grand_total_docs=12 indices=2 prefixes=1
+2026-12-06T21:47:22.579526Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:47:22.605777Z [error    ] OpenSearch export failed       error='Source load did not drain for over 30 minutes (output buffer rising) 0 record(s) were archived in this run before the stop and stay archived; the next run continues from there.'
 PASSED
-tests/test_backpressure_stop.py::test_scheduler_retries_a_stop_once_after_an_hour_then_notifies_once 2026-12-05T13:25:32.575619Z [warning  ] Scheduled export stopped because the source stayed under load; trying once more later retry_in_min=60 schedule=auto-export
-2026-12-05T13:25:32.575948Z [error    ] Scheduled export stopped by backpressure; the next scheduled run continues retried=True schedule=auto-export
+tests/test_backpressure_stop.py::test_scheduler_retries_a_stop_once_after_an_hour_then_notifies_once 2026-12-06T21:47:22.653713Z [warning  ] Scheduled export stopped because the source stayed under load; trying once more later retry_in_min=60 schedule=auto-export
+2026-12-06T21:47:22.654106Z [error    ] Scheduled export stopped by backpressure; the next scheduled run continues retried=True schedule=auto-export
 PASSED
-tests/test_backpressure_stop.py::test_scheduler_late_retry_that_succeeds_sends_nothing 2026-12-05T13:25:32.581913Z [warning  ] Scheduled export stopped because the source stayed under load; trying once more later retry_in_min=60 schedule=auto-export
+tests/test_backpressure_stop.py::test_scheduler_late_retry_that_succeeds_sends_nothing 2026-12-06T21:47:22.659906Z [warning  ] Scheduled export stopped because the source stayed under load; trying once more later retry_in_min=60 schedule=auto-export
 PASSED
-tests/test_backpressure_stop.py::test_scheduler_with_late_retry_disabled_stops_at_once 2026-12-05T13:25:32.587267Z [error    ] Scheduled export stopped by backpressure; the next scheduled run continues retried=False schedule=auto-export
+tests/test_backpressure_stop.py::test_scheduler_with_late_retry_disabled_stops_at_once 2026-12-06T21:47:22.664464Z [error    ] Scheduled export stopped by backpressure; the next scheduled run continues retried=False schedule=auto-export
 PASSED
-tests/test_backpressure_stop.py::test_other_failures_keep_the_quick_retries 2026-12-05T13:25:32.593013Z [warning  ] Scheduled export failed, retrying attempt=1 error='database is locked' max=3 retry_in=60
-2026-12-05T13:25:32.593313Z [warning  ] Scheduled export failed, retrying attempt=2 error='database is locked' max=3 retry_in=60
-2026-12-05T13:25:32.593491Z [error    ] Scheduled export failed after all retries attempts=3 error='database is locked'
+tests/test_backpressure_stop.py::test_other_failures_keep_the_quick_retries 2026-12-06T21:47:22.668985Z [warning  ] Scheduled export failed, retrying attempt=1 error='database is locked' max=3 retry_in=60
+2026-12-06T21:47:22.669220Z [warning  ] Scheduled export failed, retrying attempt=2 error='database is locked' max=3 retry_in=60
+2026-12-06T21:47:22.669328Z [error    ] Scheduled export failed after all retries attempts=3 error='database is locked'
 PASSED
 tests/test_bulk_import.py::test_reserved_fields_stripped PASSED
 tests/test_bulk_import.py::test_index_name_is_deflector PASSED
@@ -673,27 +673,27 @@ tests/test_bulk_import.py::TestTimestampNormalisation::test_garbage_is_left_for_
 tests/test_bulk_import.py::TestTimestampNormalisation::test_bulk_body_applies_the_normalisation PASSED
 tests/test_bulk_streaming.py::test_iter_batches_streams_in_batch_sized_chunks PASSED
 tests/test_bulk_streaming.py::test_count_messages_uses_header_not_full_read PASSED
-tests/test_bulk_streaming.py::test_import_path_never_calls_whole_file_loader 2026-12-05T13:25:32.697953Z [info     ] Bulk import starting           archives=1 batch_docs=50 indices_to_create=1 target_pattern=graylog total_messages=120
-2026-12-05T13:25:32.703087Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
-2026-12-05T13:25:32.703316Z [info     ] Bulk import completed          archives=1 at_destination=-1 duration=0.0s failed=0 indexed=120 sent=120
+tests/test_bulk_streaming.py::test_import_path_never_calls_whole_file_loader 2026-12-06T21:47:22.734565Z [info     ] Bulk import starting           archives=1 batch_docs=50 indices_to_create=1 target_pattern=graylog total_messages=120
+2026-12-06T21:47:22.739499Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
+2026-12-06T21:47:22.739707Z [info     ] Bulk import completed          archives=1 at_destination=-1 duration=0.0s failed=0 indexed=120 sent=120
 PASSED
-tests/test_bulk_streaming.py::test_corrupt_archive_does_not_abort_whole_run 2026-12-05T13:25:32.719316Z [info     ] Bulk import starting           archives=2 batch_docs=5 indices_to_create=1 target_pattern=graylog total_messages=11
-2026-12-05T13:25:32.722274Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
-2026-12-05T13:25:32.722635Z [info     ] Bulk import completed          archives=2 at_destination=-1 duration=0.0s failed=0 indexed=11 sent=11
+tests/test_bulk_streaming.py::test_corrupt_archive_does_not_abort_whole_run 2026-12-06T21:47:22.748748Z [info     ] Bulk import starting           archives=2 batch_docs=5 indices_to_create=1 target_pattern=graylog total_messages=11
+2026-12-06T21:47:22.751329Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
+2026-12-06T21:47:22.751554Z [info     ] Bulk import completed          archives=2 at_destination=-1 duration=0.0s failed=0 indexed=11 sent=11
 PASSED
 tests/test_bulk_streaming.py::test_bulk_body_capped_by_bytes_not_just_doc_count PASSED
 tests/test_bulk_streaming.py::test_single_oversized_doc_still_sent PASSED
-tests/test_bulk_streaming.py::test_byte_cap_loses_no_documents 2026-12-05T13:25:33.377693Z [info     ] Bulk import starting           archives=1 batch_docs=10000 indices_to_create=1 target_pattern=graylog total_messages=400
-2026-12-05T13:25:33.594737Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
-2026-12-05T13:25:33.594994Z [info     ] Bulk import completed          archives=1 at_destination=-1 duration=0.2s failed=0 indexed=400 sent=400
+tests/test_bulk_streaming.py::test_byte_cap_loses_no_documents 2026-12-06T21:47:23.549322Z [info     ] Bulk import starting           archives=1 batch_docs=10000 indices_to_create=1 target_pattern=graylog total_messages=400
+2026-12-06T21:47:23.928496Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
+2026-12-06T21:47:23.928803Z [info     ] Bulk import completed          archives=1 at_destination=-1 duration=0.4s failed=0 indexed=400 sent=400
 PASSED
 tests/test_case_evidence.py::test_a_saved_conversation_becomes_separate_items PASSED
 tests/test_case_evidence.py::test_not_signed_in_saves_everything_but_the_messages PASSED
 tests/test_case_evidence.py::test_summary_pdfs_of_the_conversation_are_copied PASSED
 tests/test_case_evidence.py::test_matching_messages_are_saved_compressed_with_a_manifest PASSED
 tests/test_case_evidence.py::test_the_total_limit_skips_the_rest PASSED
-tests/test_case_evidence.py::test_a_failing_query_is_recorded_not_raised 2026-12-05T13:25:42.561709Z [warning  ] Case evidence: a query could not be fetched artifact=5 case=1 error=RuntimeError
-2026-12-05T13:25:42.644386Z [warning  ] Case evidence: a query could not be fetched artifact=6 case=1 error=RuntimeError
+tests/test_case_evidence.py::test_a_failing_query_is_recorded_not_raised 2026-12-06T21:47:32.358942Z [warning  ] Case evidence: a query could not be fetched artifact=5 case=1 error=RuntimeError
+2026-12-06T21:47:32.454110Z [warning  ] Case evidence: a query could not be fetched artifact=6 case=1 error=RuntimeError
 PASSED
 tests/test_case_evidence.py::test_case_routes_show_and_guard_the_items PASSED
 tests/test_case_evidence.py::test_the_table_is_added_to_an_old_database PASSED
@@ -715,44 +715,44 @@ tests/test_case_evidence_full.py::test_a_condition_added_to_an_or_query_applies_
 tests/test_case_evidence_full.py::test_the_link_searches_the_word_and_each_place_it_was_found PASSED
 tests/test_case_evidence_full.py::test_the_case_keeps_the_messages_of_the_same_search PASSED
 tests/test_case_evidence_full.py::test_the_page_shows_and_copies_the_whole_search PASSED
-tests/test_case_evidence_full.py::test_full_save_writes_every_message 2026-12-05T13:25:46.134822Z [info     ] Case evidence: full save done  artifact=2 bytes=14471 case=1 messages=2500
+tests/test_case_evidence_full.py::test_full_save_writes_every_message 2026-12-06T21:47:36.382635Z [info     ] Case evidence: full save done  artifact=2 bytes=14471 case=1 messages=2500
 PASSED
 tests/test_case_evidence_full.py::test_full_save_cancelled_leaves_no_file PASSED
-tests/test_case_evidence_full.py::test_full_save_stops_at_the_case_size_and_keeps_what_it_has 2026-12-05T13:25:47.899900Z [info     ] Case evidence: full save done  artifact=2 bytes=630 case=1 messages=100
+tests/test_case_evidence_full.py::test_full_save_stops_at_the_case_size_and_keeps_what_it_has 2026-12-06T21:47:38.535095Z [info     ] Case evidence: full save done  artifact=2 bytes=630 case=1 messages=100
 PASSED
 tests/test_case_evidence_full.py::test_full_save_is_refused_when_it_cannot_be_done PASSED
 tests/test_case_evidence_full.py::test_a_restart_drops_the_half_written_file PASSED
 tests/test_case_evidence_full.py::test_full_save_routes PASSED
 tests/test_case_evidence_full.py::test_the_archives_holding_the_range_are_named PASSED
 tests/test_case_evidence_full.py::test_the_case_page_offers_it PASSED
-tests/test_case_evidence_full.py::test_startup_marks_evidence_a_restart_cut 2026-12-05T13:25:53.185144Z [info     ] Marked interrupted case evidence cases=1
+tests/test_case_evidence_full.py::test_startup_marks_evidence_a_restart_cut 2026-12-06T21:47:44.578701Z [info     ] Marked interrupted case evidence cases=1
 PASSED
 tests/test_case_evidence_full.py::test_a_widened_query_where_the_word_was_found_is_kept_whole PASSED
 tests/test_cleanup_race.py::test_grace_seconds_defined PASSED
 tests/test_cleanup_race.py::test_recent_file_skipped PASSED
 tests/test_cleanup_race.py::test_old_file_not_skipped PASSED
-tests/test_cleanup_schedule_retention.py::test_schedule_retention_days_is_used 2026-12-05T13:25:53.211961Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=200 retention_source=schedule
+tests/test_cleanup_schedule_retention.py::test_schedule_retention_days_is_used 2026-12-06T21:47:44.602512Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=200 retention_source=schedule
 PASSED
-tests/test_cleanup_schedule_retention.py::test_falls_back_to_config_when_schedule_has_none 2026-12-05T13:25:53.223220Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=1095 retention_source=config.yaml
+tests/test_cleanup_schedule_retention.py::test_falls_back_to_config_when_schedule_has_none 2026-12-06T21:47:44.613379Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=1095 retention_source=config.yaml
 PASSED
-tests/test_cleanup_schedule_retention.py::test_bad_config_json_does_not_break_cleanup 2026-12-05T13:25:53.235731Z [warning  ] Could not read the schedule's retention setting; falling back to config.yaml error='Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' schedule=auto-cleanup
-2026-12-05T13:25:53.236187Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=1095 retention_source=config.yaml
+tests/test_cleanup_schedule_retention.py::test_bad_config_json_does_not_break_cleanup 2026-12-06T21:47:44.624293Z [warning  ] Could not read the schedule's retention setting; falling back to config.yaml error='Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' schedule=auto-cleanup
+2026-12-06T21:47:44.624552Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=1095 retention_source=config.yaml
 PASSED
-tests/test_cleanup_schedule_retention.py::test_upgrade_does_not_shorten_retention_and_delete_data 2026-12-05T13:25:53.242472Z [warning  ] Cleanup schedule retention set back to retention.retention_days — it is shorter and was not saved by this version, so it may date from before cleanup schedules honoured their own value, and honouring it now could delete archives that version was keeping. Set it again in the Schedules page if the shorter retention is what you want; from then on it is kept. now_in_force=1095 schedule=auto-cleanup was_shown=200
+tests/test_cleanup_schedule_retention.py::test_upgrade_does_not_shorten_retention_and_delete_data 2026-12-06T21:47:44.628979Z [warning  ] Cleanup schedule retention set back to retention.retention_days — it is shorter and was not saved by this version, so it may date from before cleanup schedules honoured their own value, and honouring it now could delete archives that version was keeping. Set it again in the Schedules page if the shorter retention is what you want; from then on it is kept. now_in_force=1095 schedule=auto-cleanup was_shown=200
 PASSED
 tests/test_cleanup_schedule_retention.py::test_longer_stored_retention_is_kept_it_only_retains_more PASSED
 tests/test_cleanup_schedule_retention.py::test_equal_values_are_untouched PASSED
 tests/test_cleanup_schedule_retention.py::test_schedule_without_retention_is_untouched PASSED
-tests/test_cleanup_schedule_retention.py::test_retention_saved_from_the_ui_survives_a_restart 2026-12-05T13:25:53.263278Z [warning  ] Cleanup schedule retention set back to retention.retention_days — it is shorter and was not saved by this version, so it may date from before cleanup schedules honoured their own value, and honouring it now could delete archives that version was keeping. Set it again in the Schedules page if the shorter retention is what you want; from then on it is kept. now_in_force=1095 schedule=auto-cleanup was_shown=150
+tests/test_cleanup_schedule_retention.py::test_retention_saved_from_the_ui_survives_a_restart 2026-12-06T21:47:44.651926Z [warning  ] Cleanup schedule retention set back to retention.retention_days — it is shorter and was not saved by this version, so it may date from before cleanup schedules honoured their own value, and honouring it now could delete archives that version was keeping. Set it again in the Schedules page if the shorter retention is what you want; from then on it is kept. now_in_force=1095 schedule=auto-cleanup was_shown=150
 PASSED
-tests/test_cleanup_schedule_retention.py::test_retention_saved_through_the_api_survives_the_startup_reconciliation 2026-12-05T13:25:54.601400Z [info     ] Schedule registered            cron='0 4 1 * *' cron_aps=None name=auto-cleanup type=cleanup
+tests/test_cleanup_schedule_retention.py::test_retention_saved_through_the_api_survives_the_startup_reconciliation 2026-12-06T21:47:45.763330Z [info     ] Schedule registered            cron='0 4 1 * *' cron_aps=None name=auto-cleanup type=cleanup
 PASSED
 tests/test_clear_index_set_route.py::test_list_index_sets_route_returns_200 PASSED
 tests/test_clear_index_set_route.py::test_list_falls_back_to_stored_import_defaults PASSED
 tests/test_clear_index_set_route.py::test_masked_password_is_reconciled_not_sent_literally PASSED
 tests/test_clear_index_set_route.py::test_clear_requires_matching_confirmation PASSED
 tests/test_clear_index_set_route.py::test_clear_refuses_internal_index_set_by_id PASSED
-tests/test_clear_index_set_route.py::test_clear_happy_path_keeps_the_write_index 2026-12-05T13:26:06.772439Z [warning  ] Cleared index set before import deleted=1 failed=0 index_set=graylog kept_write_index=graylog_2
+tests/test_clear_index_set_route.py::test_clear_happy_path_keeps_the_write_index 2026-12-06T21:47:55.149091Z [warning  ] Cleared index set before import deleted=1 failed=0 index_set=graylog kept_write_index=graylog_2
 PASSED
 tests/test_clear_index_set_route.py::test_missing_index_set_id_is_a_400 PASSED
 tests/test_clear_index_set_route.py::test_endpoints_require_authentication PASSED
@@ -847,22 +847,22 @@ tests/test_datanode.py::test_missing_cert_file_is_a_clear_error PASSED
 tests/test_datanode.py::test_cert_expiry_is_read_with_the_stdlib PASSED
 tests/test_datanode.py::test_bundle_is_written_private_and_replaced_atomically PASSED
 tests/test_datanode.py::test_renewal_starts_a_third_of_the_lifetime_before_expiry PASSED
-tests/test_datanode.py::test_a_failed_renewal_keeps_the_working_certificate 2026-12-05T13:26:58.259075Z [warning  ] Data Node client certificate renewal failed error='Graylog down' server=g
+tests/test_datanode.py::test_a_failed_renewal_keeps_the_working_certificate 2026-12-06T21:48:34.911432Z [warning  ] Data Node client certificate renewal failed error='Graylog down' server=g
 PASSED
 tests/test_datanode.py::test_only_refusals_a_new_certificate_can_cure_trigger_a_reissue PASSED
 tests/test_datanode.py::test_only_certificate_blocks_are_picked_up_for_an_import_target PASSED
 tests/test_datanode.py::test_bulk_and_preflight_route_opensearch_calls_through_the_config PASSED
-tests/test_datanode.py::test_scheduled_os_run_falls_back_to_the_api_when_the_certificate_fails 2026-12-05T13:26:59.852570Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-08 13:26:59.852407' mode=opensearch server=g streams=None to='2026-12-05 13:26:59.852407'
-2026-12-05T13:26:59.852928Z [error    ] Data Node OpenSearch unusable — this scheduled run uses the Graylog API instead attempts=1 problem="Client error '403 Forbidden'" schedule=nightly server=g waited_sec=0
-2026-12-05T13:26:59.853219Z [info     ] No resume point found (API), using full range stream=None
-2026-12-05T13:26:59.853334Z [info     ] Scheduled export starting (API) streams=None time_from='2026-06-08 13:26:59.852407' time_to='2026-12-05 13:26:59.852407'
-2026-12-05T13:26:59.853490Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_datanode.py::test_scheduled_os_run_falls_back_to_the_api_when_the_certificate_fails 2026-12-06T21:48:37.186262Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-09 21:48:37.186137' mode=opensearch server=g streams=None to='2026-12-06 21:48:37.186137'
+2026-12-06T21:48:37.186696Z [error    ] Data Node OpenSearch unusable — this scheduled run uses the Graylog API instead attempts=1 problem="Client error '403 Forbidden'" schedule=nightly server=g waited_sec=0
+2026-12-06T21:48:37.187014Z [info     ] No resume point found (API), using full range stream=None
+2026-12-06T21:48:37.187168Z [info     ] Scheduled export starting (API) streams=None time_from='2026-06-09 21:48:37.186137' time_to='2026-12-06 21:48:37.186137'
+2026-12-06T21:48:37.187336Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
 tests/test_datanode.py::test_daily_renewal_job_is_registered PASSED
 tests/test_datanode.py::test_editing_a_server_keeps_its_data_node_certificate PASSED
 tests/test_datanode.py::test_connect_refuses_plain_http_and_unknown_servers PASSED
-tests/test_datanode.py::test_disconnect_asks_before_turning_os_schedules_into_api_runs 2026-12-05T13:27:02.960748Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=os-a type=export
-2026-12-05T13:27:03.030393Z [info     ] Data Node OpenSearch access removed errors=[] server=a
+tests/test_datanode.py::test_disconnect_asks_before_turning_os_schedules_into_api_runs 2026-12-06T21:48:41.000344Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=os-a type=export
+2026-12-06T21:48:41.063724Z [info     ] Data Node OpenSearch access removed errors=[] server=a
 PASSED
 tests/test_datanode.py::test_ui_unlocks_os_direct_and_bulk_only_with_data_node_access PASSED
 tests/test_datanode.py::test_connection_test_and_capacity_probes_keep_the_certificate PASSED
@@ -872,17 +872,17 @@ tests/test_datanode.py::test_server_names_that_would_share_a_certificate_are_ref
 tests/test_datanode.py::test_a_replaced_ca_is_cured_by_a_new_certificate_but_a_wrong_hostname_is_not PASSED
 tests/test_datanode.py::test_deleting_a_server_with_a_connected_data_node_is_refused PASSED
 tests/test_datanode.py::test_a_scheduled_run_whose_block_vanished_uses_the_api PASSED
-tests/test_datanode.py::test_an_unreachable_data_node_is_tried_again_after_1_2_and_5_minutes 2026-12-05T13:27:05.111602Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=1 problem='All connection attempts failed' server=g wait_sec=60
-2026-12-05T13:27:05.111847Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=2 problem='All connection attempts failed' server=g wait_sec=120
-2026-12-05T13:27:05.112014Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=3 problem='All connection attempts failed' server=g wait_sec=300
+tests/test_datanode.py::test_an_unreachable_data_node_is_tried_again_after_1_2_and_5_minutes 2026-12-06T21:48:43.547583Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=1 problem='All connection attempts failed' server=g wait_sec=60
+2026-12-06T21:48:43.547973Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=2 problem='All connection attempts failed' server=g wait_sec=120
+2026-12-06T21:48:43.548219Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=3 problem='All connection attempts failed' server=g wait_sec=300
 PASSED
-tests/test_datanode.py::test_the_first_success_ends_the_wait 2026-12-05T13:27:05.116320Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=1 problem=ConnectTimeout server=g wait_sec=60
-2026-12-05T13:27:05.116582Z [info     ] Data Node OpenSearch reachable again attempts=2 server=g waited_sec=60
+tests/test_datanode.py::test_the_first_success_ends_the_wait 2026-12-06T21:48:43.554113Z [warning  ] Data Node OpenSearch not reachable — trying again attempt=1 problem=ConnectTimeout server=g wait_sec=60
+2026-12-06T21:48:43.554327Z [info     ] Data Node OpenSearch reachable again attempts=2 server=g waited_sec=60
 PASSED
 tests/test_datanode.py::test_a_refused_certificate_is_not_waited_for PASSED
 tests/test_datanode.py::test_manual_runs_do_not_wait PASSED
 tests/test_datanode.py::test_the_fallback_notification_says_how_long_it_waited PASSED
-tests/test_db_rebuild.py::test_rebuild_dry_run 2026-12-05T13:27:06.135685Z [info     ] Would insert                   path=/tmp/tmpp819zxfo/archives/server1/2026/01/test.json.gz server=test time_from=2026-01-01T00:00:00Z
+tests/test_db_rebuild.py::test_rebuild_dry_run 2026-12-06T21:48:44.339795Z [info     ] Would insert                   path=/tmp/tmp4vfv2cni/archives/server1/2026/01/test.json.gz server=test time_from=2026-01-01T00:00:00Z
 PASSED
 tests/test_db_rebuild.py::test_rebuild_actual PASSED
 tests/test_db_rebuild.py::test_rebuild_skip_existing PASSED
@@ -893,94 +893,94 @@ tests/test_export_busy_visibility.py::test_trigger_export_refuses_a_busy_server 
 tests/test_export_busy_visibility.py::test_a_run_that_dies_before_the_exporter_still_leaves_a_row PASSED
 tests/test_export_busy_visibility.py::test_the_safety_net_does_not_overwrite_a_real_row PASSED
 tests/test_export_busy_visibility.py::test_the_safety_net_sanitises_secrets PASSED
-tests/test_export_busy_visibility.py::test_the_safety_net_never_raises 2026-12-05T13:27:11.331797Z [warning  ] Could not record an unstarted export job error='db down' job=x
+tests/test_export_busy_visibility.py::test_the_safety_net_never_raises 2026-12-06T21:48:48.738188Z [warning  ] Could not record an unstarted export job error='db down' job=x
 PASSED
-tests/test_export_cancel_paths.py::test_flag_cancel_mid_index_never_records_a_partial_hour 2026-12-05T13:27:12.957592Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:27:12.957918Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:27:12.958168Z [info     ] Found indices                  count=2 prefix=graylog
-2026-12-05T13:27:12.958316Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:27:12.958765Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:27:12.967333Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
-2026-12-05T13:27:12.968119Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:27:12.978917Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_flag_cancel_mid_index_nev0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:12.990399Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
-2026-12-05T13:27:12.999309Z [info     ] Export cancelled by user       job_id=job-1 records_kept=4
-2026-12-05T13:27:13.008908Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=4 skipped=0
-2026-12-05T13:27:13.009359Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
+tests/test_export_cancel_paths.py::test_flag_cancel_mid_index_never_records_a_partial_hour 2026-12-06T21:48:49.376347Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:48:49.376722Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:48:49.376987Z [info     ] Found indices                  count=2 prefix=graylog
+2026-12-06T21:48:49.377174Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:48:49.377690Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:48:49.389177Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
+2026-12-06T21:48:49.389704Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:48:49.413786Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_flag_cancel_mid_index_nev0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:49.440707Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
+2026-12-06T21:48:49.476374Z [info     ] Export cancelled by user       job_id=job-1 records_kept=4
+2026-12-06T21:48:49.503372Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=4 skipped=0
+2026-12-06T21:48:49.503680Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
 PASSED
-tests/test_export_cancel_paths.py::test_the_next_run_resumes_from_the_discarded_hour 2026-12-05T13:27:14.079108Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:27:14.079420Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:27:14.079575Z [info     ] Found indices                  count=2 prefix=graylog
-2026-12-05T13:27:14.079686Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:27:14.080173Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:27:14.096488Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
-2026-12-05T13:27:14.096986Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:27:14.139899Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_the_next_run_resumes_from0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:14.154273Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
-2026-12-05T13:27:14.167432Z [info     ] Export cancelled by user       job_id=job-1 records_kept=4
-2026-12-05T13:27:14.187630Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=4 skipped=0
-2026-12-05T13:27:14.190484Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
-2026-12-05T13:27:14.206832Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:27:14.207116Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:27:14.207245Z [info     ] Found indices                  count=2 prefix=graylog
-2026-12-05T13:27:14.207348Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:27:14.207754Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:27:14.220764Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
-2026-12-05T13:27:14.221581Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:27:14.222256Z [info     ] Excluding already-archived ranges from the scan docs_to_export=12 index=graylog_0 ranges_excluded=1
-2026-12-05T13:27:14.255211Z [info     ] Archive written (streaming)    messages=6 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_the_next_run_resumes_from0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T010000Z_20260701T020000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:14.267961Z [info     ] Chunk exported                 index=graylog_0 messages=6 time_from='2026-07-01 01:00:00'
-2026-12-05T13:27:14.283112Z [info     ] Archive written (streaming)    messages=2 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_the_next_run_resumes_from0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:14.308637Z [info     ] Chunk exported                 index=graylog_0 messages=2 time_from='2026-07-01 02:00:00'
-2026-12-05T13:27:14.320155Z [info     ] OpenSearch export completed    exported=1 job_id=job-2 messages=8 skipped=0
+tests/test_export_cancel_paths.py::test_the_next_run_resumes_from_the_discarded_hour 2026-12-06T21:48:50.394054Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:48:50.394423Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:48:50.394628Z [info     ] Found indices                  count=2 prefix=graylog
+2026-12-06T21:48:50.394778Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:48:50.395280Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:48:50.409926Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
+2026-12-06T21:48:50.410378Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:48:50.429726Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_the_next_run_resumes_from0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:50.444850Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
+2026-12-06T21:48:50.456117Z [info     ] Export cancelled by user       job_id=job-1 records_kept=4
+2026-12-06T21:48:50.466764Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=4 skipped=0
+2026-12-06T21:48:50.467165Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
+2026-12-06T21:48:50.488529Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:48:50.488813Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:48:50.489197Z [info     ] Found indices                  count=2 prefix=graylog
+2026-12-06T21:48:50.490113Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:48:50.490562Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:48:50.504358Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
+2026-12-06T21:48:50.504767Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:48:50.505262Z [info     ] Excluding already-archived ranges from the scan docs_to_export=12 index=graylog_0 ranges_excluded=1
+2026-12-06T21:48:50.535544Z [info     ] Archive written (streaming)    messages=6 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_the_next_run_resumes_from0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T010000Z_20260701T020000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:50.550983Z [info     ] Chunk exported                 index=graylog_0 messages=6 time_from='2026-07-01 01:00:00'
+2026-12-06T21:48:50.563167Z [info     ] Archive written (streaming)    messages=2 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_the_next_run_resumes_from0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:50.576776Z [info     ] Chunk exported                 index=graylog_0 messages=2 time_from='2026-07-01 02:00:00'
+2026-12-06T21:48:50.599590Z [info     ] OpenSearch export completed    exported=1 job_id=job-2 messages=8 skipped=0
 PASSED
-tests/test_export_cancel_paths.py::test_callback_cancel_mid_index_ends_cancelled 2026-12-05T13:27:15.669675Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:27:15.670047Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:27:15.670656Z [info     ] Found indices                  count=2 prefix=graylog
-2026-12-05T13:27:15.670838Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:27:15.671567Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:27:15.686191Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
-2026-12-05T13:27:15.686797Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:27:15.699044Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_callback_cancel_mid_index0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:15.714251Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
-2026-12-05T13:27:15.727973Z [info     ] Export cancelled by user       job_id=job-1 records_kept=4
-2026-12-05T13:27:15.749625Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=4 skipped=0
-2026-12-05T13:27:15.749873Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
+tests/test_export_cancel_paths.py::test_callback_cancel_mid_index_ends_cancelled 2026-12-06T21:48:51.802043Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:48:51.802359Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:48:51.802525Z [info     ] Found indices                  count=2 prefix=graylog
+2026-12-06T21:48:51.802651Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:48:51.803168Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:48:51.814541Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
+2026-12-06T21:48:51.815104Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:48:51.826355Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_callback_cancel_mid_index0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:51.835110Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
+2026-12-06T21:48:51.844404Z [info     ] Export cancelled by user       job_id=job-1 records_kept=4
+2026-12-06T21:48:51.852396Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=4 skipped=0
+2026-12-06T21:48:51.852709Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
 PASSED
-tests/test_export_cancel_paths.py::test_cancel_during_phase_a_count_loop_is_a_cancel_not_a_failure 2026-12-05T13:27:16.750038Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:27:16.750575Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:27:16.753789Z [info     ] Found indices                  count=2 prefix=graylog
-2026-12-05T13:27:16.754062Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:27:16.754524Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:27:16.770024Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
-2026-12-05T13:27:16.770424Z [info     ] Export cancelled by user       job_id=job-1 records_kept=0
-2026-12-05T13:27:16.792698Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=0 skipped=0
-2026-12-05T13:27:16.793385Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
+tests/test_export_cancel_paths.py::test_cancel_during_phase_a_count_loop_is_a_cancel_not_a_failure 2026-12-06T21:48:52.430658Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:48:52.431125Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:48:52.431298Z [info     ] Found indices                  count=2 prefix=graylog
+2026-12-06T21:48:52.431425Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:48:52.431984Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:48:52.442508Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
+2026-12-06T21:48:52.442902Z [info     ] Export cancelled by user       job_id=job-1 records_kept=0
+2026-12-06T21:48:52.459432Z [info     ] OpenSearch export cancelled    exported=0 job_id=job-1 messages=0 skipped=0
+2026-12-06T21:48:52.459742Z [info     ] Completion notification skipped — run was cancelled job_id=job-1
 PASSED
-tests/test_export_cancel_paths.py::test_a_normal_run_is_unaffected 2026-12-05T13:27:17.683397Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
-2026-12-05T13:27:17.683689Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:27:17.683838Z [info     ] Found indices                  count=2 prefix=graylog
-2026-12-05T13:27:17.683962Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:27:17.684450Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
-2026-12-05T13:27:17.692164Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
-2026-12-05T13:27:17.692740Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:27:17.704161Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_a_normal_run_is_unaffecte0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:17.711519Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
-2026-12-05T13:27:17.724610Z [info     ] Archive written (streaming)    messages=6 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_a_normal_run_is_unaffecte0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T010000Z_20260701T020000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:17.730978Z [info     ] Chunk exported                 index=graylog_0 messages=6 time_from='2026-07-01 01:00:00'
-2026-12-05T13:27:17.770215Z [info     ] Archive written (streaming)    messages=2 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_a_normal_run_is_unaffecte0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:17.785506Z [info     ] Chunk exported                 index=graylog_0 messages=2 time_from='2026-07-01 02:00:00'
-2026-12-05T13:27:17.792513Z [info     ] OpenSearch export completed    exported=1 job_id=job-1 messages=12 skipped=0
+tests/test_export_cancel_paths.py::test_a_normal_run_is_unaffected 2026-12-06T21:48:53.322711Z [info     ] Index sets resolved for export covered=1 prefixes=['graylog'] skipped=[]
+2026-12-06T21:48:53.323020Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:48:53.323197Z [info     ] Found indices                  count=2 prefix=graylog
+2026-12-06T21:48:53.323328Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:48:53.323932Z [info     ] Index time range               docs=12 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 02:59:59' index=graylog_0
+2026-12-06T21:48:53.331077Z [info     ] Export plan built              grand_total_docs=12 indices=1 prefixes=1
+2026-12-06T21:48:53.331688Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:48:53.361971Z [info     ] Archive written (streaming)    messages=4 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_a_normal_run_is_unaffecte0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:53.374288Z [info     ] Chunk exported                 index=graylog_0 messages=4 time_from='2026-07-01 00:00:00'
+2026-12-06T21:48:53.408677Z [info     ] Archive written (streaming)    messages=6 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_a_normal_run_is_unaffecte0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T010000Z_20260701T020000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:53.425713Z [info     ] Chunk exported                 index=graylog_0 messages=6 time_from='2026-07-01 01:00:00'
+2026-12-06T21:48:53.446306Z [info     ] Archive written (streaming)    messages=2 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_a_normal_run_is_unaffecte0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:53.474932Z [info     ] Chunk exported                 index=graylog_0 messages=2 time_from='2026-07-01 02:00:00'
+2026-12-06T21:48:53.501247Z [info     ] OpenSearch export completed    exported=1 job_id=job-1 messages=12 skipped=0
 PASSED
-tests/test_export_cancel_paths.py::test_api_flag_cancel_inside_a_chunk_stops_and_ends_cancelled 2026-12-05T13:27:18.576365Z [info     ] Export started                 chunks=1 job_id=job-api time_from='2026-07-01 00:00:00' time_to='2026-07-01 01:00:00'
-2026-12-05T13:27:18.587469Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 01:00:00' total=6
-2026-12-05T13:27:18.601253Z [info     ] Export cancelled by user       job_id=job-api records_kept=0
-2026-12-05T13:27:18.614671Z [info     ] Export cancelled               chunks_exported=0 chunks_skipped=0 job_id=job-api messages_total=0
-2026-12-05T13:27:18.614965Z [info     ] Completion notification skipped — run was cancelled job_id=job-api
+tests/test_export_cancel_paths.py::test_api_flag_cancel_inside_a_chunk_stops_and_ends_cancelled 2026-12-06T21:48:54.120784Z [info     ] Export started                 chunks=1 job_id=job-api time_from='2026-07-01 00:00:00' time_to='2026-07-01 01:00:00'
+2026-12-06T21:48:54.129855Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 01:00:00' total=6
+2026-12-06T21:48:54.147485Z [info     ] Export cancelled by user       job_id=job-api records_kept=0
+2026-12-06T21:48:54.156165Z [info     ] Export cancelled               chunks_exported=0 chunks_skipped=0 job_id=job-api messages_total=0
+2026-12-06T21:48:54.156448Z [info     ] Completion notification skipped — run was cancelled job_id=job-api
 PASSED
-tests/test_export_cancel_paths.py::test_backpressure_pause_honours_cancel 2026-12-05T13:27:18.621511Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 99%']
-2026-12-05T13:27:18.632527Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
-2026-12-05T13:27:18.644688Z [info     ] export cancelled during backpressure pause waited_sec=0.02
+tests/test_export_cancel_paths.py::test_backpressure_pause_honours_cancel 2026-12-06T21:48:54.164565Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 99%']
+2026-12-06T21:48:54.175281Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+2026-12-06T21:48:54.185993Z [info     ] export cancelled during backpressure pause waited_sec=0.02
 PASSED
 tests/test_export_cancel_paths.py::test_backpressure_emit_reraises_a_cancel_from_the_callback PASSED
 tests/test_export_cancel_registry.py::test_registry_round_trip PASSED
@@ -1003,107 +1003,107 @@ tests/test_export_cancel_reporting.py::test_both_export_modes_apply_the_same_rul
 tests/test_export_gap_refill.py::test_find_gaps_returns_only_holes_between_archives PASSED
 tests/test_export_gap_refill.py::test_find_gaps_ignores_time_before_the_first_archive_and_clips PASSED
 tests/test_export_gap_refill.py::test_find_gaps_counts_archives_of_any_stream_and_only_this_server PASSED
-tests/test_export_gap_refill.py::test_refill_windows_are_exported_first_in_the_same_job 2026-12-05T13:27:22.126716Z [info     ] Export started                 chunks=3 job_id=j1 time_from='2026-07-01 05:00:00' time_to='2026-07-01 07:00:00'
-2026-12-05T13:27:22.149706Z [info     ] Total records to export        streams=None time_from='2026-07-01 05:00:00' time_to='2026-07-01 07:00:00' total=3
-2026-12-05T13:27:22.170533Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_refill_windows_are_export0/arch/s1/all/2026/07/01/s1_all_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:22.211807Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_refill_windows_are_export0/arch/s1/all/2026/07/01/s1_all_20260701T050000Z_20260701T060000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:22.243497Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_refill_windows_are_export0/arch/s1/all/2026/07/01/s1_all_20260701T060000Z_20260701T070000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:22.269081Z [info     ] Export completed               chunks_exported=3 chunks_skipped=0 job_id=j1 messages_total=3
+tests/test_export_gap_refill.py::test_refill_windows_are_exported_first_in_the_same_job 2026-12-06T21:48:56.621443Z [info     ] Export started                 chunks=3 job_id=j1 time_from='2026-07-01 05:00:00' time_to='2026-07-01 07:00:00'
+2026-12-06T21:48:56.631248Z [info     ] Total records to export        streams=None time_from='2026-07-01 05:00:00' time_to='2026-07-01 07:00:00' total=3
+2026-12-06T21:48:56.648836Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_refill_windows_are_export0/arch/s1/all/2026/07/01/s1_all_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:56.669956Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_refill_windows_are_export0/arch/s1/all/2026/07/01/s1_all_20260701T050000Z_20260701T060000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:56.703810Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_refill_windows_are_export0/arch/s1/all/2026/07/01/s1_all_20260701T060000Z_20260701T070000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:56.743315Z [info     ] Export completed               chunks_exported=3 chunks_skipped=0 job_id=j1 messages_total=3
 PASSED
-tests/test_export_gap_refill.py::test_refill_with_no_new_range_still_runs 2026-12-05T13:27:22.981634Z [info     ] Export started                 chunks=1 job_id=j2 time_from='2026-07-01 05:00:00' time_to='2026-07-01 05:00:00'
-2026-12-05T13:27:22.987549Z [info     ] Total records to export        streams=None time_from='2026-07-01 05:00:00' time_to='2026-07-01 05:00:00' total=1
-2026-12-05T13:27:22.996296Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_refill_with_no_new_range_0/arch/s1/all/2026/07/01/s1_all_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:23.013187Z [info     ] Export completed               chunks_exported=1 chunks_skipped=0 job_id=j2 messages_total=1
+tests/test_export_gap_refill.py::test_refill_with_no_new_range_still_runs 2026-12-06T21:48:57.304697Z [info     ] Export started                 chunks=1 job_id=j2 time_from='2026-07-01 05:00:00' time_to='2026-07-01 05:00:00'
+2026-12-06T21:48:57.310282Z [info     ] Total records to export        streams=None time_from='2026-07-01 05:00:00' time_to='2026-07-01 05:00:00' total=1
+2026-12-06T21:48:57.321101Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_refill_with_no_new_range_0/arch/s1/all/2026/07/01/s1_all_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:57.334123Z [info     ] Export completed               chunks_exported=1 chunks_skipped=0 job_id=j2 messages_total=1
 PASSED
-tests/test_export_gap_refill.py::test_a_failed_chunk_says_what_failed_and_is_refilled_by_the_next_run 2026-12-05T13:27:23.791818Z [info     ] Export started                 chunks=3 job_id=j3 time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00'
-2026-12-05T13:27:23.804596Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00' total=3
-2026-12-05T13:27:23.830417Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_a_failed_chunk_says_what_0/arch/s1/all/2026/07/01/s1_all_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:23.843120Z [error    ] Chunk 2 failed: ReadTimeout    chunk_from='2026-07-01 01:00:00'
-2026-12-05T13:27:23.894224Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_a_failed_chunk_says_what_0/arch/s1/all/2026/07/01/s1_all_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:23.936956Z [info     ] Export completed               chunks_exported=2 chunks_skipped=0 job_id=j3 messages_total=2
-2026-12-05T13:27:23.948861Z [info     ] Export started                 chunks=1 job_id=j4 time_from='2026-07-01 03:00:00' time_to='2026-07-01 03:00:00'
-2026-12-05T13:27:23.955590Z [info     ] Total records to export        streams=None time_from='2026-07-01 03:00:00' time_to='2026-07-01 03:00:00' total=1
-2026-12-05T13:27:23.971394Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_a_failed_chunk_says_what_0/arch/s1/all/2026/07/01/s1_all_20260701T010000Z_20260701T020000Z_001.json.gz size_mb=0.00
-2026-12-05T13:27:23.991718Z [info     ] Export completed               chunks_exported=1 chunks_skipped=0 job_id=j4 messages_total=1
+tests/test_export_gap_refill.py::test_a_failed_chunk_says_what_failed_and_is_refilled_by_the_next_run 2026-12-06T21:48:58.019079Z [info     ] Export started                 chunks=3 job_id=j3 time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00'
+2026-12-06T21:48:58.031825Z [info     ] Total records to export        streams=None time_from='2026-07-01 00:00:00' time_to='2026-07-01 03:00:00' total=3
+2026-12-06T21:48:58.043343Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_a_failed_chunk_says_what_0/arch/s1/all/2026/07/01/s1_all_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:58.056378Z [error    ] Chunk 2 failed: ReadTimeout    chunk_from='2026-07-01 01:00:00'
+2026-12-06T21:48:58.075063Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_a_failed_chunk_says_what_0/arch/s1/all/2026/07/01/s1_all_20260701T020000Z_20260701T030000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:58.102859Z [info     ] Export completed               chunks_exported=2 chunks_skipped=0 job_id=j3 messages_total=2
+2026-12-06T21:48:58.112364Z [info     ] Export started                 chunks=1 job_id=j4 time_from='2026-07-01 03:00:00' time_to='2026-07-01 03:00:00'
+2026-12-06T21:48:58.118256Z [info     ] Total records to export        streams=None time_from='2026-07-01 03:00:00' time_to='2026-07-01 03:00:00' total=1
+2026-12-06T21:48:58.129735Z [info     ] Archive written (streaming)    messages=1 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_a_failed_chunk_says_what_0/arch/s1/all/2026/07/01/s1_all_20260701T010000Z_20260701T020000Z_001.json.gz size_mb=0.00
+2026-12-06T21:48:58.144059Z [info     ] Export completed               chunks_exported=1 chunks_skipped=0 job_id=j4 messages_total=1
 PASSED
 tests/test_export_gap_refill.py::test_exc_text_never_empty PASSED
-tests/test_export_gap_refill.py::test_scheduled_api_run_passes_the_holes_behind_the_resume_point 2026-12-05T13:27:24.829644Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-08 13:27:24.829546' mode=api server=s1 streams=None to='2026-12-05 13:27:24.829546'
-2026-12-05T13:27:24.831451Z [info     ] Resume point (API)             resume='2026-12-05 11:00:00' stream=None
-2026-12-05T13:27:24.831781Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-12-04 17:00:00..2026-12-04 18:00:00']
-2026-12-05T13:27:24.831961Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-05 11:00:00' time_to='2026-12-05 13:27:24.829546'
-2026-12-05T13:27:24.832206Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_export_gap_refill.py::test_scheduled_api_run_passes_the_holes_behind_the_resume_point 2026-12-06T21:48:58.726582Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-09 21:48:58.726419' mode=api server=s1 streams=None to='2026-12-06 21:48:58.726419'
+2026-12-06T21:48:58.728976Z [info     ] Resume point (API)             resume='2026-12-06 19:00:00' stream=None
+2026-12-06T21:48:58.729207Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-12-06 01:00:00..2026-12-06 02:00:00']
+2026-12-06T21:48:58.729310Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-06 19:00:00' time_to='2026-12-06 21:48:58.726419'
+2026-12-06T21:48:58.729417Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
-tests/test_export_gap_refill.py::test_a_hole_reaching_back_past_the_lookback_is_cut_at_its_edge 2026-12-05T13:27:26.326066Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-08 13:27:26.325951' mode=api server=s1 streams=None to='2026-12-05 13:27:26.325951'
-2026-12-05T13:27:26.327679Z [info     ] Resume point (API)             resume='2026-12-05 11:00:00' stream=None
-2026-12-05T13:27:26.327971Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-11-28 13:27:26.325951..2026-12-04 07:00:00']
-2026-12-05T13:27:26.328160Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-05 11:00:00' time_to='2026-12-05 13:27:26.325951'
-2026-12-05T13:27:26.328297Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_export_gap_refill.py::test_a_hole_reaching_back_past_the_lookback_is_cut_at_its_edge 2026-12-06T21:48:59.267863Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-09 21:48:59.267713' mode=api server=s1 streams=None to='2026-12-06 21:48:59.267713'
+2026-12-06T21:48:59.269570Z [info     ] Resume point (API)             resume='2026-12-06 19:00:00' stream=None
+2026-12-06T21:48:59.269824Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-11-29 21:48:59.267713..2026-12-05 15:00:00']
+2026-12-06T21:48:59.270036Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-06 19:00:00' time_to='2026-12-06 21:48:59.267713'
+2026-12-06T21:48:59.270209Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
-tests/test_export_gap_refill.py::test_the_schedule_window_bounds_the_lookback_too 2026-12-05T13:27:27.244187Z [info     ] Scheduled export config        days=1 index_set=None initial_from='2026-12-04 13:27:27.243873' mode=api server=s1 streams=None to='2026-12-05 13:27:27.243873'
-2026-12-05T13:27:27.247298Z [info     ] Resume point (API)             resume='2026-12-05 11:00:00' stream=None
-2026-12-05T13:27:27.247533Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-12-04 13:27:27.243873..2026-12-05 03:00:00']
-2026-12-05T13:27:27.247654Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-05 11:00:00' time_to='2026-12-05 13:27:27.243873'
-2026-12-05T13:27:27.247768Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_export_gap_refill.py::test_the_schedule_window_bounds_the_lookback_too 2026-12-06T21:48:59.945083Z [info     ] Scheduled export config        days=1 index_set=None initial_from='2026-12-05 21:48:59.944939' mode=api server=s1 streams=None to='2026-12-06 21:48:59.944939'
+2026-12-06T21:48:59.946771Z [info     ] Resume point (API)             resume='2026-12-06 19:00:00' stream=None
+2026-12-06T21:48:59.947031Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-12-05 21:48:59.944939..2026-12-06 11:00:00']
+2026-12-06T21:48:59.947215Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-06 19:00:00' time_to='2026-12-06 21:48:59.944939'
+2026-12-06T21:48:59.947403Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
-tests/test_export_gap_refill.py::test_scheduled_api_run_refills_even_when_nothing_new 2026-12-05T13:27:28.533273Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-08 13:27:28.533151' mode=api server=s1 streams=None to='2026-12-05 13:27:28.533151'
-2026-12-05T13:27:28.534876Z [info     ] Resume point (API)             resume='2026-12-05 14:27:28' stream=None
-2026-12-05T13:27:28.535084Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-12-05 08:27:28..2026-12-05 09:27:28']
-2026-12-05T13:27:28.535234Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-05 14:27:28' time_to='2026-12-05 13:27:28.533151'
-2026-12-05T13:27:28.535376Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_export_gap_refill.py::test_scheduled_api_run_refills_even_when_nothing_new 2026-12-06T21:49:00.569620Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-09 21:49:00.569463' mode=api server=s1 streams=None to='2026-12-06 21:49:00.569463'
+2026-12-06T21:49:00.571570Z [info     ] Resume point (API)             resume='2026-12-06 22:49:00' stream=None
+2026-12-06T21:49:00.571929Z [info     ] Refilling gaps left by earlier runs gaps=1 windows=['2026-12-06 16:49:00..2026-12-06 17:49:00']
+2026-12-06T21:49:00.572205Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-06 22:49:00' time_to='2026-12-06 21:49:00.569463'
+2026-12-06T21:49:00.572391Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
-tests/test_export_gap_refill.py::test_gap_refill_off_keeps_the_old_behaviour 2026-12-05T13:27:29.348602Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-08 13:27:29.348465' mode=api server=s1 streams=None to='2026-12-05 13:27:29.348465'
-2026-12-05T13:27:29.349942Z [info     ] Resume point (API)             resume='2026-12-05 11:00:00' stream=None
-2026-12-05T13:27:29.350217Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-05 11:00:00' time_to='2026-12-05 13:27:29.348465'
-2026-12-05T13:27:29.350398Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_export_gap_refill.py::test_gap_refill_off_keeps_the_old_behaviour 2026-12-06T21:49:01.141554Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-09 21:49:01.141408' mode=api server=s1 streams=None to='2026-12-06 21:49:01.141408'
+2026-12-06T21:49:01.142980Z [info     ] Resume point (API)             resume='2026-12-06 19:00:00' stream=None
+2026-12-06T21:49:01.143239Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-06 19:00:00' time_to='2026-12-06 21:49:01.141408'
+2026-12-06T21:49:01.143475Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
-tests/test_export_gap_refill.py::test_no_holes_means_the_same_call_as_before 2026-12-05T13:27:30.489264Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-08 13:27:30.489051' mode=api server=s1 streams=None to='2026-12-05 13:27:30.489051'
-2026-12-05T13:27:30.491588Z [info     ] Resume point (API)             resume='2026-12-05 11:00:00' stream=None
-2026-12-05T13:27:30.491782Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-05 11:00:00' time_to='2026-12-05 13:27:30.489051'
-2026-12-05T13:27:30.491915Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
+tests/test_export_gap_refill.py::test_no_holes_means_the_same_call_as_before 2026-12-06T21:49:01.858414Z [info     ] Scheduled export config        days=180 index_set=None initial_from='2026-06-09 21:49:01.858281' mode=api server=s1 streams=None to='2026-12-06 21:49:01.858281'
+2026-12-06T21:49:01.860585Z [info     ] Resume point (API)             resume='2026-12-06 19:00:00' stream=None
+2026-12-06T21:49:01.860733Z [info     ] Scheduled export starting (API) streams=None time_from='2026-12-06 19:00:00' time_to='2026-12-06 21:49:01.858281'
+2026-12-06T21:49:01.860837Z [info     ] Scheduled export completed     chunks=0 index_sets_skipped=[] messages=0 skipped=0
 PASSED
-tests/test_export_gap_refill.py::test_run_now_uses_the_same_plan_and_refills 2026-12-05T13:27:31.636937Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:27:31.682108Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:27:31.700036Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:27:31.700845Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:27:31.701413Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:27:31.701855Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:27:31.707096Z [info     ] Scheduler started             
-2026-12-05T13:27:31.817727Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1'] port=8991
-2026-12-05T13:27:31.898617Z [warning  ] Resource cache refresh failed - audit target names will be stale error='All connection attempts failed'
-2026-12-05T13:27:31.977860Z [warning  ] Token cache refresh failed - token users will fall back to IP resolution error='All connection attempts failed'
-2026-12-05T13:27:32.160932Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=exp type=export
-2026-12-05T13:27:32.307116Z [info     ] API Audit listener stopped    
-2026-12-05T13:27:32.308222Z [info     ] Scheduler stopped             
+tests/test_export_gap_refill.py::test_run_now_uses_the_same_plan_and_refills 2026-12-06T21:49:02.671562Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:49:02.678746Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:49:02.694342Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:49:02.695240Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:49:02.695930Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:49:02.696589Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:49:02.700503Z [info     ] Scheduler started             
+2026-12-06T21:49:02.803759Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1'] port=8991
+2026-12-06T21:49:02.913037Z [warning  ] Resource cache refresh failed - audit target names will be stale error='All connection attempts failed'
+2026-12-06T21:49:02.999468Z [warning  ] Token cache refresh failed - token users will fall back to IP resolution error='All connection attempts failed'
+2026-12-06T21:49:03.143914Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=exp type=export
+2026-12-06T21:49:03.286447Z [info     ] API Audit listener stopped    
+2026-12-06T21:49:03.287352Z [info     ] Scheduler stopped             
 PASSED
-tests/test_export_pagination.py::test_deep_pagination_no_same_ms_loss_or_dup 2026-12-05T13:27:32.338048Z [info     ] Total messages to fetch        total=6
-2026-12-05T13:27:32.339010Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=4 new_from='2024-01-01 00:00:00.003000' old_from='2024-01-01 00:00:00'
+tests/test_export_pagination.py::test_deep_pagination_no_same_ms_loss_or_dup 2026-12-06T21:49:03.309192Z [info     ] Total messages to fetch        total=6
+2026-12-06T21:49:03.310122Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=4 new_from='2024-01-01 00:00:00.003000' old_from='2024-01-01 00:00:00'
 PASSED
-tests/test_export_pagination.py::test_deep_pagination_multiple_windows 2026-12-05T13:27:32.347071Z [info     ] Total messages to fetch        total=30
-2026-12-05T13:27:32.349219Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=6 new_from='2024-01-01 00:00:00.005000' old_from='2024-01-01 00:00:00'
-2026-12-05T13:27:32.351614Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=11 new_from='2024-01-01 00:00:00.010000' old_from='2024-01-01 00:00:00.005000'
-2026-12-05T13:27:32.355024Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=16 new_from='2024-01-01 00:00:00.015000' old_from='2024-01-01 00:00:00.010000'
-2026-12-05T13:27:32.357160Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=21 new_from='2024-01-01 00:00:00.020000' old_from='2024-01-01 00:00:00.015000'
-2026-12-05T13:27:32.359750Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=26 new_from='2024-01-01 00:00:00.025000' old_from='2024-01-01 00:00:00.020000'
+tests/test_export_pagination.py::test_deep_pagination_multiple_windows 2026-12-06T21:49:03.316402Z [info     ] Total messages to fetch        total=30
+2026-12-06T21:49:03.318557Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=6 new_from='2024-01-01 00:00:00.005000' old_from='2024-01-01 00:00:00'
+2026-12-06T21:49:03.320718Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=11 new_from='2024-01-01 00:00:00.010000' old_from='2024-01-01 00:00:00.005000'
+2026-12-06T21:49:03.322827Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=16 new_from='2024-01-01 00:00:00.015000' old_from='2024-01-01 00:00:00.010000'
+2026-12-06T21:49:03.325288Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=21 new_from='2024-01-01 00:00:00.020000' old_from='2024-01-01 00:00:00.015000'
+2026-12-06T21:49:03.328285Z [info     ] Advancing time window for deep pagination carry=1 fetched_so_far=26 new_from='2024-01-01 00:00:00.025000' old_from='2024-01-01 00:00:00.020000'
 PASSED
-tests/test_export_pagination.py::test_pagination_raises_on_unsplittable_ms 2026-12-05T13:27:32.367083Z [info     ] Total messages to fetch        total=10
-2026-12-05T13:27:32.369107Z [warning  ] Single-millisecond overflow during API export: more than 4 messages share 2024-01-01T00:00:00.000Z; Graylog's REST API cannot page past it. Kept the first 4, skipping the rest of this millisecond and continuing. Re-run this window in OpenSearch Direct mode to capture them all.
+tests/test_export_pagination.py::test_pagination_raises_on_unsplittable_ms 2026-12-06T21:49:03.335475Z [info     ] Total messages to fetch        total=10
+2026-12-06T21:49:03.337175Z [warning  ] Single-millisecond overflow during API export: more than 4 messages share 2024-01-01T00:00:00.000Z; Graylog's REST API cannot page past it. Kept the first 4, skipping the rest of this millisecond and continuing. Re-run this window in OpenSearch Direct mode to capture them all.
 PASSED
-tests/test_export_pagination.py::test_overflow_ms_does_not_lose_messages_after_it 2026-12-05T13:27:32.375456Z [info     ] Total messages to fetch        total=12
-2026-12-05T13:27:32.377678Z [warning  ] Single-millisecond overflow during API export: more than 4 messages share 2024-01-01T00:00:00.000Z; Graylog's REST API cannot page past it. Kept the first 4, skipping the rest of this millisecond and continuing. Re-run this window in OpenSearch Direct mode to capture them all.
+tests/test_export_pagination.py::test_overflow_ms_does_not_lose_messages_after_it 2026-12-06T21:49:03.342493Z [info     ] Total messages to fetch        total=12
+2026-12-06T21:49:03.344471Z [warning  ] Single-millisecond overflow during API export: more than 4 messages share 2024-01-01T00:00:00.000Z; Graylog's REST API cannot page past it. Kept the first 4, skipping the rest of this millisecond and continuing. Re-run this window in OpenSearch Direct mode to capture them all.
 PASSED
 tests/test_export_pagination.py::test_fmt_ts_millisecond_precision PASSED
 tests/test_export_pagination.py::test_parse_timestamp_robust_fallback PASSED
-tests/test_export_pagination.py::test_transient_5xx_fails_over_to_next_host 2026-12-05T13:27:32.401206Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=1 status=503 wait=1
-2026-12-05T13:27:32.406746Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=2 status=503 wait=2
-2026-12-05T13:27:32.411379Z [warning  ] Transient errors exhausted, failing over to next host host=http://host0:9200 status=503
-2026-12-05T13:27:32.413929Z [info     ] Failover to host               host=http://host1:9200
+tests/test_export_pagination.py::test_transient_5xx_fails_over_to_next_host 2026-12-06T21:49:03.361747Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=1 status=503 wait=1
+2026-12-06T21:49:03.366643Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=2 status=503 wait=2
+2026-12-06T21:49:03.370158Z [warning  ] Transient errors exhausted, failing over to next host host=http://host0:9200 status=503
+2026-12-06T21:49:03.372066Z [info     ] Failover to host               host=http://host1:9200
 PASSED
-tests/test_export_pagination.py::test_all_hosts_transient_raises 2026-12-05T13:27:32.429117Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=1 status=503 wait=1
-2026-12-05T13:27:32.432944Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=2 status=503 wait=2
-2026-12-05T13:27:32.434015Z [warning  ] Transient errors exhausted, failing over to next host host=http://host0:9200 status=503
-2026-12-05T13:27:32.434932Z [warning  ] Transient error, retrying      host=http://host1:9200 retry=1 status=503 wait=1
-2026-12-05T13:27:32.435456Z [warning  ] Transient error, retrying      host=http://host1:9200 retry=2 status=503 wait=2
-2026-12-05T13:27:32.435838Z [warning  ] Transient errors exhausted, failing over to next host host=http://host1:9200 status=503
+tests/test_export_pagination.py::test_all_hosts_transient_raises 2026-12-06T21:49:03.384585Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=1 status=503 wait=1
+2026-12-06T21:49:03.387230Z [warning  ] Transient error, retrying      host=http://host0:9200 retry=2 status=503 wait=2
+2026-12-06T21:49:03.387553Z [warning  ] Transient errors exhausted, failing over to next host host=http://host0:9200 status=503
+2026-12-06T21:49:03.387752Z [warning  ] Transient error, retrying      host=http://host1:9200 retry=1 status=503 wait=1
+2026-12-06T21:49:03.388073Z [warning  ] Transient error, retrying      host=http://host1:9200 retry=2 status=503 wait=2
+2026-12-06T21:49:03.388320Z [warning  ] Transient errors exhausted, failing over to next host host=http://host1:9200 status=503
 PASSED
 tests/test_export_pagination.py::test_non_transient_4xx_raises_immediately PASSED
 tests/test_export_pagination.py::test_scan_never_terminates_on_a_stale_count PASSED
@@ -1132,27 +1132,27 @@ tests/test_fast_paths_equivalence.py::test_gelf_timestamp_identical_to_the_old_p
 tests/test_fast_paths_equivalence.py::test_os_parse_ts_identical_to_the_old_parser PASSED
 tests/test_fast_paths_equivalence.py::test_field_types_identical_to_isinstance_chain PASSED
 tests/test_fast_paths_equivalence.py::test_reused_encoder_writes_the_same_bytes PASSED
-tests/test_fast_paths_equivalence.py::test_gelf_send_delivers_every_message 2026-12-05T13:27:40.732785Z [info     ] GELF TCP connected             host=127.0.0.1 port=38121
-2026-12-05T13:27:40.973914Z [info     ] GELF TCP disconnected          messages_sent=5000
+tests/test_fast_paths_equivalence.py::test_gelf_send_delivers_every_message 2026-12-06T21:49:09.635684Z [info     ] GELF TCP connected             host=127.0.0.1 port=45533
+2026-12-06T21:49:09.914685Z [info     ] GELF TCP disconnected          messages_sent=5000
 PASSED
-tests/test_fast_paths_equivalence.py::test_gelf_closed_connection_is_detected_not_silently_dropped 2026-12-05T13:27:41.184051Z [info     ] GELF TCP connected             host=127.0.0.1 port=37667
+tests/test_fast_paths_equivalence.py::test_gelf_closed_connection_is_detected_not_silently_dropped 2026-12-06T21:49:10.123396Z [info     ] GELF TCP connected             host=127.0.0.1 port=41201
 PASSED
-tests/test_fast_paths_equivalence.py::test_gelf_reset_by_the_target_is_noticed_and_counted 2026-12-05T13:27:41.207833Z [info     ] GELF TCP connected             host=127.0.0.1 port=57601
-2026-12-05T13:27:41.652901Z [error    ] Failed to send GELF message    error='[Errno 104] Connection reset by peer' sent=3003
-2026-12-05T13:27:41.653180Z [info     ] GELF TCP disconnected          messages_sent=3003
-2026-12-05T13:27:41.654711Z [info     ] GELF TCP connected             host=127.0.0.1 port=57601
-2026-12-05T13:27:41.655512Z [warning  ] GELF connection lost and re-established; messages in transit at that moment may not have reached the target reconnects=1 sent=3004
-2026-12-05T13:27:43.166766Z [info     ] GELF TCP disconnected          messages_sent=12000
+tests/test_fast_paths_equivalence.py::test_gelf_reset_by_the_target_is_noticed_and_counted 2026-12-06T21:49:10.164783Z [info     ] GELF TCP connected             host=127.0.0.1 port=39907
+2026-12-06T21:49:10.678838Z [error    ] Failed to send GELF message    error='[Errno 104] Connection reset by peer' sent=3034
+2026-12-06T21:49:10.679208Z [info     ] GELF TCP disconnected          messages_sent=3034
+2026-12-06T21:49:10.681030Z [info     ] GELF TCP connected             host=127.0.0.1 port=39907
+2026-12-06T21:49:10.681861Z [warning  ] GELF connection lost and re-established; messages in transit at that moment may not have reached the target reconnects=1 sent=3035
+2026-12-06T21:49:12.152937Z [info     ] GELF TCP disconnected          messages_sent=12000
 PASSED
-tests/test_fast_paths_equivalence.py::test_import_without_reconnect_is_verified 2026-12-05T13:27:44.588393Z [info     ] Import started                 archives=1 job_id=j1 total_messages=40
-2026-12-05T13:27:44.588693Z [info     ] Preflight passed               duration=0.0s fields=0 fixed=0 rotated=False
-2026-12-05T13:27:44.618922Z [info     ] Reconciliation OK: 0 indexer failures — all messages verified at destination failures_after=0 failures_before=0 indexed=40 sent=40
-2026-12-05T13:27:44.627976Z [info     ] Import completed               archives=1 job_id=j1 messages=40
+tests/test_fast_paths_equivalence.py::test_import_without_reconnect_is_verified 2026-12-06T21:49:13.286627Z [info     ] Import started                 archives=1 job_id=j1 total_messages=40
+2026-12-06T21:49:13.287008Z [info     ] Preflight passed               duration=0.0s fields=0 fixed=0 rotated=False
+2026-12-06T21:49:13.317655Z [info     ] Reconciliation OK: 0 indexer failures — all messages verified at destination failures_after=0 failures_before=0 indexed=40 sent=40
+2026-12-06T21:49:13.326957Z [info     ] Import completed               archives=1 job_id=j1 messages=40
 PASSED
-tests/test_fast_paths_equivalence.py::test_import_with_a_gelf_reconnect_is_not_called_verified 2026-12-05T13:27:45.278929Z [info     ] Import started                 archives=1 job_id=j1 total_messages=40
-2026-12-05T13:27:45.279271Z [info     ] Preflight passed               duration=0.0s fields=0 fixed=0 rotated=False
-2026-12-05T13:27:45.310586Z [warning  ] The GELF connection to the target was lost 1 time(s) and re-established during this import. Messages that were in transit at that moment may not have reached Graylog, and TCP cannot tell which, so this run is NOT verified even with 0 indexer failures. Check the message count in Graylog for this time range, or re-import with Bulk mode (it de-duplicates by message id). reconnects=1
-2026-12-05T13:27:45.317594Z [info     ] Import completed               archives=1 job_id=j1 messages=40
+tests/test_fast_paths_equivalence.py::test_import_with_a_gelf_reconnect_is_not_called_verified 2026-12-06T21:49:14.215198Z [info     ] Import started                 archives=1 job_id=j1 total_messages=40
+2026-12-06T21:49:14.215524Z [info     ] Preflight passed               duration=0.0s fields=0 fixed=0 rotated=False
+2026-12-06T21:49:14.248195Z [warning  ] The GELF connection to the target was lost 1 time(s) and re-established during this import. Messages that were in transit at that moment may not have reached Graylog, and TCP cannot tell which, so this run is NOT verified even with 0 indexer failures. Check the message count in Graylog for this time range, or re-import with Bulk mode (it de-duplicates by message id). reconnects=1
+2026-12-06T21:49:14.256397Z [info     ] Import completed               archives=1 job_id=j1 messages=40
 PASSED
 tests/test_field_schema.py::test_plain_json_passthrough PASSED
 tests/test_field_schema.py::test_zlib_roundtrip PASSED
@@ -1162,9 +1162,9 @@ tests/test_field_schema.py::test_decompress_plain_json PASSED
 tests/test_field_schema.py::test_db_field_schema_store_and_read PASSED
 tests/test_form_fields.py::test_the_setup_wizard_can_set_a_custom_archive_path PASSED
 tests/test_form_fields.py::test_switching_a_server_to_username_and_password_drops_the_token PASSED
-tests/test_form_fields.py::test_a_schedule_can_go_back_to_the_default_server 2026-12-05T13:27:49.983235Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=nightly type=export
-2026-12-05T13:27:50.013174Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=nightly type=export
-2026-12-05T13:27:50.045869Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=nightly type=export
+tests/test_form_fields.py::test_a_schedule_can_go_back_to_the_default_server 2026-12-06T21:49:18.930958Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=nightly type=export
+2026-12-06T21:49:18.962812Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=nightly type=export
+2026-12-06T21:49:18.989900Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=nightly type=export
 PASSED
 tests/test_form_fields.py::test_typed_import_credentials_win_over_the_saved_token PASSED
 tests/test_form_fields.py::test_stored_import_secrets_go_only_to_the_stored_url PASSED
@@ -1187,13 +1187,13 @@ tests/test_gl_dashboard_layout.py::test_a_step_that_found_nothing_starts_unticke
 tests/test_graylog_error_detail.py::test_error_detail_extracts_graylog_message PASSED
 tests/test_graylog_error_detail.py::test_error_detail_falls_back_to_text_body PASSED
 tests/test_graylog_error_detail.py::test_error_detail_handles_empty_body PASSED
-tests/test_graylog_flush.py::test_flush_cycles_and_rebuilds_never_deletes 2026-12-05T13:27:53.991033Z [info     ] graylog flush done             actions=['cycle_deflector:ok', 'rebuild_index_ranges:ok'] ok=True
+tests/test_graylog_flush.py::test_flush_cycles_and_rebuilds_never_deletes 2026-12-06T21:49:22.830012Z [info     ] graylog flush done             actions=['cycle_deflector:ok', 'rebuild_index_ranges:ok'] ok=True
 PASSED
-tests/test_graylog_flush.py::test_flush_global_deflector_fallback_when_no_index_set 2026-12-05T13:27:54.010079Z [info     ] graylog flush done             actions=['cycle_deflector:ok', 'rebuild_index_ranges:ok'] ok=True
+tests/test_graylog_flush.py::test_flush_global_deflector_fallback_when_no_index_set 2026-12-06T21:49:22.843402Z [info     ] graylog flush done             actions=['cycle_deflector:ok', 'rebuild_index_ranges:ok'] ok=True
 PASSED
-tests/test_graylog_flush.py::test_flush_reports_action_error_without_raising 2026-12-05T13:27:54.022907Z [info     ] graylog flush done             actions=['cycle_deflector:error', 'rebuild_index_ranges:ok'] ok=False
+tests/test_graylog_flush.py::test_flush_reports_action_error_without_raising 2026-12-06T21:49:22.856616Z [info     ] graylog flush done             actions=['cycle_deflector:error', 'rebuild_index_ranges:ok'] ok=False
 PASSED
-tests/test_graylog_flush.py::test_snapshot_unreachable_returns_empty_not_raise 2026-12-05T13:27:54.030101Z [warning  ] flush snapshot failed          error=unreachable
+tests/test_graylog_flush.py::test_snapshot_unreachable_returns_empty_not_raise 2026-12-06T21:49:22.863467Z [warning  ] flush snapshot failed          error=unreachable
 PASSED
 tests/test_halfwidth_slash.py::test_no_fullwidth_slash PASSED
 tests/test_health_endpoint.py::test_health_response_structure PASSED
@@ -1202,91 +1202,91 @@ tests/test_health_guard.py::test_rising_tracker_detects_sustained_climb PASSED
 tests/test_health_guard.py::test_rising_tracker_ignores_flat_and_falling PASSED
 tests/test_health_guard.py::test_rising_tracker_respects_min_delta PASSED
 tests/test_health_guard.py::test_tripped_failsafe_on_unreachable PASSED
-tests/test_health_guard.py::test_heap_hard_tier_trips_immediately 2026-12-05T13:27:54.086596Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard.py::test_heap_hard_tier_trips_immediately 2026-12-06T21:49:22.921242Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard.py::test_heap_soft_tier_needs_sustained 2026-12-05T13:27:54.090169Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard.py::test_heap_soft_tier_needs_sustained 2026-12-06T21:49:22.923160Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard.py::test_heap_soft_streak_resets_on_dip 2026-12-05T13:27:54.094467Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard.py::test_heap_soft_streak_resets_on_dip 2026-12-06T21:49:22.925174Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard.py::test_tripped_on_rising_journal 2026-12-05T13:27:54.097669Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard.py::test_tripped_on_rising_journal 2026-12-06T21:49:22.927217Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard.py::test_pause_then_resume 2026-12-05T13:27:54.101492Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
-2026-12-05T13:27:54.101761Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 95% (over the hard limit 90%)']
-2026-12-05T13:27:54.102106Z [info     ] export resumed — backpressure cleared waited_sec=1
+tests/test_health_guard.py::test_pause_then_resume 2026-12-06T21:49:22.929742Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+2026-12-06T21:49:22.929933Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 95% (over the hard limit 90%)']
+2026-12-06T21:49:22.930063Z [info     ] export resumed — backpressure cleared waited_sec=1
 PASSED
-tests/test_health_guard.py::test_pause_times_out_and_raises 2026-12-05T13:27:54.106874Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
-2026-12-05T13:27:54.107089Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 99% (over the hard limit 90%)']
-2026-12-05T13:27:54.107272Z [error    ] export stopped — backpressure did not clear signals=['JVM heap 99% (over the hard limit 90%)'] waited_sec=60
+tests/test_health_guard.py::test_pause_times_out_and_raises 2026-12-06T21:49:22.934151Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+2026-12-06T21:49:22.934519Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 99% (over the hard limit 90%)']
+2026-12-06T21:49:22.934745Z [error    ] export stopped — backpressure did not clear signals=['JVM heap 99% (over the hard limit 90%)'] waited_sec=60
 PASSED
-tests/test_health_guard_gc.py::test_healthy_sawtooth_never_pauses_on_gc_signal 2026-12-05T13:27:54.111758Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_healthy_sawtooth_never_pauses_on_gc_signal 2026-12-06T21:49:22.941317Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_same_sawtooth_did_pause_on_used_percent 2026-12-05T13:27:54.116540Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard_gc.py::test_same_sawtooth_did_pause_on_used_percent 2026-12-06T21:49:22.945483Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard_gc.py::test_full_gc_trips_immediately 2026-12-05T13:27:54.120827Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_full_gc_trips_immediately 2026-12-06T21:49:22.949820Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_heap_full_right_after_gc_trips_on_first_reading 2026-12-05T13:27:54.123937Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_heap_full_right_after_gc_trips_on_first_reading 2026-12-06T21:49:22.955351Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_heap_exhausting_load_trips 2026-12-05T13:27:54.126967Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_heap_exhausting_load_trips 2026-12-06T21:49:22.958809Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_gc_time_share_must_be_sustained 2026-12-05T13:27:54.130164Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_gc_time_share_must_be_sustained 2026-12-06T21:49:22.962093Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_graylog_restart_resets_counters_without_tripping 2026-12-05T13:27:54.133382Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_graylog_restart_resets_counters_without_tripping 2026-12-06T21:49:22.965440Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_missing_gc_metrics_fall_back_to_used_percent 2026-12-05T13:27:54.136400Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard_gc.py::test_missing_gc_metrics_fall_back_to_used_percent 2026-12-06T21:49:22.968743Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard_gc.py::test_gc_mode_still_watches_journal_and_buffers 2026-12-05T13:27:54.139542Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_gc_mode_still_watches_journal_and_buffers 2026-12-06T21:49:22.971675Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_pause_on_full_gc_resumes_once_collections_stop 2026-12-05T13:27:54.143452Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.145057Z [warning  ] export paused — Graylog backpressure signals=['1 full garbage collection(s) in the last 15s (Graylog heap exhausted)']
-2026-12-05T13:27:54.145350Z [info     ] export resumed — backpressure cleared waited_sec=15
+tests/test_health_guard_gc.py::test_pause_on_full_gc_resumes_once_collections_stop 2026-12-06T21:49:22.975749Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:22.976942Z [warning  ] export paused — Graylog backpressure signals=['1 full garbage collection(s) in the last 15s (Graylog heap exhausted)']
+2026-12-06T21:49:22.977145Z [info     ] export resumed — backpressure cleared waited_sec=15
 PASSED
 tests/test_health_guard_gc.py::test_gc_signals_from_a_real_g1_response PASSED
 tests/test_health_guard_gc.py::test_gc_signals_parallel_gc_uses_the_old_pool_max PASSED
 tests/test_health_guard_gc.py::test_gc_signals_absent_means_none PASSED
 tests/test_health_guard_gc.py::test_get_health_requests_the_gc_metrics PASSED
-tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[40-0.0] 2026-12-05T13:27:54.162168Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[40-0.0] 2026-12-06T21:49:22.995721Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[70-0.0] 2026-12-05T13:27:54.166273Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[70-0.0] 2026-12-06T21:49:23.000505Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
 PASSED
-tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[80-2.5] 2026-12-05T13:27:54.170957Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.171277Z [info     ] export pacing adjusted         delay_per_page_sec=2.5 heap_after_gc_pct=80
+tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[80-2.5] 2026-12-06T21:49:23.007030Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.007367Z [info     ] export pacing adjusted         delay_per_page_sec=2.5 heap_after_gc_pct=80
 PASSED
-tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[85-3.75] 2026-12-05T13:27:54.175035Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.175276Z [info     ] export pacing adjusted         delay_per_page_sec=3.75 heap_after_gc_pct=85
+tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[85-3.75] 2026-12-06T21:49:23.011851Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.012314Z [info     ] export pacing adjusted         delay_per_page_sec=3.75 heap_after_gc_pct=85
 PASSED
-tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[95-5.0] 2026-12-05T13:27:54.179022Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.179285Z [info     ] export pacing adjusted         delay_per_page_sec=5.0 heap_after_gc_pct=95
+tests/test_health_guard_gc.py::test_pace_delay_rises_with_heap_after_gc[95-5.0] 2026-12-06T21:49:23.017937Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.018271Z [info     ] export pacing adjusted         delay_per_page_sec=5.0 heap_after_gc_pct=95
 PASSED
-tests/test_health_guard_gc.py::test_no_pacing_without_gc_metrics_or_for_opensearch_direct 2026-12-05T13:27:54.184807Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
+tests/test_health_guard_gc.py::test_no_pacing_without_gc_metrics_or_for_opensearch_direct 2026-12-06T21:49:23.022217Z [info     ] Graylog heap pressure judged from heap used % heap_signal=used
 PASSED
-tests/test_health_guard_gc.py::test_pacing_relaxes_when_heap_recovers 2026-12-05T13:27:54.189672Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.189972Z [info     ] export pacing adjusted         delay_per_page_sec=4.0 heap_after_gc_pct=86
-2026-12-05T13:27:54.190162Z [info     ] export pacing adjusted         delay_per_page_sec=0.0 heap_after_gc_pct=60
+tests/test_health_guard_gc.py::test_pacing_relaxes_when_heap_recovers 2026-12-06T21:49:23.027132Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.027418Z [info     ] export pacing adjusted         delay_per_page_sec=4.0 heap_after_gc_pct=86
+2026-12-06T21:49:23.027661Z [info     ] export pacing adjusted         delay_per_page_sec=0.0 heap_after_gc_pct=60
 PASSED
-tests/test_health_guard_gc.py::test_checkpoint_applies_the_pace_between_pages 2026-12-05T13:27:54.194345Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.194647Z [info     ] export pacing adjusted         delay_per_page_sec=2.5 heap_after_gc_pct=80
+tests/test_health_guard_gc.py::test_checkpoint_applies_the_pace_between_pages 2026-12-06T21:49:23.032215Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.032701Z [info     ] export pacing adjusted         delay_per_page_sec=2.5 heap_after_gc_pct=80
 PASSED
-tests/test_health_guard_gc.py::test_heap_bound_pause_releases_expired_searches_and_resumes 2026-12-05T13:27:54.201445Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.201763Z [info     ] export pacing adjusted         delay_per_page_sec=5.0 heap_after_gc_pct=92.0
-2026-12-05T13:27:54.201925Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 92% still in use right after garbage collection (limit 90%)']
-2026-12-05T13:27:54.203024Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=315
-2026-12-05T13:27:54.203287Z [info     ] export resumed — backpressure cleared waited_sec=315
+tests/test_health_guard_gc.py::test_heap_bound_pause_releases_expired_searches_and_resumes 2026-12-06T21:49:23.045127Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.045424Z [info     ] export pacing adjusted         delay_per_page_sec=5.0 heap_after_gc_pct=92.0
+2026-12-06T21:49:23.045592Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 92% still in use right after garbage collection (limit 90%)']
+2026-12-06T21:49:23.046603Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=315
+2026-12-06T21:49:23.046852Z [info     ] export resumed — backpressure cleared waited_sec=315
 PASSED
-tests/test_health_guard_gc.py::test_release_is_repeated_at_most_once_a_minute 2026-12-05T13:27:54.208425Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.209013Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 92% still in use right after garbage collection (limit 90%)']
-2026-12-05T13:27:54.210184Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=315
-2026-12-05T13:27:54.210889Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=375
-2026-12-05T13:27:54.211431Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=435
-2026-12-05T13:27:54.211777Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=495
-2026-12-05T13:27:54.212136Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=555
-2026-12-05T13:27:54.212464Z [error    ] export stopped — backpressure did not clear signals=['JVM heap 92% still in use right after garbage collection (limit 90%)'] waited_sec=600
+tests/test_health_guard_gc.py::test_release_is_repeated_at_most_once_a_minute 2026-12-06T21:49:23.053678Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.054059Z [warning  ] export paused — Graylog backpressure signals=['JVM heap 92% still in use right after garbage collection (limit 90%)']
+2026-12-06T21:49:23.055852Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=315
+2026-12-06T21:49:23.056501Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=375
+2026-12-06T21:49:23.057044Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=435
+2026-12-06T21:49:23.057540Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=495
+2026-12-06T21:49:23.058047Z [info     ] asked Graylog to release expired search results searches=8 waited_sec=555
+2026-12-06T21:49:23.058421Z [error    ] export stopped — backpressure did not clear signals=['JVM heap 92% still in use right after garbage collection (limit 90%)'] waited_sec=600
 PASSED
-tests/test_health_guard_gc.py::test_journal_pause_does_not_send_searches 2026-12-05T13:27:54.217880Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
-2026-12-05T13:27:54.218913Z [warning  ] export paused — Graylog backpressure signals=['disk journal backlog rising (1,000)']
-2026-12-05T13:27:54.220967Z [error    ] export stopped — backpressure did not clear signals=['disk journal backlog rising (1,000)'] waited_sec=600
+tests/test_health_guard_gc.py::test_journal_pause_does_not_send_searches 2026-12-06T21:49:23.064528Z [info     ] Graylog heap pressure judged from garbage-collector metrics heap_signal=gc
+2026-12-06T21:49:23.065750Z [warning  ] export paused — Graylog backpressure signals=['disk journal backlog rising (1,000)']
+2026-12-06T21:49:23.073377Z [error    ] export stopped — backpressure did not clear signals=['disk journal backlog rising (1,000)'] waited_sec=600
 PASSED
 tests/test_health_guard_gc.py::test_release_expired_searches_sends_small_searches PASSED
-tests/test_health_guard_gc.py::test_release_expired_searches_stops_on_error 2026-12-05T13:27:54.231473Z [warning  ] Search to release Graylog's expired search results failed error='connection refused'
+tests/test_health_guard_gc.py::test_release_expired_searches_stops_on_error 2026-12-06T21:49:23.086994Z [warning  ] Search to release Graylog's expired search results failed error='connection refused'
 PASSED
 tests/test_health_guard_gc.py::test_api_exporter_paces_and_opensearch_exporter_does_not PASSED
 tests/test_health_schedule_registration.py::test_health_compares_enabled_schedules_against_registered_jobs PASSED
@@ -1383,9 +1383,9 @@ tests/test_identity.py::test_the_tool_layer_reads_what_the_prefix_matches_then_e
 tests/test_identity.py::test_excluded_names_are_kept_with_the_step PASSED
 tests/test_identity.py::test_a_system_tag_after_a_second_at_is_not_another_domain PASSED
 tests/test_identity.py::test_a_name_is_added_once_to_an_or_list_of_the_persons_fields PASSED
-tests/test_import_batch_flow.py::test_web_ui_flow_control_batch_and_rate_are_preserved 2026-12-05T13:27:59.859451Z [info     ] No archives to import         
+tests/test_import_batch_flow.py::test_web_ui_flow_control_batch_and_rate_are_preserved 2026-12-06T21:49:30.086144Z [info     ] No archives to import         
 PASSED
-tests/test_import_batch_flow.py::test_no_flow_control_captures_config_defaults 2026-12-05T13:28:00.923082Z [info     ] No archives to import         
+tests/test_import_batch_flow.py::test_no_flow_control_captures_config_defaults 2026-12-06T21:49:30.767734Z [info     ] No archives to import         
 PASSED
 tests/test_import_batch_flow.py::test_seeding_is_guarded_in_source PASSED
 tests/test_import_jvm_throttle.py::test_ring_buffer_is_the_early_signal PASSED
@@ -1395,9 +1395,9 @@ tests/test_import_jvm_throttle.py::test_journal_alone_still_works PASSED
 tests/test_import_jvm_throttle.py::test_most_severe_signal_wins PASSED
 tests/test_import_jvm_throttle.py::test_unknown_heap_is_ignored PASSED
 tests/test_import_jvm_throttle.py::test_monitoring_disabled_is_normal PASSED
-tests/test_import_jvm_throttle.py::test_failed_check_before_ever_working_does_not_deadlock 2026-12-05T13:28:01.040230Z [warning  ] Journal endpoint unreachable; import proceeds at user rate without journal throttling error=404
+tests/test_import_jvm_throttle.py::test_failed_check_before_ever_working_does_not_deadlock 2026-12-06T21:49:30.820334Z [warning  ] Journal endpoint unreachable; import proceeds at user rate without journal throttling error=404
 PASSED
-tests/test_import_jvm_throttle.py::test_failed_check_after_working_is_failsafe_pause 2026-12-05T13:28:01.043037Z [warning  ] Journal check failed mid-import (target unreachable/stuck) — pausing until it recovers error=timeout
+tests/test_import_jvm_throttle.py::test_failed_check_after_working_is_failsafe_pause 2026-12-06T21:49:30.823313Z [warning  ] Journal check failed mid-import (target unreachable/stuck) — pausing until it recovers error=timeout
 PASSED
 tests/test_import_jvm_throttle.py::test_elevated_backlog_not_draining_escalates_to_pause PASSED
 tests/test_import_jvm_throttle.py::test_elevated_backlog_that_is_draining_stays_slow PASSED
@@ -1425,7 +1425,7 @@ tests/test_index_cleaner.py::TestIndicesListParsing::test_an_index_listed_twice_
 tests/test_index_cleaner.py::TestIndicesListParsing::test_bare_list_shape_still_works PASSED
 tests/test_index_cleaner.py::TestIndicesListParsing::test_empty_and_malformed_payloads_yield_nothing PASSED
 tests/test_index_cleaner.py::TestIndicesListParsing::test_missing_size_is_zero_not_an_error PASSED
-tests/test_index_cleaner.py::test_rotates_before_deleting_and_keeps_the_new_write_index 2026-12-05T13:28:04.160491Z [warning  ] Cleared index set before import deleted=2 failed=0 index_set=graylog kept_write_index=graylog_9
+tests/test_index_cleaner.py::test_rotates_before_deleting_and_keeps_the_new_write_index 2026-12-06T21:49:33.903844Z [warning  ] Cleared index set before import deleted=2 failed=0 index_set=graylog kept_write_index=graylog_9
 PASSED
 tests/test_index_cleaner.py::test_refuses_to_clear_a_graylog_internal_index_set PASSED
 tests/test_index_cleaner.py::test_unknown_write_index_aborts_without_deleting PASSED
@@ -1438,14 +1438,14 @@ tests/test_index_set_coverage.py::test_list_value PASSED
 tests/test_index_set_coverage.py::test_empty_falls_back_to_global_config PASSED
 tests/test_index_set_coverage.py::test_explicit_value_overrides_global_config PASSED
 tests/test_index_set_coverage.py::test_none_covers_all_index_sets PASSED
-tests/test_index_set_coverage.py::test_restricting_reports_skipped_index_sets 2026-12-05T13:28:07.264976Z [warning  ] Index sets NOT covered by this OpenSearch export — their logs will NOT be archived and will be lost when Graylog retention deletes them covered=['graylog'] skipped=['PVE Hosts', 'Wazuh']
+tests/test_index_set_coverage.py::test_restricting_reports_skipped_index_sets 2026-12-06T21:49:36.972383Z [warning  ] Index sets NOT covered by this OpenSearch export — their logs will NOT be archived and will be lost when Graylog retention deletes them covered=['graylog'] skipped=['PVE Hosts', 'Wazuh']
 PASSED
 tests/test_index_set_coverage.py::test_explicit_prefix_skips_api_lookup PASSED
 tests/test_index_set_coverage.py::test_index_sets_without_prefix_are_ignored PASSED
-tests/test_index_set_coverage.py::test_graylog_internal_event_sets_are_not_a_coverage_gap 2026-12-05T13:28:07.315041Z [info     ] Graylog-internal event index sets not selected (no ingested logs) internal=['Graylog Events', 'Graylog System Events']
+tests/test_index_set_coverage.py::test_graylog_internal_event_sets_are_not_a_coverage_gap 2026-12-06T21:49:37.017527Z [info     ] Graylog-internal event index sets not selected (no ingested logs) internal=['Graylog Events', 'Graylog System Events']
 PASSED
-tests/test_index_set_coverage.py::test_a_real_log_set_left_out_still_warns_beside_internal_ones 2026-12-05T13:28:07.337072Z [info     ] Graylog-internal event index sets not selected (no ingested logs) internal=['Graylog Events', 'Graylog System Events']
-2026-12-05T13:28:07.337394Z [warning  ] Index sets NOT covered by this OpenSearch export — their logs will NOT be archived and will be lost when Graylog retention deletes them covered=['graylog'] skipped=['PVE Hosts', 'Wazuh']
+tests/test_index_set_coverage.py::test_a_real_log_set_left_out_still_warns_beside_internal_ones 2026-12-06T21:49:37.030070Z [info     ] Graylog-internal event index sets not selected (no ingested logs) internal=['Graylog Events', 'Graylog System Events']
+2026-12-06T21:49:37.030279Z [warning  ] Index sets NOT covered by this OpenSearch export — their logs will NOT be archived and will be lost when Graylog retention deletes them covered=['graylog'] skipped=['PVE Hosts', 'Wazuh']
 PASSED
 tests/test_index_set_coverage.py::test_internal_prefix_rule_matches_the_clear_guard PASSED
 tests/test_index_set_coverage.py::test_job_note_and_result_for_internal_only_omission PASSED
@@ -1454,29 +1454,29 @@ tests/test_index_set_coverage.py::test_job_result_json_round_trips PASSED
 tests/test_indexer_failure_autofix.py::test_parse_failure_message_extracts_field_and_reason PASSED
 tests/test_indexer_failure_autofix.py::test_parse_failure_rejects_log_prefix_tokens PASSED
 tests/test_indexer_failure_autofix.py::test_get_indexer_failure_details_aggregates_fields PASSED
-tests/test_indexer_failure_autofix.py::test_remediate_pins_fields_and_cycles_never_deletes 2026-12-05T13:28:09.246794Z [info     ] Custom mappings applied        failed=0 ok=2 total=2
-2026-12-05T13:28:09.251380Z [info     ] Auto-remediated indexer-failure fields as string fields=['Keywords', 'foo'] index_set=idx1
+tests/test_indexer_failure_autofix.py::test_remediate_pins_fields_and_cycles_never_deletes 2026-12-06T21:49:37.938289Z [info     ] Custom mappings applied        failed=0 ok=2 total=2
+2026-12-06T21:49:37.939461Z [info     ] Auto-remediated indexer-failure fields as string fields=['Keywords', 'foo'] index_set=idx1
 PASSED
 tests/test_indexer_failure_autofix.py::test_iterator_metadata_fallback_degrades_not_crashes PASSED
 tests/test_indexer_failure_autofix.py::test_long_overflow_numeric_tracked_as_string PASSED
-tests/test_inline_remediation.py::test_mid_import_remediate_pins_new_fields_on_rise 2026-12-05T13:28:09.302226Z [warning  ] Mid-import auto-remediation applied failures_delta=5 fields=['Keywords']
+tests/test_inline_remediation.py::test_mid_import_remediate_pins_new_fields_on_rise 2026-12-06T21:49:37.975757Z [warning  ] Mid-import auto-remediation applied failures_delta=5 fields=['Keywords']
 PASSED
 tests/test_inline_remediation.py::test_mid_import_remediate_noop_when_no_rise PASSED
 tests/test_inline_remediation.py::test_mid_import_remediate_skips_already_pinned_field PASSED
-tests/test_inline_remediation.py::test_bulk_inline_remediation_resends_failed_docs 2026-12-05T13:28:09.372777Z [info     ] Bulk import starting           archives=1 batch_docs=10000 indices_to_create=1 target_pattern=jt_restored total_messages=2
-2026-12-05T13:28:09.373528Z [info     ] Bulk re-sent failed docs after remediation fields=['Keywords'] reindexed=1 resent=1 still_failed=0
-2026-12-05T13:28:09.373865Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
-2026-12-05T13:28:09.374056Z [info     ] Bulk import completed          archives=1 at_destination=-1 duration=0.0s failed=0 indexed=2 sent=2
+tests/test_inline_remediation.py::test_bulk_inline_remediation_resends_failed_docs 2026-12-06T21:49:38.025543Z [info     ] Bulk import starting           archives=1 batch_docs=10000 indices_to_create=1 target_pattern=jt_restored total_messages=2
+2026-12-06T21:49:38.026289Z [info     ] Bulk re-sent failed docs after remediation fields=['Keywords'] reindexed=1 resent=1 still_failed=0
+2026-12-06T21:49:38.026556Z [warning  ] Could not verify documents at the destination error="'_C' object has no attribute 'post'"
+2026-12-06T21:49:38.026762Z [info     ] Bulk import completed          archives=1 at_destination=-1 duration=0.0s failed=0 indexed=2 sent=2
 PASSED
 tests/test_inline_remediation.py::test_check_capacity_uses_measured_override PASSED
 tests/test_inline_remediation.py::test_capacity_abort_is_overridable PASSED
-tests/test_inline_remediation.py::test_import_job_persists_retry_config 2026-12-05T13:28:11.466811Z [info     ] No archives to import         
+tests/test_inline_remediation.py::test_import_job_persists_retry_config 2026-12-06T21:49:38.604214Z [info     ] No archives to import         
 PASSED
 tests/test_integration.py::test_cross_conflict_actual_os_mapping PASSED
 tests/test_integration.py::test_field_schema_zlib_in_preflight PASSED
 tests/test_integration.py::test_timezone_dedup_correctness PASSED
 tests/test_integration.py::test_timezone_retention_correctness PASSED
-tests/test_integration.py::test_archive_write_read_integrity 2026-12-05T13:28:19.124416Z [info     ] Archive written                messages=50 path=/tmp/tmptg4j1bu3/test/stream1/2026/01/01/test_stream1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
+tests/test_integration.py::test_archive_write_read_integrity 2026-12-06T21:49:41.108219Z [info     ] Archive written                messages=50 path=/tmp/tmp40oiwhr0/test/stream1/2026/01/01/test_stream1_20260101T000000Z_20260101T010000Z_001.json.gz size_mb=0.00
 PASSED
 tests/test_integration.py::test_coverage_ratio_timezone PASSED
 tests/test_integrity.py::test_key_gen_and_load_roundtrip PASSED
@@ -1487,16 +1487,16 @@ tests/test_integrity.py::test_seal_writes_hmac_and_ledger PASSED
 tests/test_integrity.py::test_verify_ok_when_untouched PASSED
 tests/test_integrity.py::test_tamper_detected_even_if_db_checksum_rewritten PASSED
 tests/test_integrity.py::test_verify_skip_when_not_sealed PASSED
-tests/test_integrity.py::test_verifier_flags_tampered 2026-12-05T13:28:25.329958Z [info     ] Verification started           total_archives=1
-2026-12-05T13:28:25.331369Z [error    ] TAMPERED archive (HMAC mismatch) archive_id=1 path=/tmp/pytest-of-root/pytest-769/test_verifier_flags_tampered0/a.json.gz
-2026-12-05T13:28:25.339597Z [info     ] Verification completed         corrupted=0 missing=0 orphans=0 tampered=1 total=1 valid=0
+tests/test_integrity.py::test_verifier_flags_tampered 2026-12-06T21:49:44.173204Z [info     ] Verification started           total_archives=1
+2026-12-06T21:49:44.174458Z [error    ] TAMPERED archive (HMAC mismatch) archive_id=1 path=/tmp/pytest-of-root/pytest-789/test_verifier_flags_tampered0/a.json.gz
+2026-12-06T21:49:44.183342Z [info     ] Verification completed         corrupted=0 missing=0 orphans=0 tampered=1 total=1 valid=0
 PASSED
 tests/test_integrity.py::test_notify_tampered_line_is_distinct PASSED
 tests/test_ipam.py::test_off_by_default PASSED
 tests/test_ipam.py::test_probe_reads_the_server_and_spots_a_key_that_can_change_data PASSED
 tests/test_ipam.py::test_a_refused_key_and_a_tool_outside_the_list PASSED
-tests/test_ipam.py::test_subnets_count_as_internal_and_a_failed_sync_keeps_the_last_list 2026-12-05T13:28:26.709278Z [warning  ] jt-ipam subnets not refreshed; the previous list stays error='jt-ipam answered HTTP 500'
-2026-12-05T13:28:26.746916Z [warning  ] jt-ipam subnets not refreshed; the previous list stays error='jt-ipam returned 1 subnets where 20 were kept; the previous list stays'
+tests/test_ipam.py::test_subnets_count_as_internal_and_a_failed_sync_keeps_the_last_list 2026-12-06T21:49:45.024781Z [warning  ] jt-ipam subnets not refreshed; the previous list stays error='jt-ipam answered HTTP 500'
+2026-12-06T21:49:45.062136Z [warning  ] jt-ipam subnets not refreshed; the previous list stays error='jt-ipam returned 1 subnets where 20 were kept; the previous list stays'
 PASSED
 tests/test_ipam.py::test_incident_addresses_get_their_record_or_are_marked_unregistered PASSED
 tests/test_ipam.py::test_jt_ipam_data_stays_inside_unless_allowed PASSED
@@ -1527,151 +1527,151 @@ tests/test_local_admin.py::test_localadmin_logs_in_even_when_graylog_configured 
 tests/test_local_admin.py::test_localadmin_wrong_password_rejected_without_graylog PASSED
 tests/test_local_admin.py::test_no_hash_means_no_local_login PASSED
 tests/test_login_identity.py::test_a_restart_signs_out_a_graylog_login_only PASSED
-tests/test_login_identity.py::test_login_signs_in_on_every_server_that_knows_the_account 2026-12-05T13:28:50.087270Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:50.095242Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:50.103433Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:50.104480Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:50.105382Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:50.106126Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:50.108311Z [info     ] Scheduler started             
-2026-12-05T13:28:50.111562Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b', 'gl-c'] port=8991
-2026-12-05T13:28:50.147460Z [info     ] This account is not signed in on another Graylog server error='Graylog rejected the username or password' server=c
-2026-12-05T13:28:50.195561Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:50.210230Z [info     ] Scheduler stopped             
+tests/test_login_identity.py::test_login_signs_in_on_every_server_that_knows_the_account 2026-12-06T21:50:03.189498Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:03.204956Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:03.223932Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:03.225198Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:03.225918Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:03.226463Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:03.229047Z [info     ] Scheduler started             
+2026-12-06T21:50:03.237915Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b', 'gl-c'] port=8991
+2026-12-06T21:50:03.326876Z [info     ] This account is not signed in on another Graylog server error='Graylog rejected the username or password' server=c
+2026-12-06T21:50:03.444040Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:03.473126Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_identity.py::test_after_a_restart_the_login_page_comes_back 2026-12-05T13:28:51.050826Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:51.058517Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:51.066779Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:51.067794Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:51.068746Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:51.069379Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:51.072751Z [info     ] Scheduler started             
-2026-12-05T13:28:51.077013Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b', 'gl-c'] port=8991
-2026-12-05T13:28:51.230554Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:51.252320Z [info     ] Scheduler stopped             
+tests/test_login_identity.py::test_after_a_restart_the_login_page_comes_back 2026-12-06T21:50:05.524576Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:05.543196Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:05.568706Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:05.571298Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:05.572462Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:05.572990Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:05.577708Z [info     ] Scheduler started             
+2026-12-06T21:50:05.582079Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b', 'gl-c'] port=8991
+2026-12-06T21:50:05.789788Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:05.824923Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_identity.py::test_ai_models_lists_from_the_form_without_leaking_the_key 2026-12-05T13:28:52.357243Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:52.366895Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:52.375607Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:52.376463Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:52.377419Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:52.378023Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:52.380429Z [info     ] Scheduler started             
-2026-12-05T13:28:52.384276Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b', 'gl-c'] port=8991
-2026-12-05T13:28:52.464273Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:52.478196Z [info     ] Scheduler stopped             
+tests/test_login_identity.py::test_ai_models_lists_from_the_form_without_leaking_the_key 2026-12-06T21:50:07.290694Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:07.302448Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:07.313281Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:07.314141Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:07.315082Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:07.315634Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:07.318050Z [info     ] Scheduler started             
+2026-12-06T21:50:07.322177Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b', 'gl-c'] port=8991
+2026-12-06T21:50:07.418120Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:07.455068Z [info     ] Scheduler stopped             
 PASSED
 tests/test_login_identity.py::test_the_model_is_picked_from_a_list PASSED
 tests/test_login_restart_notice.py::test_the_reason_is_read_from_the_browsers_own_session PASSED
 tests/test_login_restart_notice.py::test_the_login_page_shows_the_notice_in_every_language PASSED
-tests/test_login_roles.py::test_reader_is_refused_and_gets_no_session 2026-12-05T13:28:53.910044Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:53.923265Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:53.931551Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:53.932565Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:53.933364Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:53.934074Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:53.936873Z [info     ] Scheduler started             
-2026-12-05T13:28:53.938891Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:28:53.986406Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='no allowed role' roles=['Reader'] server=a user=reader1
-2026-12-05T13:28:54.011252Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:54.033110Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_reader_is_refused_and_gets_no_session 2026-12-06T21:50:09.394679Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:09.407673Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:09.443899Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:09.446567Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:09.447164Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:09.447712Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:09.452974Z [info     ] Scheduler started             
+2026-12-06T21:50:09.455384Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:09.535123Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='no allowed role' roles=['Reader'] server=a user=reader1
+2026-12-06T21:50:09.561313Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:09.583853Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_admin_role_signs_in 2026-12-05T13:28:55.543804Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:55.554266Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:55.566467Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:55.567528Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:55.568372Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:55.568982Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:55.572359Z [info     ] Scheduler started             
-2026-12-05T13:28:55.574872Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:28:55.618251Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
-2026-12-05T13:28:55.644858Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:55.660879Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_admin_role_signs_in 2026-12-06T21:50:11.637752Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:11.655187Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:11.670332Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:11.671279Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:11.672260Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:11.672751Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:11.676638Z [info     ] Scheduler started             
+2026-12-06T21:50:11.679226Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:11.720843Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
+2026-12-06T21:50:11.758885Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:11.777497Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_star_permission_signs_in_without_the_admin_role 2026-12-05T13:28:56.513592Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:56.520299Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:56.526450Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:56.527209Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:56.527879Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:56.528482Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:56.531049Z [info     ] Scheduler started             
-2026-12-05T13:28:56.533139Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:28:56.564771Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
-2026-12-05T13:28:56.588926Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:56.601929Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_star_permission_signs_in_without_the_admin_role 2026-12-06T21:50:13.391394Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:13.418596Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:13.447819Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:13.448812Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:13.449720Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:13.452752Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:13.456296Z [info     ] Scheduler started             
+2026-12-06T21:50:13.461026Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:13.526356Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
+2026-12-06T21:50:13.568826Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:13.591084Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_a_role_added_in_config_signs_in 2026-12-05T13:28:57.820904Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:57.828254Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:57.835354Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:57.836423Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:57.837100Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:57.838069Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:57.840965Z [info     ] Scheduler started             
-2026-12-05T13:28:57.843902Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:28:57.883596Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
-2026-12-05T13:28:57.939396Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:57.965984Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_a_role_added_in_config_signs_in 2026-12-06T21:50:16.018390Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:16.043760Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:16.061292Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:16.064294Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:16.065205Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:16.066051Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:16.069306Z [info     ] Scheduler started             
+2026-12-06T21:50:16.072193Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:16.122192Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
+2026-12-06T21:50:16.171216Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:16.207650Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_star_in_config_restores_the_old_behaviour 2026-12-05T13:28:59.332627Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:28:59.338269Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:28:59.348569Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:28:59.349326Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:28:59.350044Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:28:59.350703Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:28:59.353458Z [info     ] Scheduler started             
-2026-12-05T13:28:59.356175Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:28:59.390616Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
-2026-12-05T13:28:59.417875Z [info     ] API Audit listener stopped    
-2026-12-05T13:28:59.431025Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_star_in_config_restores_the_old_behaviour 2026-12-06T21:50:17.679657Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:17.694803Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:17.722710Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:17.723555Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:17.724340Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:17.724915Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:17.727296Z [info     ] Scheduler started             
+2026-12-06T21:50:17.730780Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:17.767015Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
+2026-12-06T21:50:17.818312Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:17.836764Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_token_login_is_checked_and_shows_the_owner 2026-12-05T13:29:00.527444Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:29:00.547547Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:29:00.570434Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:29:00.571974Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:29:00.573049Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:29:00.573886Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:29:00.576682Z [info     ] Scheduler started             
-2026-12-05T13:29:00.578827Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:29:00.612084Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
-2026-12-05T13:29:00.633278Z [info     ] API Audit listener stopped    
-2026-12-05T13:29:00.649654Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_token_login_is_checked_and_shows_the_owner 2026-12-06T21:50:19.176931Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:19.186824Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:19.201473Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:19.202465Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:19.203433Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:19.204204Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:19.206972Z [info     ] Scheduler started             
+2026-12-06T21:50:19.208756Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:19.234035Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=a
+2026-12-06T21:50:19.255934Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:19.273491Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_roles_that_cannot_be_read_refuse_the_login 2026-12-05T13:29:02.023926Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:29:02.036225Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:29:02.044636Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:29:02.045533Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:29:02.046308Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:29:02.046911Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:29:02.049755Z [info     ] Scheduler started             
-2026-12-05T13:29:02.051962Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:29:02.090885Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='user name not readable (sessions HTTP 500)' roles=[] server=a user=admin
-2026-12-05T13:29:02.100602Z [info     ] API Audit listener stopped    
-2026-12-05T13:29:02.111826Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_roles_that_cannot_be_read_refuse_the_login 2026-12-06T21:50:21.260250Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:21.300697Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:21.331611Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:21.333245Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:21.335534Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:21.336455Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:21.338627Z [info     ] Scheduler started             
+2026-12-06T21:50:21.340921Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:21.393208Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='user name not readable (sessions HTTP 500)' roles=[] server=a user=admin
+2026-12-06T21:50:21.401363Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:21.425626Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_admin_on_a_second_server_signs_in 2026-12-05T13:29:03.073927Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:29:03.086424Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:29:03.095148Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:29:03.096107Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:29:03.096822Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:29:03.097443Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:29:03.100626Z [info     ] Scheduler started             
-2026-12-05T13:29:03.103843Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b'] port=8991
-2026-12-05T13:29:03.156430Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='no allowed role' roles=['Reader'] server=a user=reader1
-2026-12-05T13:29:03.162894Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=b
-2026-12-05T13:29:03.163866Z [info     ] This account is not signed in on another Graylog server error='not in this test' server=a
-2026-12-05T13:29:03.196603Z [info     ] API Audit listener stopped    
-2026-12-05T13:29:03.209568Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_admin_on_a_second_server_signs_in 2026-12-06T21:50:22.463984Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:22.489934Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:22.497987Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:22.498796Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:22.499443Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:22.500135Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:22.502964Z [info     ] Scheduler started             
+2026-12-06T21:50:22.505611Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a', 'gl-b'] port=8991
+2026-12-06T21:50:22.548639Z [warning  ] Graylog login refused: no role allowed to use jt-glogarch allowed=['Admin'] reason='no allowed role' roles=['Reader'] server=a user=reader1
+2026-12-06T21:50:22.552286Z [info     ] No Graylog session for this login (token login, or sessions unavailable) error='not in this test' server=b
+2026-12-06T21:50:22.552988Z [info     ] This account is not signed in on another Graylog server error='not in this test' server=a
+2026-12-06T21:50:22.577462Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:22.589278Z [info     ] Scheduler stopped             
 PASSED
-tests/test_login_roles.py::test_localadmin_still_signs_in 2026-12-05T13:29:04.317148Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:29:04.334347Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:29:04.365881Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:29:04.370357Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:29:04.371151Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:29:04.374574Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:29:04.381801Z [info     ] Scheduler started             
-2026-12-05T13:29:04.384414Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
-2026-12-05T13:29:04.526105Z [info     ] API Audit listener stopped    
-2026-12-05T13:29:04.566860Z [info     ] Scheduler stopped             
+tests/test_login_roles.py::test_localadmin_still_signs_in 2026-12-06T21:50:23.801666Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:23.839145Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:23.868240Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:23.870004Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:23.870845Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:23.871651Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:23.875875Z [info     ] Scheduler started             
+2026-12-06T21:50:23.879606Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1', 'gl-a'] port=8991
+2026-12-06T21:50:23.978755Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:24.001462Z [info     ] Scheduler stopped             
 PASSED
 tests/test_login_roles.py::test_a_session_from_before_the_check_counts_as_signed_out PASSED
 tests/test_login_roles.py::test_role_rule[roles0-perms0-allowed0-False] PASSED
@@ -1685,26 +1685,26 @@ tests/test_memguard.py::test_fail_open_when_unreadable PASSED
 tests/test_memguard.py::test_reads_real_meminfo_on_linux PASSED
 tests/test_multi_admin_guards.py::test_editing_a_schedule_keeps_it_disabled_and_keeps_its_server PASSED
 tests/test_multi_admin_guards.py::test_schedule_with_unknown_server_is_refused PASSED
-tests/test_multi_admin_guards.py::test_clearing_keep_indices_on_edit_actually_clears_it 2026-12-05T13:29:17.330668Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=os type=export
-2026-12-05T13:29:17.370101Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=os type=export
+tests/test_multi_admin_guards.py::test_clearing_keep_indices_on_edit_actually_clears_it 2026-12-06T21:50:33.762835Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=os type=export
+2026-12-06T21:50:33.836755Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=os type=export
 PASSED
-tests/test_multi_admin_guards.py::test_run_now_export_is_refused_while_an_export_of_that_server_runs 2026-12-05T13:29:18.861433Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=exp type=export
+tests/test_multi_admin_guards.py::test_run_now_export_is_refused_while_an_export_of_that_server_runs 2026-12-06T21:50:35.396567Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=exp type=export
 PASSED
-tests/test_multi_admin_guards.py::test_run_now_cleanup_runs_in_background_with_the_schedules_retention 2026-12-05T13:29:21.248563Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:29:21.266133Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:29:21.290283Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:29:21.291060Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:29:21.291795Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:29:21.292385Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:29:21.295877Z [info     ] Scheduler started             
-2026-12-05T13:29:21.297839Z [info     ] API Audit disabled            
-2026-12-05T13:29:21.421007Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=cln type=cleanup
-2026-12-05T13:29:21.553436Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=1500 retention_source=schedule
-2026-12-05T13:29:21.630281Z [info     ] API Audit listener stopped    
-2026-12-05T13:29:21.663253Z [info     ] Scheduler stopped             
+tests/test_multi_admin_guards.py::test_run_now_cleanup_runs_in_background_with_the_schedules_retention 2026-12-06T21:50:37.149623Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:50:37.163518Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:50:37.172778Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:50:37.173802Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:50:37.174551Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:50:37.175411Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:50:37.178156Z [info     ] Scheduler started             
+2026-12-06T21:50:37.178370Z [info     ] API Audit disabled            
+2026-12-06T21:50:37.240606Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=cln type=cleanup
+2026-12-06T21:50:37.285112Z [info     ] Scheduled cleanup completed    bytes_freed=0 files_deleted=0 retention_days=1500 retention_source=schedule
+2026-12-06T21:50:37.347305Z [info     ] API Audit listener stopped    
+2026-12-06T21:50:37.360462Z [info     ] Scheduler stopped             
 PASSED
 tests/test_multi_admin_guards.py::test_audit_toggle_with_a_stale_desired_state_changes_nothing PASSED
-tests/test_multi_admin_guards.py::test_deleting_a_server_still_used_by_a_schedule_is_refused 2026-12-05T13:29:25.723452Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=exp-b type=export
+tests/test_multi_admin_guards.py::test_deleting_a_server_still_used_by_a_schedule_is_refused 2026-12-06T21:50:40.286073Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=exp-b type=export
 PASSED
 tests/test_multi_admin_guards.py::test_deleting_an_archive_that_is_being_imported_is_refused PASSED
 tests/test_multi_admin_guards.py::test_clearing_an_index_set_while_an_import_writes_there_is_refused PASSED
@@ -1814,7 +1814,7 @@ tests/test_notify_webhook.py::test_webhook_posts_json_and_signs_it PASSED
 tests/test_notify_webhook.py::test_webhook_without_secret_sends_no_signature_and_can_skip_tls_check PASSED
 tests/test_notify_webhook.py::test_webhook_error_says_what_the_receiver_said PASSED
 tests/test_notify_webhook.py::test_webhook_without_url_fails_without_sending PASSED
-tests/test_notify_webhook.py::test_webhook_is_in_the_one_channel_list 2026-12-05T13:29:37.842475Z [info     ] Notification sent              channel=webhook notify_event=error
+tests/test_notify_webhook.py::test_webhook_is_in_the_one_channel_list 2026-12-06T21:50:50.304211Z [info     ] Notification sent              channel=webhook notify_event=error
 PASSED
 tests/test_notify_webhook.py::test_settings_api_masks_url_and_secret_and_keeps_them_when_saved_masked PASSED
 tests/test_notify_webhook.py::test_settings_api_refuses_a_link_local_webhook_url PASSED
@@ -1828,7 +1828,7 @@ tests/test_notify_zulip.py::test_zulip_text_cannot_format_mention_or_link PASSED
 tests/test_notify_zulip.py::test_zulip_long_line_and_full_width_labels PASSED
 tests/test_notify_zulip.py::test_zulip_rich_keeps_code_spans_and_escapes_the_rest PASSED
 tests/test_notify_zulip.py::test_zulip_gets_rich_from_the_channel_list PASSED
-tests/test_notify_zulip.py::test_every_path_goes_through_one_channel_list 2026-12-05T13:29:42.106858Z [info     ] Notification sent              channel=zulip notify_event=error
+tests/test_notify_zulip.py::test_every_path_goes_through_one_channel_list 2026-12-06T21:50:53.236837Z [info     ] Notification sent              channel=zulip notify_event=error
 PASSED
 tests/test_notify_zulip.py::test_settings_api_masks_the_key_and_keeps_it_when_saved_masked PASSED
 tests/test_notify_zulip.py::test_settings_api_refuses_a_link_local_zulip_url PASSED
@@ -1836,132 +1836,132 @@ tests/test_opensearch_client.py::test_search_sort_uses_doc_not_id PASSED
 tests/test_opensearch_multicluster.py::test_status_reports_per_server_vs_global PASSED
 tests/test_opensearch_multicluster.py::test_reorder_is_server_aware PASSED
 tests/test_opensearch_multicluster.py::test_reorder_without_server_touches_global PASSED
-tests/test_os_export_multiprefix.py::test_denominator_is_grand_total_across_prefixes 2026-12-05T13:29:48.406593Z [info     ] Index sets resolved for export covered=2 prefixes=['graylog', 'noise_38'] skipped=[]
-2026-12-05T13:29:48.407018Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:29:48.407227Z [info     ] Found indices                  count=3 prefix=graylog
-2026-12-05T13:29:48.407385Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:29:48.408142Z [info     ] Index time range               docs=20 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_0
-2026-12-05T13:29:48.409077Z [info     ] Index time range               docs=10 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_1
-2026-12-05T13:29:48.409498Z [info     ] Active write index             active=noise_38_write prefix=noise_38
-2026-12-05T13:29:48.409630Z [info     ] Found indices                  count=2 prefix=noise_38
-2026-12-05T13:29:48.409734Z [info     ] Skipping active write index    index=noise_38_write
-2026-12-05T13:29:48.410125Z [info     ] Index time range               docs=5 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 00:59:59' index=noise_38_0
-2026-12-05T13:29:48.420241Z [info     ] Export plan built              grand_total_docs=35 indices=3 prefixes=2
-2026-12-05T13:29:48.420898Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:29:48.436153Z [info     ] Archive written (streaming)    messages=20 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_denominator_is_grand_tota0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:48.443191Z [info     ] Chunk exported                 index=graylog_0 messages=20 time_from='2026-07-01 00:00:00'
-2026-12-05T13:29:48.443783Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_1
-2026-12-05T13:29:48.453213Z [info     ] Archive written (streaming)    messages=10 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_denominator_is_grand_tota0/arch/s1/graylog_1/2026/07/01/s1_graylog_1_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:48.461592Z [info     ] Chunk exported                 index=graylog_1 messages=10 time_from='2026-07-01 00:00:00'
-2026-12-05T13:29:48.462311Z [info     ] Single-scan export starting    batch_size=10000 index=noise_38_0
-2026-12-05T13:29:48.484247Z [info     ] Archive written (streaming)    messages=5 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_denominator_is_grand_tota0/arch/s1/noise_38_0/2026/07/02/s1_noise_38_0_20260702T000000Z_20260702T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:48.492257Z [info     ] Chunk exported                 index=noise_38_0 messages=5 time_from='2026-07-02 00:00:00'
-2026-12-05T13:29:48.498419Z [info     ] OpenSearch export completed    exported=3 job_id=job-mp-1 messages=35 skipped=0
+tests/test_os_export_multiprefix.py::test_denominator_is_grand_total_across_prefixes 2026-12-06T21:50:59.535456Z [info     ] Index sets resolved for export covered=2 prefixes=['graylog', 'noise_38'] skipped=[]
+2026-12-06T21:50:59.535732Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:50:59.535941Z [info     ] Found indices                  count=3 prefix=graylog
+2026-12-06T21:50:59.536151Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:50:59.536638Z [info     ] Index time range               docs=20 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_0
+2026-12-06T21:50:59.537688Z [info     ] Index time range               docs=10 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_1
+2026-12-06T21:50:59.538231Z [info     ] Active write index             active=noise_38_write prefix=noise_38
+2026-12-06T21:50:59.538380Z [info     ] Found indices                  count=2 prefix=noise_38
+2026-12-06T21:50:59.538526Z [info     ] Skipping active write index    index=noise_38_write
+2026-12-06T21:50:59.538928Z [info     ] Index time range               docs=5 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 00:59:59' index=noise_38_0
+2026-12-06T21:50:59.547660Z [info     ] Export plan built              grand_total_docs=35 indices=3 prefixes=2
+2026-12-06T21:50:59.548358Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:50:59.560237Z [info     ] Archive written (streaming)    messages=20 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_denominator_is_grand_tota0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:50:59.567340Z [info     ] Chunk exported                 index=graylog_0 messages=20 time_from='2026-07-01 00:00:00'
+2026-12-06T21:50:59.567938Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_1
+2026-12-06T21:50:59.578267Z [info     ] Archive written (streaming)    messages=10 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_denominator_is_grand_tota0/arch/s1/graylog_1/2026/07/01/s1_graylog_1_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:50:59.584512Z [info     ] Chunk exported                 index=graylog_1 messages=10 time_from='2026-07-01 00:00:00'
+2026-12-06T21:50:59.585082Z [info     ] Single-scan export starting    batch_size=10000 index=noise_38_0
+2026-12-06T21:50:59.596667Z [info     ] Archive written (streaming)    messages=5 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_denominator_is_grand_tota0/arch/s1/noise_38_0/2026/07/02/s1_noise_38_0_20260702T000000Z_20260702T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:50:59.604978Z [info     ] Chunk exported                 index=noise_38_0 messages=5 time_from='2026-07-02 00:00:00'
+2026-12-06T21:50:59.612276Z [info     ] OpenSearch export completed    exported=3 job_id=job-mp-1 messages=35 skipped=0
 PASSED
-tests/test_os_export_multiprefix.py::test_progress_never_exceeds_total 2026-12-05T13:29:49.314872Z [info     ] Index sets resolved for export covered=2 prefixes=['graylog', 'noise_38'] skipped=[]
-2026-12-05T13:29:49.315253Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:29:49.315405Z [info     ] Found indices                  count=3 prefix=graylog
-2026-12-05T13:29:49.315509Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:29:49.316106Z [info     ] Index time range               docs=20 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_0
-2026-12-05T13:29:49.317093Z [info     ] Index time range               docs=10 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_1
-2026-12-05T13:29:49.317495Z [info     ] Active write index             active=noise_38_write prefix=noise_38
-2026-12-05T13:29:49.317639Z [info     ] Found indices                  count=2 prefix=noise_38
-2026-12-05T13:29:49.317753Z [info     ] Skipping active write index    index=noise_38_write
-2026-12-05T13:29:49.318150Z [info     ] Index time range               docs=5 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 00:59:59' index=noise_38_0
-2026-12-05T13:29:49.327735Z [info     ] Export plan built              grand_total_docs=35 indices=3 prefixes=2
-2026-12-05T13:29:49.328286Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:29:49.343162Z [info     ] Archive written (streaming)    messages=20 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_progress_never_exceeds_to0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:49.349599Z [info     ] Chunk exported                 index=graylog_0 messages=20 time_from='2026-07-01 00:00:00'
-2026-12-05T13:29:49.350165Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_1
-2026-12-05T13:29:49.359778Z [info     ] Archive written (streaming)    messages=10 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_progress_never_exceeds_to0/arch/s1/graylog_1/2026/07/01/s1_graylog_1_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:49.366817Z [info     ] Chunk exported                 index=graylog_1 messages=10 time_from='2026-07-01 00:00:00'
-2026-12-05T13:29:49.367540Z [info     ] Single-scan export starting    batch_size=10000 index=noise_38_0
-2026-12-05T13:29:49.383167Z [info     ] Archive written (streaming)    messages=5 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_progress_never_exceeds_to0/arch/s1/noise_38_0/2026/07/02/s1_noise_38_0_20260702T000000Z_20260702T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:49.393565Z [info     ] Chunk exported                 index=noise_38_0 messages=5 time_from='2026-07-02 00:00:00'
-2026-12-05T13:29:49.401758Z [info     ] OpenSearch export completed    exported=3 job_id=job-mp-1 messages=35 skipped=0
+tests/test_os_export_multiprefix.py::test_progress_never_exceeds_total 2026-12-06T21:51:00.144298Z [info     ] Index sets resolved for export covered=2 prefixes=['graylog', 'noise_38'] skipped=[]
+2026-12-06T21:51:00.144565Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:51:00.144722Z [info     ] Found indices                  count=3 prefix=graylog
+2026-12-06T21:51:00.144848Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:51:00.145335Z [info     ] Index time range               docs=20 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_0
+2026-12-06T21:51:00.146147Z [info     ] Index time range               docs=10 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_1
+2026-12-06T21:51:00.146510Z [info     ] Active write index             active=noise_38_write prefix=noise_38
+2026-12-06T21:51:00.146713Z [info     ] Found indices                  count=2 prefix=noise_38
+2026-12-06T21:51:00.146872Z [info     ] Skipping active write index    index=noise_38_write
+2026-12-06T21:51:00.147241Z [info     ] Index time range               docs=5 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 00:59:59' index=noise_38_0
+2026-12-06T21:51:00.156778Z [info     ] Export plan built              grand_total_docs=35 indices=3 prefixes=2
+2026-12-06T21:51:00.157377Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:51:00.167927Z [info     ] Archive written (streaming)    messages=20 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_progress_never_exceeds_to0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:51:00.175894Z [info     ] Chunk exported                 index=graylog_0 messages=20 time_from='2026-07-01 00:00:00'
+2026-12-06T21:51:00.176668Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_1
+2026-12-06T21:51:00.187085Z [info     ] Archive written (streaming)    messages=10 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_progress_never_exceeds_to0/arch/s1/graylog_1/2026/07/01/s1_graylog_1_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:51:00.196290Z [info     ] Chunk exported                 index=graylog_1 messages=10 time_from='2026-07-01 00:00:00'
+2026-12-06T21:51:00.196841Z [info     ] Single-scan export starting    batch_size=10000 index=noise_38_0
+2026-12-06T21:51:00.208164Z [info     ] Archive written (streaming)    messages=5 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_progress_never_exceeds_to0/arch/s1/noise_38_0/2026/07/02/s1_noise_38_0_20260702T000000Z_20260702T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:51:00.214929Z [info     ] Chunk exported                 index=noise_38_0 messages=5 time_from='2026-07-02 00:00:00'
+2026-12-06T21:51:00.223622Z [info     ] OpenSearch export completed    exported=3 job_id=job-mp-1 messages=35 skipped=0
 PASSED
-tests/test_os_export_multiprefix.py::test_denominator_is_stable_no_regression 2026-12-05T13:29:50.117866Z [info     ] Index sets resolved for export covered=2 prefixes=['graylog', 'noise_38'] skipped=[]
-2026-12-05T13:29:50.118387Z [info     ] Active write index             active=graylog_write prefix=graylog
-2026-12-05T13:29:50.118624Z [info     ] Found indices                  count=3 prefix=graylog
-2026-12-05T13:29:50.118793Z [info     ] Skipping active write index    index=graylog_write
-2026-12-05T13:29:50.119556Z [info     ] Index time range               docs=20 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_0
-2026-12-05T13:29:50.120836Z [info     ] Index time range               docs=10 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_1
-2026-12-05T13:29:50.121403Z [info     ] Active write index             active=noise_38_write prefix=noise_38
-2026-12-05T13:29:50.121648Z [info     ] Found indices                  count=2 prefix=noise_38
-2026-12-05T13:29:50.121833Z [info     ] Skipping active write index    index=noise_38_write
-2026-12-05T13:29:50.122369Z [info     ] Index time range               docs=5 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 00:59:59' index=noise_38_0
-2026-12-05T13:29:50.128630Z [info     ] Export plan built              grand_total_docs=35 indices=3 prefixes=2
-2026-12-05T13:29:50.129194Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
-2026-12-05T13:29:50.139654Z [info     ] Archive written (streaming)    messages=20 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_denominator_is_stable_no_0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:50.146697Z [info     ] Chunk exported                 index=graylog_0 messages=20 time_from='2026-07-01 00:00:00'
-2026-12-05T13:29:50.147246Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_1
-2026-12-05T13:29:50.157495Z [info     ] Archive written (streaming)    messages=10 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_denominator_is_stable_no_0/arch/s1/graylog_1/2026/07/01/s1_graylog_1_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:50.166157Z [info     ] Chunk exported                 index=graylog_1 messages=10 time_from='2026-07-01 00:00:00'
-2026-12-05T13:29:50.166689Z [info     ] Single-scan export starting    batch_size=10000 index=noise_38_0
-2026-12-05T13:29:50.178042Z [info     ] Archive written (streaming)    messages=5 original_mb=0.00 path=/tmp/pytest-of-root/pytest-769/test_denominator_is_stable_no_0/arch/s1/noise_38_0/2026/07/02/s1_noise_38_0_20260702T000000Z_20260702T010000Z_001.json.gz size_mb=0.00
-2026-12-05T13:29:50.186600Z [info     ] Chunk exported                 index=noise_38_0 messages=5 time_from='2026-07-02 00:00:00'
-2026-12-05T13:29:50.192901Z [info     ] OpenSearch export completed    exported=3 job_id=job-mp-1 messages=35 skipped=0
+tests/test_os_export_multiprefix.py::test_denominator_is_stable_no_regression 2026-12-06T21:51:01.199462Z [info     ] Index sets resolved for export covered=2 prefixes=['graylog', 'noise_38'] skipped=[]
+2026-12-06T21:51:01.199800Z [info     ] Active write index             active=graylog_write prefix=graylog
+2026-12-06T21:51:01.200901Z [info     ] Found indices                  count=3 prefix=graylog
+2026-12-06T21:51:01.201187Z [info     ] Skipping active write index    index=graylog_write
+2026-12-06T21:51:01.201715Z [info     ] Index time range               docs=20 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_0
+2026-12-06T21:51:01.202804Z [info     ] Index time range               docs=10 idx_from='2026-07-01 00:00:00' idx_to='2026-07-01 00:59:59' index=graylog_1
+2026-12-06T21:51:01.203320Z [info     ] Active write index             active=noise_38_write prefix=noise_38
+2026-12-06T21:51:01.203484Z [info     ] Found indices                  count=2 prefix=noise_38
+2026-12-06T21:51:01.203594Z [info     ] Skipping active write index    index=noise_38_write
+2026-12-06T21:51:01.204118Z [info     ] Index time range               docs=5 idx_from='2026-07-02 00:00:00' idx_to='2026-07-02 00:59:59' index=noise_38_0
+2026-12-06T21:51:01.219580Z [info     ] Export plan built              grand_total_docs=35 indices=3 prefixes=2
+2026-12-06T21:51:01.220212Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_0
+2026-12-06T21:51:01.237512Z [info     ] Archive written (streaming)    messages=20 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_denominator_is_stable_no_0/arch/s1/graylog_0/2026/07/01/s1_graylog_0_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:51:01.248854Z [info     ] Chunk exported                 index=graylog_0 messages=20 time_from='2026-07-01 00:00:00'
+2026-12-06T21:51:01.249592Z [info     ] Single-scan export starting    batch_size=10000 index=graylog_1
+2026-12-06T21:51:01.267583Z [info     ] Archive written (streaming)    messages=10 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_denominator_is_stable_no_0/arch/s1/graylog_1/2026/07/01/s1_graylog_1_20260701T000000Z_20260701T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:51:01.288349Z [info     ] Chunk exported                 index=graylog_1 messages=10 time_from='2026-07-01 00:00:00'
+2026-12-06T21:51:01.288968Z [info     ] Single-scan export starting    batch_size=10000 index=noise_38_0
+2026-12-06T21:51:01.304094Z [info     ] Archive written (streaming)    messages=5 original_mb=0.00 path=/tmp/pytest-of-root/pytest-789/test_denominator_is_stable_no_0/arch/s1/noise_38_0/2026/07/02/s1_noise_38_0_20260702T000000Z_20260702T010000Z_001.json.gz size_mb=0.00
+2026-12-06T21:51:01.311584Z [info     ] Chunk exported                 index=noise_38_0 messages=5 time_from='2026-07-02 00:00:00'
+2026-12-06T21:51:01.320846Z [info     ] OpenSearch export completed    exported=3 job_id=job-mp-1 messages=35 skipped=0
 PASSED
 tests/test_os_export_progress.py::test_denominator_is_accumulated_not_reset_per_prefix PASSED
 tests/test_os_export_progress.py::test_update_job_uses_grand_total_not_prefix_total PASSED
 tests/test_os_export_progress.py::test_denominator_is_stable_two_phase PASSED
 tests/test_os_export_progress.py::test_grand_total_initialised_before_prefix_loop PASSED
-tests/test_os_page_sizing.py::test_wide_docs_shrink_the_page 2026-12-05T13:29:50.223638Z [info     ] Fetching from index            index=idx shards=1 total=25000
-2026-12-05T13:29:52.170458Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9130 index=idx page_size=1837 was=10000
-2026-12-05T13:29:53.935358Z [info     ] Index fetch completed          fetched=25000 index=idx shards=1
+tests/test_os_page_sizing.py::test_wide_docs_shrink_the_page 2026-12-06T21:51:01.353931Z [info     ] Fetching from index            index=idx shards=1 total=25000
+2026-12-06T21:51:03.644289Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9130 index=idx page_size=1837 was=10000
+2026-12-06T21:51:05.284156Z [info     ] Index fetch completed          fetched=25000 index=idx shards=1
 PASSED
-tests/test_os_page_sizing.py::test_typical_docs_keep_full_page 2026-12-05T13:29:53.942927Z [info     ] Fetching from index            index=idx shards=1 total=25000
-2026-12-05T13:29:55.025406Z [info     ] Index fetch completed          fetched=25000 index=idx shards=1
+tests/test_os_page_sizing.py::test_typical_docs_keep_full_page 2026-12-06T21:51:05.289669Z [info     ] Fetching from index            index=idx shards=1 total=25000
+2026-12-06T21:51:06.307544Z [info     ] Index fetch completed          fetched=25000 index=idx shards=1
 PASSED
-tests/test_os_page_sizing.py::test_adaptation_never_below_floor 2026-12-05T13:29:55.038867Z [info     ] Fetching from index            index=idx shards=1 total=3000
-2026-12-05T13:30:00.358318Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=120130 index=idx page_size=500 was=10000
-2026-12-05T13:30:00.370416Z [info     ] Index fetch completed          fetched=3000 index=idx shards=1
+tests/test_os_page_sizing.py::test_adaptation_never_below_floor 2026-12-06T21:51:06.326162Z [info     ] Fetching from index            index=idx shards=1 total=3000
+2026-12-06T21:51:11.673589Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=120130 index=idx page_size=500 was=10000
+2026-12-06T21:51:11.682671Z [info     ] Index fetch completed          fetched=3000 index=idx shards=1
 PASSED
-tests/test_os_page_sizing.py::test_adaptation_does_not_raise 2026-12-05T13:30:00.441877Z [info     ] Fetching from index            index=idx shards=1 total=12000
-2026-12-05T13:30:02.709193Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9130 index=idx page_size=1837 was=10000
-2026-12-05T13:30:03.154358Z [info     ] Index fetch completed          fetched=12000 index=idx shards=1
+tests/test_os_page_sizing.py::test_adaptation_does_not_raise 2026-12-06T21:51:11.708687Z [info     ] Fetching from index            index=idx shards=1 total=12000
+2026-12-06T21:51:13.074937Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9130 index=idx page_size=1837 was=10000
+2026-12-06T21:51:13.358872Z [info     ] Index fetch completed          fetched=12000 index=idx shards=1
 PASSED
-tests/test_os_scan_reconcile.py::test_short_scan_raises_instead_of_reporting_success 2026-12-05T13:30:03.161858Z [info     ] Fetching from index            index=idx shards=1 total=8
-2026-12-05T13:30:03.162619Z [error    ] Index scan returned fewer documents than the index reported. The chunks already written are valid, but this index is NOT completely archived for this run. expected=8 fetched=5 index=idx missing=3 per_shard=None shards=1
+tests/test_os_scan_reconcile.py::test_short_scan_raises_instead_of_reporting_success 2026-12-06T21:51:13.364224Z [info     ] Fetching from index            index=idx shards=1 total=8
+2026-12-06T21:51:13.364500Z [error    ] Index scan returned fewer documents than the index reported. The chunks already written are valid, but this index is NOT completely archived for this run. expected=8 fetched=5 index=idx missing=3 per_shard=None shards=1
 PASSED
-tests/test_os_scan_reconcile.py::test_the_error_names_the_shard_count_when_it_can 2026-12-05T13:30:03.171456Z [info     ] Fetching from index            index=idx shards=4 total=8
-2026-12-05T13:30:03.172718Z [error    ] Index scan returned fewer documents than the index reported. The chunks already written are valid, but this index is NOT completely archived for this run. expected=8 fetched=5 index=idx missing=3 per_shard={0: 5} shards=4
+tests/test_os_scan_reconcile.py::test_the_error_names_the_shard_count_when_it_can 2026-12-06T21:51:13.368951Z [info     ] Fetching from index            index=idx shards=4 total=8
+2026-12-06T21:51:13.369748Z [error    ] Index scan returned fewer documents than the index reported. The chunks already written are valid, but this index is NOT completely archived for this run. expected=8 fetched=5 index=idx missing=3 per_shard={0: 5} shards=4
 PASSED
-tests/test_os_scan_reconcile.py::test_a_complete_scan_does_not_raise 2026-12-05T13:30:03.182898Z [info     ] Fetching from index            index=idx shards=1 total=16
-2026-12-05T13:30:03.183638Z [info     ] Index fetch completed          fetched=16 index=idx shards=1
+tests/test_os_scan_reconcile.py::test_a_complete_scan_does_not_raise 2026-12-06T21:51:13.373975Z [info     ] Fetching from index            index=idx shards=1 total=16
+2026-12-06T21:51:13.374247Z [info     ] Index fetch completed          fetched=16 index=idx shards=1
 PASSED
-tests/test_os_scan_reconcile.py::test_reading_more_than_counted_is_not_an_error 2026-12-05T13:30:03.194048Z [info     ] Fetching from index            index=idx shards=1 total=11
-2026-12-05T13:30:03.194714Z [info     ] Index held more documents than the pre-scan count counted=11 fetched=14 index=idx
-2026-12-05T13:30:03.194939Z [info     ] Index fetch completed          fetched=14 index=idx shards=1
+tests/test_os_scan_reconcile.py::test_reading_more_than_counted_is_not_an_error 2026-12-06T21:51:13.378119Z [info     ] Fetching from index            index=idx shards=1 total=11
+2026-12-06T21:51:13.378510Z [info     ] Index held more documents than the pre-scan count counted=11 fetched=14 index=idx
+2026-12-06T21:51:13.378656Z [info     ] Index fetch completed          fetched=14 index=idx shards=1
 PASSED
-tests/test_os_scan_reconcile.py::test_an_intentional_early_stop_is_never_reported_as_loss 2026-12-05T13:30:03.207776Z [info     ] Fetching from index            index=idx shards=1 total=30
+tests/test_os_scan_reconcile.py::test_an_intentional_early_stop_is_never_reported_as_loss 2026-12-06T21:51:13.383323Z [info     ] Fetching from index            index=idx shards=1 total=30
 PASSED
 tests/test_os_scan_reconcile.py::test_an_empty_index_is_not_a_short_scan PASSED
-tests/test_os_shard_scan.py::test_the_old_single_cursor_really_did_drop_records 2026-12-05T13:30:03.223767Z [info     ] Fetching from index            index=idx shards=1 total=24
-2026-12-05T13:30:03.224754Z [error    ] Index scan returned fewer documents than the index reported. The chunks already written are valid, but this index is NOT completely archived for this run. expected=24 fetched=22 index=idx missing=2 per_shard=None shards=1
+tests/test_os_shard_scan.py::test_the_old_single_cursor_really_did_drop_records 2026-12-06T21:51:13.393500Z [info     ] Fetching from index            index=idx shards=1 total=24
+2026-12-06T21:51:13.394031Z [error    ] Index scan returned fewer documents than the index reported. The chunks already written are valid, but this index is NOT completely archived for this run. expected=24 fetched=22 index=idx missing=2 per_shard=None shards=1
 PASSED
-tests/test_os_shard_scan.py::test_per_shard_scan_returns_every_document 2026-12-05T13:30:03.233123Z [info     ] Fetching from index            index=idx shards=4 total=24
-2026-12-05T13:30:03.234953Z [info     ] Index fetch completed          fetched=24 index=idx shards=4
+tests/test_os_shard_scan.py::test_per_shard_scan_returns_every_document 2026-12-06T21:51:13.398556Z [info     ] Fetching from index            index=idx shards=4 total=24
+2026-12-06T21:51:13.400424Z [info     ] Index fetch completed          fetched=24 index=idx shards=4
 PASSED
-tests/test_os_shard_scan.py::test_merged_output_is_in_global_timestamp_order 2026-12-05T13:30:03.242527Z [info     ] Fetching from index            index=idx shards=4 total=24
-2026-12-05T13:30:03.245325Z [info     ] Index fetch completed          fetched=24 index=idx shards=4
+tests/test_os_shard_scan.py::test_merged_output_is_in_global_timestamp_order 2026-12-06T21:51:13.406026Z [info     ] Fetching from index            index=idx shards=4 total=24
+2026-12-06T21:51:13.408176Z [info     ] Index fetch completed          fetched=24 index=idx shards=4
 PASSED
-tests/test_os_shard_scan.py::test_every_shard_request_pins_the_primary_copy 2026-12-05T13:30:03.252834Z [info     ] Fetching from index            index=idx shards=4 total=24
-2026-12-05T13:30:03.255142Z [info     ] Index fetch completed          fetched=24 index=idx shards=4
+tests/test_os_shard_scan.py::test_every_shard_request_pins_the_primary_copy 2026-12-06T21:51:13.412752Z [info     ] Fetching from index            index=idx shards=4 total=24
+2026-12-06T21:51:13.413988Z [info     ] Index fetch completed          fetched=24 index=idx shards=4
 PASSED
-tests/test_os_shard_scan.py::test_bytes_in_flight_stay_within_the_single_page_budget 2026-12-05T13:30:03.280079Z [info     ] Fetching from index            index=idx shards=4 total=1600
-2026-12-05T13:30:03.286137Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
-2026-12-05T13:30:03.288517Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
-2026-12-05T13:30:03.290486Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
-2026-12-05T13:30:03.292183Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
-2026-12-05T13:30:03.312294Z [info     ] Index fetch completed          fetched=1600 index=idx shards=4
+tests/test_os_shard_scan.py::test_bytes_in_flight_stay_within_the_single_page_budget 2026-12-06T21:51:13.427452Z [info     ] Fetching from index            index=idx shards=4 total=1600
+2026-12-06T21:51:13.431055Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
+2026-12-06T21:51:13.432320Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
+2026-12-06T21:51:13.433554Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
+2026-12-06T21:51:13.434720Z [info     ] Reducing OpenSearch page size for wide documents avg_doc_bytes=9068 index=idx page_size=231 was=2500
+2026-12-06T21:51:13.453605Z [info     ] Index fetch completed          fetched=1600 index=idx shards=4
 PASSED
-tests/test_os_shard_scan.py::test_no_prefetch_outlives_a_cancelled_scan 2026-12-05T13:30:03.321611Z [info     ] Fetching from index            index=idx shards=4 total=800
+tests/test_os_shard_scan.py::test_no_prefetch_outlives_a_cancelled_scan 2026-12-06T21:51:13.460667Z [info     ] Fetching from index            index=idx shards=4 total=800
 PASSED
-tests/test_os_shard_scan.py::test_a_single_shard_index_is_scanned_exactly_as_before 2026-12-05T13:30:03.396501Z [info     ] Fetching from index            index=idx shards=1 total=9
-2026-12-05T13:30:03.399111Z [info     ] Index fetch completed          fetched=9 index=idx shards=1
+tests/test_os_shard_scan.py::test_a_single_shard_index_is_scanned_exactly_as_before 2026-12-06T21:51:13.519744Z [info     ] Fetching from index            index=idx shards=1 total=9
+2026-12-06T21:51:13.520396Z [info     ] Index fetch completed          fetched=9 index=idx shards=1
 PASSED
-tests/test_os_shard_scan.py::test_an_intentional_early_stop_is_never_reported_as_loss 2026-12-05T13:30:03.413809Z [info     ] Fetching from index            index=idx shards=4 total=24
+tests/test_os_shard_scan.py::test_an_intentional_early_stop_is_never_reported_as_loss 2026-12-06T21:51:13.525191Z [info     ] Fetching from index            index=idx shards=4 total=24
 PASSED
 tests/test_os_upgrade_paths.py::test_upgrade_says_when_python_changed PASSED
 tests/test_os_upgrade_paths.py::test_backup_does_not_need_the_installed_package PASSED
@@ -1973,17 +1973,17 @@ tests/test_os_upgrade_paths.py::test_scripts_are_valid_bash PASSED
 tests/test_overflow_holes.py::test_migration_adds_the_column_and_round_trips PASSED
 tests/test_overflow_holes.py::test_coverage_has_a_one_millisecond_hole_at_the_overflow PASSED
 tests/test_overflow_holes.py::test_without_an_overflow_the_hour_is_fully_covered PASSED
-tests/test_overflow_holes.py::test_the_hole_reaches_both_dedup_rules_from_one_place 2026-12-05T13:30:14.246544Z [warning  ] Could not read archived ids for an overflow hole — that millisecond will be refilled whole error="[Errno 2] No such file or directory: 'a.json.gz'" ms=2026-09-09T08:25:02.000Z path=a.json.gz
+tests/test_overflow_holes.py::test_the_hole_reaches_both_dedup_rules_from_one_place 2026-12-06T21:51:16.370295Z [warning  ] Could not read archived ids for an overflow hole — that millisecond will be refilled whole error="[Errno 2] No such file or directory: 'a.json.gz'" ms=2026-09-09T08:25:02.000Z path=a.json.gz
 PASSED
 tests/test_overflow_holes.py::test_an_os_archive_of_the_hour_closes_the_hole PASSED
 tests/test_overflow_holes.py::test_multiple_and_out_of_range_overflows PASSED
-tests/test_overflow_holes.py::test_truncation_record_carries_the_count 2026-12-05T13:30:18.564502Z [info     ] Total messages to fetch        total=14
-2026-12-05T13:30:18.567065Z [info     ] Advancing time window for deep pagination carry=4 fetched_so_far=4 new_from='2026-09-09 08:25:02' old_from='2026-09-09 08:25:00'
-2026-12-05T13:30:18.571173Z [warning  ] Single-millisecond overflow during API export: more than 4 messages share 2026-09-09T08:25:02.000Z; Graylog's REST API cannot page past it. Kept the first 4, skipping the rest of this millisecond and continuing. Re-run this window in OpenSearch Direct mode to capture them all.
+tests/test_overflow_holes.py::test_truncation_record_carries_the_count 2026-12-06T21:51:17.507371Z [info     ] Total messages to fetch        total=14
+2026-12-06T21:51:17.509679Z [info     ] Advancing time window for deep pagination carry=4 fetched_so_far=4 new_from='2026-09-09 08:25:02' old_from='2026-09-09 08:25:00'
+2026-12-06T21:51:17.512823Z [warning  ] Single-millisecond overflow during API export: more than 4 messages share 2026-09-09T08:25:02.000Z; Graylog's REST API cannot page past it. Kept the first 4, skipping the rest of this millisecond and continuing. Re-run this window in OpenSearch Direct mode to capture them all.
 PASSED
-tests/test_overflow_holes.py::test_the_refill_excludes_ids_the_api_archive_already_holds 2026-12-05T13:30:21.087338Z [info     ] Overflow hole: excluding already-archived ids ids=3 ms=2026-09-09T08:25:02.000Z
+tests/test_overflow_holes.py::test_the_refill_excludes_ids_the_api_archive_already_holds 2026-12-06T21:51:18.003507Z [info     ] Overflow hole: excluding already-archived ids ids=3 ms=2026-09-09T08:25:02.000Z
 PASSED
-tests/test_overflow_holes.py::test_an_unreadable_archive_degrades_to_the_range_refill 2026-12-05T13:30:23.251230Z [warning  ] Could not read archived ids for an overflow hole — that millisecond will be refilled whole error="[Errno 2] No such file or directory: '/tmp/pytest-of-root/pytest-769/test_an_unreadable_archive_deg0/missing.json.gz'" ms=2026-09-09T08:25:02.000Z path=/tmp/pytest-of-root/pytest-769/test_an_unreadable_archive_deg0/missing.json.gz
+tests/test_overflow_holes.py::test_an_unreadable_archive_degrades_to_the_range_refill 2026-12-06T21:51:18.622355Z [warning  ] Could not read archived ids for an overflow hole — that millisecond will be refilled whole error="[Errno 2] No such file or directory: '/tmp/pytest-of-root/pytest-789/test_an_unreadable_archive_deg0/missing.json.gz'" ms=2026-09-09T08:25:02.000Z path=/tmp/pytest-of-root/pytest-789/test_an_unreadable_archive_deg0/missing.json.gz
 PASSED
 tests/test_pack_guide.py::test_every_language_has_the_same_keys_and_placeholders PASSED
 tests/test_pack_guide.py::test_japanese_is_not_copied_chinese PASSED
@@ -2018,7 +2018,7 @@ tests/test_pack_guide.py::test_zip_holds_the_pack_and_the_guide[en-SOP-install-u
 tests/test_pack_guide.py::test_zip_holds_the_pack_and_the_guide[zh-TW-SOP-\u5b89\u88dd-\u5347\u7d1a-\u89e3\u9664\u5b89\u88dd.md] PASSED
 tests/test_pack_guide.py::test_zip_holds_the_pack_and_the_guide[ja-SOP-\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb-\u30a2\u30c3\u30d7\u30b0\u30ec\u30fc\u30c9-\u30a2\u30f3\u30a4\u30f3\u30b9\u30c8\u30fc\u30eb.md] PASSED
 tests/test_pack_guide.py::test_a_converted_download_says_so PASSED
-tests/test_pack_guide.py::test_library_notes_are_found_and_bad_ones_are_harmless 2026-12-05T13:30:23.440890Z [warning  ] Unreadable guide notes in the library error='Expecting value: line 1 column 1 (char 0)' path=/tmp/pytest-of-root/pytest-769/test_library_notes_are_found_a0/guide-notes.i18n
+tests/test_pack_guide.py::test_library_notes_are_found_and_bad_ones_are_harmless 2026-12-06T21:51:18.837882Z [warning  ] Unreadable guide notes in the library error='Expecting value: line 1 column 1 (char 0)' path=/tmp/pytest-of-root/pytest-789/test_library_notes_are_found_a0/guide-notes.i18n
 PASSED
 tests/test_pack_guide.py::test_every_real_pack_gets_a_complete_guide_in_every_language[bind-dns] PASSED
 tests/test_pack_guide.py::test_every_real_pack_gets_a_complete_guide_in_every_language[apache] PASSED
@@ -2085,8 +2085,8 @@ tests/test_packs.py::test_new_revision_keeps_the_id_whatever_the_edit_says PASSE
 tests/test_packs.py::test_library_keeps_revisions_and_refuses_overwrite PASSED
 tests/test_packs.py::test_library_files_are_not_world_readable PASSED
 tests/test_packs.py::test_a_published_pack_can_be_edited_but_not_deleted PASSED
-tests/test_packs.py::test_junk_in_the_library_is_ignored 2026-12-05T13:30:28.760291Z [warning  ] Unreadable file in the content pack library error='Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' path=/tmp/pytest-of-root/pytest-769/test_junk_in_the_library_is_ig0/local/bad.json
-2026-12-05T13:30:28.760775Z [warning  ] Not a valid content pack, ignored path=/tmp/pytest-of-root/pytest-769/test_junk_in_the_library_is_ig0/local/notpack.json
+tests/test_packs.py::test_junk_in_the_library_is_ignored 2026-12-06T21:51:22.931865Z [warning  ] Unreadable file in the content pack library error='Expecting property name enclosed in double quotes: line 1 column 2 (char 1)' path=/tmp/pytest-of-root/pytest-789/test_junk_in_the_library_is_ig0/local/bad.json
+2026-12-06T21:51:22.932384Z [warning  ] Not a valid content pack, ignored path=/tmp/pytest-of-root/pytest-789/test_junk_in_the_library_is_ig0/local/notpack.json
 PASSED
 tests/test_packs.py::test_the_published_library_holds_only_packs_the_owner_agreed_to_publish PASSED
 tests/test_packs.py::test_the_local_library_is_outside_everything_that_gets_shipped PASSED
@@ -2146,7 +2146,7 @@ tests/test_perf_covered_ranges.py::test_null_spans_cache_gives_identical_results
 tests/test_perf_covered_ranges.py::test_string_merge_equals_datetime_merge_on_noncanonical_rows PASSED
 tests/test_perf_covered_ranges.py::test_scheduled_run_pattern_stays_fast_at_scale PASSED
 tests/test_perf_covered_ranges.py::test_zero_chunk_duration_cannot_hang_the_export PASSED
-tests/test_perf_covered_ranges.py::test_jobs_table_has_a_polling_index_and_prune 2026-12-05T13:30:44.137671Z [info     ] Pruned old job-history rows    deleted=2 keep_days=365
+tests/test_perf_covered_ranges.py::test_jobs_table_has_a_polling_index_and_prune 2026-12-06T21:51:33.675618Z [info     ] Pruned old job-history rows    deleted=2 keep_days=365
 PASSED
 tests/test_phone_layout.py::test_the_phone_block_is_last_in_the_stylesheet_loaded_last PASSED
 tests/test_phone_layout.py::test_the_phone_check_is_in_the_repo_and_the_checklist PASSED
@@ -2173,12 +2173,69 @@ tests/test_preflight_conflicts.py::test_cross_conflict_actual_mapping PASSED
 tests/test_preflight_conflicts.py::test_string_only_no_target_mapping_not_pinned PASSED
 tests/test_preflight_conflicts.py::test_mixed_scenario PASSED
 tests/test_preflight_conflicts.py::TestFieldLimitAutoRaise::test_sizing_floor_and_headroom PASSED
-tests/test_preflight_conflicts.py::TestFieldLimitAutoRaise::test_template_body_carries_the_computed_limit 2026-12-05T13:30:44.244582Z [info     ] Field limit applied to existing indices limit=30518 pattern=jt_restored_*
-2026-12-05T13:30:44.244872Z [info     ] Bulk index template installed  pattern=jt_restored_* pinned_fields=1 template=jt_restored_template
+tests/test_preflight_conflicts.py::TestFieldLimitAutoRaise::test_template_body_carries_the_computed_limit 2026-12-06T21:51:33.785110Z [info     ] Field limit applied to existing indices limit=30518 pattern=jt_restored_*
+2026-12-06T21:51:33.785320Z [info     ] Bulk index template installed  pattern=jt_restored_* pinned_fields=1 template=jt_restored_template
 PASSED
-tests/test_preflight_conflicts.py::TestFieldLimitAutoRaise::test_rejected_limit_is_doubled_once_not_aborted 2026-12-05T13:30:44.251896Z [warning  ] Template rejected at field limit — retrying doubled limit=10000 retry=20000 template=jt_restored_template
-2026-12-05T13:30:44.253743Z [info     ] Field limit applied to existing indices limit=20000 pattern=jt_restored_*
-2026-12-05T13:30:44.253955Z [info     ] Bulk index template installed  pattern=jt_restored_* pinned_fields=1 template=jt_restored_template
+tests/test_preflight_conflicts.py::TestFieldLimitAutoRaise::test_rejected_limit_is_doubled_once_not_aborted 2026-12-06T21:51:33.790834Z [warning  ] Template rejected at field limit — retrying doubled limit=10000 retry=20000 template=jt_restored_template
+2026-12-06T21:51:33.792499Z [info     ] Field limit applied to existing indices limit=20000 pattern=jt_restored_*
+2026-12-06T21:51:33.792709Z [info     ] Bulk index template installed  pattern=jt_restored_* pinned_fields=1 template=jt_restored_template
+PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[message:pve-01-message:"pve-01"-phrase] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[pve-01-"pve-01"-phrase] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[message:pve\\-01-message:"pve-01"-phrase] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[message:(pve-01 OR "a-b")-message:("pve-01" OR "a-b")-phrase] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[-message:x-y--message:"x-y"-phrase] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[timestamp:[now-1h TO now-30m] AND message:a-b-timestamp:[now-1h TO now-30m] AND message:"a-b"-phrase] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[message:*ixgbe*-message:ixgbe*-leading] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[*ixgbe-ixgbe*-leading] PASSED
+tests/test_query_fixes.py::test_full_text_terms_are_written_correctly[source:pve-02 AND (application_name:ixgbe OR message:*ixgbe*)-source:pve-02 AND (application_name:ixgbe OR message:ixgbe*)-leading] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[source:(pve-01 OR pve-02 OR pve-03) AND _exists_:vmid] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[source:*web*] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[message:"pve-01"] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[user_name:/ja-son.*/] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[x-forwarded-for:1.2.3.4] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[message:pve-0*] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[message:*] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[*] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[timestamp:[now-1h TO now]] PASSED
+tests/test_query_fixes.py::test_everything_else_is_left_alone[vmid:105] PASSED
+tests/test_query_fixes.py::test_a_site_that_allows_leading_wildcards_keeps_them PASSED
+tests/test_query_fixes.py::test_the_keyword_refusal_suggests_a_regex PASSED
+tests/test_query_fixes.py::test_aggregate_never_counts_a_full_text_field 2026-12-06T21:51:34.606635Z [info     ] Graylog field list not readable; bare words left as they are error='All connection attempts failed' server=http://127.0.0.1:1
+2026-12-06T21:51:34.704440Z [info     ] Graylog field types not readable; message and full_message treated as full text error='All connection attempts failed' server=http://127.0.0.1:1
+PASSED
+tests/test_query_fixes.py::test_the_rewrite_is_recorded_for_the_query_list_and_the_link PASSED
+tests/test_query_fixes.py::test_timestamp_ranges_are_written_the_way_graylog_reads_them[source:pve-02 AND timestamp:[2026-12-03 02:20:00 TO 2026-12-03 04:00:00]-source:pve-02 AND timestamp:["2026-12-03 02:20:00.000" TO "2026-12-03 04:00:00.000"]] PASSED
+tests/test_query_fixes.py::test_timestamp_ranges_are_written_the_way_graylog_reads_them[timestamp:["2026-12-03T02:20:00Z" TO "2026-12-03T04:00"]-timestamp:["2026-12-03 02:20:00.000" TO "2026-12-03 04:00:00.000"]] PASSED
+tests/test_query_fixes.py::test_timestamp_ranges_are_written_the_way_graylog_reads_them[timestamp:[2026-12-03 TO 2026-12-04]-timestamp:["2026-12-03 00:00:00.000" TO "2026-12-04 23:59:59.999"]] PASSED
+tests/test_query_fixes.py::test_timestamp_ranges_are_written_the_way_graylog_reads_them[timestamp:[2026-12-03 TO 2026-12-04}-timestamp:["2026-12-03 00:00:00.000" TO "2026-12-04 00:00:00.000"}] PASSED
+tests/test_query_fixes.py::test_good_or_other_ranges_are_left_alone[timestamp:["2026-12-04 04:15:00.000" TO "2026-12-04 05:00:00.000"]] PASSED
+tests/test_query_fixes.py::test_good_or_other_ranges_are_left_alone[timestamp:[now-1h TO now-30m]] PASSED
+tests/test_query_fixes.py::test_good_or_other_ranges_are_left_alone[created:[2026-12-03 TO 2026-12-04]] PASSED
+tests/test_query_fixes.py::test_compound_relative_times_are_read PASSED
+tests/test_query_fixes.py::test_a_metric_or_sort_in_stray_quotes_still_runs PASSED
+tests/test_query_fixes.py::test_more_than_three_groupings_keep_the_first_three PASSED
+tests/test_query_fixes.py::test_a_condition_written_as_a_grouping_goes_into_the_query PASSED
+tests/test_query_fixes.py::test_an_argument_the_tool_does_not_take_is_left_out_but_a_misspelt_one_is_refused 2026-12-06T21:51:38.050805Z [info     ] Field list unavailable for the zero-result check error='All connection attempts failed'
+PASSED
+tests/test_query_fixes.py::test_a_leading_wildcard_on_a_keyword_field_becomes_a_regex[source:*web*-source:/.*web.*/] PASSED
+tests/test_query_fixes.py::test_a_leading_wildcard_on_a_keyword_field_becomes_a_regex[application_name:*imbra*-application_name:/.*imbra.*/] PASSED
+tests/test_query_fixes.py::test_a_leading_wildcard_on_a_keyword_field_becomes_a_regex[vendor_mail_to:*@example.com-vendor_mail_to:/.*\\@example\\.com/] PASSED
+tests/test_query_fixes.py::test_a_leading_wildcard_on_a_keyword_field_becomes_a_regex[url:*/remote.php*-url:/.*\\/remote\\.php.*/] PASSED
+tests/test_query_fixes.py::test_a_leading_wildcard_on_a_keyword_field_becomes_a_regex[source:(*web* OR db-01)-source:(/.*web.*/ OR db-01)] PASSED
+tests/test_query_fixes.py::test_a_leading_wildcard_on_a_keyword_field_becomes_a_regex[source:*\\-01-source:/.*-01/] PASSED
+tests/test_query_fixes.py::test_no_regex_where_it_is_not_needed_or_the_field_is_not_known_as_text[source:web*] PASSED
+tests/test_query_fixes.py::test_no_regex_where_it_is_not_needed_or_the_field_is_not_known_as_text[vmid:*05] PASSED
+tests/test_query_fixes.py::test_no_regex_where_it_is_not_needed_or_the_field_is_not_known_as_text[unknown_field:*x*] PASSED
+tests/test_query_fixes.py::test_no_regex_where_it_is_not_needed_or_the_field_is_not_known_as_text[source:*] PASSED
+tests/test_query_fixes.py::test_a_wildcard_on_a_number_field_gets_the_range_advice PASSED
+tests/test_query_fixes.py::test_a_text_field_the_type_list_missed_is_handled_after_one_refresh 2026-12-06T21:51:39.463580Z [info     ] Graylog field list not readable; bare words left as they are error='All connection attempts failed' server=http://127.0.0.1:1
+2026-12-06T21:51:39.559111Z [info     ] Graylog field types not readable; message and full_message treated as full text error='All connection attempts failed' server=http://127.0.0.1:1
+PASSED
+tests/test_query_fixes.py::test_too_many_rows_together_coarsen_the_time_step_instead_of_failing 2026-12-06T21:51:40.315506Z [info     ] Graylog field list not readable; bare words left as they are error='All connection attempts failed' server=http://127.0.0.1:1
+2026-12-06T21:51:40.415499Z [info     ] Graylog field types not readable; message and full_message treated as full text error='All connection attempts failed' server=http://127.0.0.1:1
+PASSED
+tests/test_query_fixes.py::test_a_sort_on_a_grouping_field_orders_the_rows 2026-12-06T21:51:41.178309Z [info     ] AI tool failed                 channel=chat error='sort: one of the metrics or group_by fields and asc|desc, e.g. "count desc", "card:user_name desc" or "destination_port asc"' tool=aggregate
 PASSED
 tests/test_query_patterns.py::test_an_anchored_regex_is_refused_with_the_form_that_works PASSED
 tests/test_query_patterns.py::test_a_pattern_on_a_number_field_is_refused PASSED
@@ -2270,13 +2327,14 @@ tests/test_report_progress.py::test_generator_threads_the_callback_into_the_rebu
 tests/test_report_progress.py::test_progress_callback_writes_columns_update_job_accepts PASSED
 tests/test_report_progress.py::test_progress_never_claims_100_before_the_pdf_is_written PASSED
 tests/test_report_progress.py::test_both_callers_pass_job_id PASSED
-tests/test_report_progress.py::test_progress_never_goes_backwards_across_dashboards 2026-12-05T13:31:10.643570Z [info     ] Report generated               by=manual bytes=41306 emailed=False report=p
+tests/test_report_progress.py::test_progress_never_goes_backwards_across_dashboards 2026-12-06T21:52:01.661752Z [info     ] Report generated               by=manual bytes=41569 emailed=False report=p
 PASSED
 tests/test_report_progress.py::test_sidebar_does_not_force_reports_to_an_indeterminate_bar PASSED
 tests/test_report_table_fit.py::test_the_fit_runs_after_fonts_and_before_the_pdf PASSED
 tests/test_report_table_fit.py::test_wide_tables_fit_their_card_and_narrow_ones_are_left_alone PASSED
 tests/test_report_table_fit.py::test_a_wide_message_list_puts_its_long_fields_on_a_line_under_each_record PASSED
 tests/test_report_table_fit.py::test_short_values_and_headers_are_not_split_inside_a_word PASSED
+tests/test_report_table_fit.py::test_an_entry_and_its_second_line_stay_on_one_page PASSED
 tests/test_reports.py::test_build_html_contains_cover_and_charts PASSED
 tests/test_reports.py::test_chart_helpers_shapes PASSED
 tests/test_reports.py::test_report_db_crud PASSED
@@ -2346,35 +2404,35 @@ tests/test_sbom.py::test_cli_and_module_write_valid_json PASSED
 tests/test_sbom.py::test_release_sbom_matches_this_version_and_lists_every_dependency PASSED
 tests/test_sbom.py::test_offline_bundle_refuses_to_ship_without_an_sbom PASSED
 tests/test_sbom.py::test_release_gate_generates_the_sbom PASSED
-tests/test_schedule_lock_skip.py::test_a_long_export_that_is_advancing_never_alerts 2026-12-05T13:31:30.907367Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=518394098 records_total=11579254477 schedule=auto-export skipped_in_a_row=1
-2026-12-05T13:31:30.908424Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=527094098 records_total=11579254477 schedule=auto-export skipped_in_a_row=2
-2026-12-05T13:31:30.909172Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=535794098 records_total=11579254477 schedule=auto-export skipped_in_a_row=3
-2026-12-05T13:31:30.909929Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=544494098 records_total=11579254477 schedule=auto-export skipped_in_a_row=4
-2026-12-05T13:31:30.910605Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=553194098 records_total=11579254477 schedule=auto-export skipped_in_a_row=5
-2026-12-05T13:31:30.911240Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=561894098 records_total=11579254477 schedule=auto-export skipped_in_a_row=6
-2026-12-05T13:31:30.911893Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=570594098 records_total=11579254477 schedule=auto-export skipped_in_a_row=7
-2026-12-05T13:31:30.912691Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=579294098 records_total=11579254477 schedule=auto-export skipped_in_a_row=8
-2026-12-05T13:31:30.913355Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=587994098 records_total=11579254477 schedule=auto-export skipped_in_a_row=9
-2026-12-05T13:31:30.914068Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=596694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=10
+tests/test_schedule_lock_skip.py::test_a_long_export_that_is_advancing_never_alerts 2026-12-06T21:52:26.366844Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=518394098 records_total=11579254477 schedule=auto-export skipped_in_a_row=1
+2026-12-06T21:52:26.369698Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=527094098 records_total=11579254477 schedule=auto-export skipped_in_a_row=2
+2026-12-06T21:52:26.373509Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=535794098 records_total=11579254477 schedule=auto-export skipped_in_a_row=3
+2026-12-06T21:52:26.383825Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=544494098 records_total=11579254477 schedule=auto-export skipped_in_a_row=4
+2026-12-06T21:52:26.390739Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=553194098 records_total=11579254477 schedule=auto-export skipped_in_a_row=5
+2026-12-06T21:52:26.399895Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=561894098 records_total=11579254477 schedule=auto-export skipped_in_a_row=6
+2026-12-06T21:52:26.401630Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=570594098 records_total=11579254477 schedule=auto-export skipped_in_a_row=7
+2026-12-06T21:52:26.407362Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=579294098 records_total=11579254477 schedule=auto-export skipped_in_a_row=8
+2026-12-06T21:52:26.413959Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=587994098 records_total=11579254477 schedule=auto-export skipped_in_a_row=9
+2026-12-06T21:52:26.419101Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=596694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=10
 PASSED
-tests/test_schedule_lock_skip.py::test_stale_lock_with_no_running_export_alerts 2026-12-05T13:31:30.917090Z [error    ] Scheduled export skipped 1 run(s) in a row and NO export is running — the per-server lock is stale and this schedule has stopped archiving. Restart jt-glogarch to clear it. error='Export already running' schedule=auto-export
-2026-12-05T13:31:30.917855Z [error    ] Scheduled export skipped 2 run(s) in a row and NO export is running — the per-server lock is stale and this schedule has stopped archiving. Restart jt-glogarch to clear it. error='Export already running' schedule=auto-export
+tests/test_schedule_lock_skip.py::test_stale_lock_with_no_running_export_alerts 2026-12-06T21:52:26.433168Z [error    ] Scheduled export skipped 1 run(s) in a row and NO export is running — the per-server lock is stale and this schedule has stopped archiving. Restart jt-glogarch to clear it. error='Export already running' schedule=auto-export
+2026-12-06T21:52:26.435318Z [error    ] Scheduled export skipped 2 run(s) in a row and NO export is running — the per-server lock is stale and this schedule has stopped archiving. Restart jt-glogarch to clear it. error='Export already running' schedule=auto-export
 PASSED
-tests/test_schedule_lock_skip.py::test_a_running_export_that_stops_advancing_alerts_differently 2026-12-05T13:31:30.920842Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=509694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=1
-2026-12-05T13:31:30.921676Z [error    ] Scheduled export skipped 2 run(s) and the running export has not advanced across 1 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
-2026-12-05T13:31:30.922345Z [error    ] Scheduled export skipped 3 run(s) and the running export has not advanced across 2 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
-2026-12-05T13:31:30.923015Z [error    ] Scheduled export skipped 4 run(s) and the running export has not advanced across 3 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
+tests/test_schedule_lock_skip.py::test_a_running_export_that_stops_advancing_alerts_differently 2026-12-06T21:52:26.441184Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=509694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=1
+2026-12-06T21:52:26.442788Z [error    ] Scheduled export skipped 2 run(s) and the running export has not advanced across 1 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
+2026-12-06T21:52:26.447678Z [error    ] Scheduled export skipped 3 run(s) and the running export has not advanced across 2 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
+2026-12-06T21:52:26.452781Z [error    ] Scheduled export skipped 4 run(s) and the running export has not advanced across 3 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
 PASSED
-tests/test_schedule_lock_skip.py::test_progress_resuming_clears_the_stalled_state 2026-12-05T13:31:30.925646Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=509694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=1
-2026-12-05T13:31:30.926687Z [error    ] Scheduled export skipped 2 run(s) and the running export has not advanced across 1 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
-2026-12-05T13:31:30.927654Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=514694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=3
-2026-12-05T13:31:30.928650Z [error    ] Scheduled export skipped 4 run(s) and the running export has not advanced across 1 of them (still 514,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
-2026-12-05T13:31:30.929620Z [error    ] Scheduled export skipped 5 run(s) and the running export has not advanced across 2 of them (still 514,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
+tests/test_schedule_lock_skip.py::test_progress_resuming_clears_the_stalled_state 2026-12-06T21:52:26.466658Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=509694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=1
+2026-12-06T21:52:26.471525Z [error    ] Scheduled export skipped 2 run(s) and the running export has not advanced across 1 of them (still 509,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
+2026-12-06T21:52:26.474992Z [info     ] Previous export still running and advancing, skipping this scheduled run job=54184933 records_done=514694098 records_total=11579254477 schedule=auto-export skipped_in_a_row=3
+2026-12-06T21:52:26.479457Z [error    ] Scheduled export skipped 4 run(s) and the running export has not advanced across 1 of them (still 514,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
+2026-12-06T21:52:26.481737Z [error    ] Scheduled export skipped 5 run(s) and the running export has not advanced across 2 of them (still 514,694,098 records) — it may be wedged. job=54184933 schedule=auto-export
 PASSED
 tests/test_schedule_lock_skip.py::test_working_export_message_never_says_nothing_is_archived PASSED
 tests/test_schedule_lock_skip.py::test_stale_lock_message_tells_the_operator_to_restart PASSED
 tests/test_schedule_overlap_guard.py::test_a_second_schedule_is_not_blocked_by_the_first PASSED
-tests/test_schedule_overlap_guard.py::test_the_same_schedule_still_does_not_overlap_itself 2026-12-05T13:31:30.999144Z [info     ] This export schedule is still running, skipping this run schedule=auto-export
+tests/test_schedule_overlap_guard.py::test_the_same_schedule_still_does_not_overlap_itself 2026-12-06T21:52:26.593361Z [info     ] This export schedule is still running, skipping this run schedule=auto-export
 PASSED
 tests/test_schedule_running_visibility.py::test_list_running_jobs_finds_a_weeks_old_running_job PASSED
 tests/test_schedule_running_visibility.py::test_schedule_dict_marks_running_and_drops_misleading_next_run PASSED
@@ -2389,23 +2447,23 @@ tests/test_search_api.py::test_page_size_is_clamped_not_trusted PASSED
 tests/test_search_api.py::test_a_non_numeric_limit_is_an_error PASSED
 tests/test_search_api.py::test_plan_counts_without_opening_any_archive PASSED
 tests/test_search_api.py::test_plan_rejects_a_bad_query_with_400 PASSED
-tests/test_search_api.py::test_full_lifecycle_and_resume 2026-12-05T13:31:34.030501Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:34.032760Z [info     ] Archive search finished        cancelled=False examined=25 hits=7 parsed=1 scanned=0 seconds=0.0 truncated=True
-2026-12-05T13:31:34.081839Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:34.086753Z [info     ] Archive search finished        cancelled=False examined=53 hits=7 parsed=2 scanned=1 seconds=0.0 truncated=True
-2026-12-05T13:31:34.133429Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:34.138196Z [info     ] Archive search finished        cancelled=False examined=41 hits=7 parsed=2 scanned=2 seconds=0.0 truncated=True
-2026-12-05T13:31:34.185211Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:34.187719Z [info     ] Archive search finished        cancelled=False examined=29 hits=7 parsed=1 scanned=2 seconds=0.0 truncated=True
-2026-12-05T13:31:34.236843Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:34.239579Z [info     ] Archive search finished        cancelled=False examined=40 hits=2 parsed=1 scanned=3 seconds=0.0 truncated=False
+tests/test_search_api.py::test_full_lifecycle_and_resume 2026-12-06T21:52:30.755211Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:30.758808Z [info     ] Archive search finished        cancelled=False examined=25 hits=7 parsed=1 scanned=0 seconds=0.0 truncated=True
+2026-12-06T21:52:30.809187Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:30.820197Z [info     ] Archive search finished        cancelled=False examined=53 hits=7 parsed=2 scanned=1 seconds=0.0 truncated=True
+2026-12-06T21:52:30.862002Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:30.865486Z [info     ] Archive search finished        cancelled=False examined=41 hits=7 parsed=2 scanned=2 seconds=0.0 truncated=True
+2026-12-06T21:52:30.913409Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:30.915799Z [info     ] Archive search finished        cancelled=False examined=29 hits=7 parsed=1 scanned=2 seconds=0.0 truncated=True
+2026-12-06T21:52:30.964947Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:30.967235Z [info     ] Archive search finished        cancelled=False examined=40 hits=2 parsed=1 scanned=3 seconds=0.0 truncated=False
 PASSED
 tests/test_search_api.py::test_more_is_refused_while_still_running PASSED
-tests/test_search_api.py::test_more_is_refused_once_the_range_is_exhausted 2026-12-05T13:31:34.305631Z [info     ] Archive search starting        archives=1 filters=0 terms=1
-2026-12-05T13:31:34.307605Z [info     ] Archive search finished        cancelled=False examined=10 hits=5 parsed=1 scanned=1 seconds=0.0 truncated=False
+tests/test_search_api.py::test_more_is_refused_once_the_range_is_exhausted 2026-12-06T21:52:31.035497Z [info     ] Archive search starting        archives=1 filters=0 terms=1
+2026-12-06T21:52:31.038589Z [info     ] Archive search finished        cancelled=False examined=10 hits=5 parsed=1 scanned=1 seconds=0.0 truncated=False
 PASSED
-tests/test_search_api.py::test_retained_hits_are_capped 2026-12-05T13:31:34.366548Z [info     ] Archive search starting        archives=1 filters=0 terms=1
-2026-12-05T13:31:34.368558Z [info     ] Archive search finished        cancelled=False examined=10 hits=10 parsed=1 scanned=1 seconds=0.0 truncated=False
+tests/test_search_api.py::test_retained_hits_are_capped 2026-12-06T21:52:31.099088Z [info     ] Archive search starting        archives=1 filters=0 terms=1
+2026-12-06T21:52:31.101242Z [info     ] Archive search finished        cancelled=False examined=10 hits=10 parsed=1 scanned=1 seconds=0.0 truncated=False
 PASSED
 tests/test_search_api.py::test_unknown_search_is_404_not_a_crash PASSED
 tests/test_search_api.py::test_old_searches_are_pruned PASSED
@@ -2413,38 +2471,38 @@ tests/test_search_api.py::test_search_yields_to_a_running_export PASSED
 tests/test_search_api.py::test_the_backend_refuses_a_rangeless_search_even_if_the_button_is_bypassed PASSED
 tests/test_search_api.py::test_plan_also_refuses_without_a_range PASSED
 tests/test_search_api.py::test_every_refusal_carries_a_translatable_code PASSED
-tests/test_search_api.py::test_archive_total_is_known_before_the_first_poll 2026-12-05T13:31:34.444840Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:34.450986Z [info     ] Archive search finished        cancelled=False examined=40 hits=8 parsed=4 scanned=4 seconds=0.0 truncated=False
+tests/test_search_api.py::test_archive_total_is_known_before_the_first_poll 2026-12-06T21:52:31.194182Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:31.199720Z [info     ] Archive search finished        cancelled=False examined=40 hits=8 parsed=4 scanned=4 seconds=0.0 truncated=False
 PASSED
 tests/test_search_api.py::test_every_error_code_has_a_translation_in_both_languages PASSED
 tests/test_search_api.py::test_a_quoted_phrase_is_one_term PASSED
 tests/test_search_api.py::test_an_unbalanced_quote_is_not_an_error PASSED
 tests/test_search_api.py::test_a_quoted_phrase_still_survives_the_byte_prefilter PASSED
-tests/test_search_api.py::test_export_covers_every_page_not_just_the_first 2026-12-05T13:31:34.525273Z [info     ] Archive search (streaming) starting archives=3
-2026-12-05T13:31:34.531564Z [info     ] Search export finished         fmt=csv rows=30 truncated=False
+tests/test_search_api.py::test_export_covers_every_page_not_just_the_first 2026-12-06T21:52:31.279549Z [info     ] Archive search (streaming) starting archives=3
+2026-12-06T21:52:31.313480Z [info     ] Search export finished         fmt=csv rows=30 truncated=False
 PASSED
-tests/test_search_api.py::test_export_and_the_paged_screen_agree_on_what_matches 2026-12-05T13:31:34.542909Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:34.548974Z [info     ] Archive search finished        cancelled=False examined=120 hits=30 parsed=3 scanned=3 seconds=0.0 truncated=False
-2026-12-05T13:31:34.549480Z [info     ] Archive search (streaming) starting archives=3
+tests/test_search_api.py::test_export_and_the_paged_screen_agree_on_what_matches 2026-12-06T21:52:31.324076Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:31.329412Z [info     ] Archive search finished        cancelled=False examined=120 hits=30 parsed=3 scanned=3 seconds=0.0 truncated=False
+2026-12-06T21:52:31.329913Z [info     ] Archive search (streaming) starting archives=3
 PASSED
-tests/test_search_api.py::test_export_reads_each_archive_exactly_once 2026-12-05T13:31:34.565725Z [info     ] Archive search (streaming) starting archives=3
-2026-12-05T13:31:34.569729Z [info     ] Search export finished         fmt=jsonl rows=30 truncated=False
+tests/test_search_api.py::test_export_reads_each_archive_exactly_once 2026-12-06T21:52:31.346893Z [info     ] Archive search (streaming) starting archives=3
+2026-12-06T21:52:31.356447Z [info     ] Search export finished         fmt=jsonl rows=30 truncated=False
 PASSED
-tests/test_search_api.py::test_export_streams_rather_than_building_the_file 2026-12-05T13:31:34.576060Z [info     ] Archive search (streaming) starting archives=3
-2026-12-05T13:31:34.579940Z [info     ] Search export finished         fmt=jsonl rows=30 truncated=False
+tests/test_search_api.py::test_export_streams_rather_than_building_the_file 2026-12-06T21:52:31.367729Z [info     ] Archive search (streaming) starting archives=3
+2026-12-06T21:52:31.373957Z [info     ] Search export finished         fmt=jsonl rows=30 truncated=False
 PASSED
-tests/test_search_api.py::test_export_truncation_is_marked_in_the_file 2026-12-05T13:31:34.585970Z [info     ] Archive search (streaming) starting archives=3
-2026-12-05T13:31:34.587451Z [warning  ] Search export hit the row ceiling rows=5
-2026-12-05T13:31:34.587659Z [info     ] Search export finished         fmt=csv rows=5 truncated=True
-2026-12-05T13:31:34.587932Z [info     ] Archive search (streaming) starting archives=3
-2026-12-05T13:31:34.589512Z [warning  ] Search export hit the row ceiling rows=5
-2026-12-05T13:31:34.589678Z [info     ] Search export finished         fmt=jsonl rows=5 truncated=True
+tests/test_search_api.py::test_export_truncation_is_marked_in_the_file 2026-12-06T21:52:31.383827Z [info     ] Archive search (streaming) starting archives=3
+2026-12-06T21:52:31.385774Z [warning  ] Search export hit the row ceiling rows=5
+2026-12-06T21:52:31.386024Z [info     ] Search export finished         fmt=csv rows=5 truncated=True
+2026-12-06T21:52:31.386336Z [info     ] Archive search (streaming) starting archives=3
+2026-12-06T21:52:31.388223Z [warning  ] Search export hit the row ceiling rows=5
+2026-12-06T21:52:31.388441Z [info     ] Search export finished         fmt=jsonl rows=5 truncated=True
 PASSED
-tests/test_search_api.py::test_csv_starts_with_a_bom_and_a_header 2026-12-05T13:31:34.596052Z [info     ] Archive search (streaming) starting archives=1
-2026-12-05T13:31:34.597144Z [info     ] Search export finished         fmt=csv rows=2 truncated=False
+tests/test_search_api.py::test_csv_starts_with_a_bom_and_a_header 2026-12-06T21:52:31.395934Z [info     ] Archive search (streaming) starting archives=1
+2026-12-06T21:52:31.397626Z [info     ] Search export finished         fmt=csv rows=2 truncated=False
 PASSED
-tests/test_search_api.py::test_jsonl_keeps_every_field_and_names_its_archive 2026-12-05T13:31:34.602024Z [info     ] Archive search (streaming) starting archives=1
-2026-12-05T13:31:34.603137Z [info     ] Search export finished         fmt=jsonl rows=2 truncated=False
+tests/test_search_api.py::test_jsonl_keeps_every_field_and_names_its_archive 2026-12-06T21:52:31.403660Z [info     ] Archive search (streaming) starting archives=1
+2026-12-06T21:52:31.406713Z [info     ] Search export finished         fmt=jsonl rows=2 truncated=False
 PASSED
 tests/test_search_api.py::test_export_rejects_an_unknown_format PASSED
 tests/test_search_api.py::test_export_still_requires_a_time_range PASSED
@@ -2456,7 +2514,7 @@ tests/test_search_engine.py::test_prefilter_requires_every_needle PASSED
 tests/test_search_engine.py::test_prefilter_is_case_insensitive PASSED
 tests/test_search_engine.py::test_prefilter_finds_a_term_straddling_the_chunk_boundary PASSED
 tests/test_search_engine.py::test_prefilter_never_under_selects_on_a_json_escaped_term PASSED
-tests/test_search_engine.py::test_prefilter_treats_an_unreadable_archive_as_a_candidate 2026-12-05T13:31:35.078205Z [warning  ] Search prefilter failed, parsing the archive anyway error="Not a gzipped file (b'th')" path=/tmp/pytest-of-root/pytest-769/test_prefilter_treats_an_unrea0/broken.json.gz
+tests/test_search_engine.py::test_prefilter_treats_an_unreadable_archive_as_a_candidate 2026-12-06T21:52:31.965555Z [warning  ] Search prefilter failed, parsing the archive anyway error="Not a gzipped file (b'th')" path=/tmp/pytest-of-root/pytest-789/test_prefilter_treats_an_unrea0/broken.json.gz
 PASSED
 tests/test_search_engine.py::test_terms_are_anded_and_match_any_field PASSED
 tests/test_search_engine.py::test_field_filter_is_exact_not_substring PASSED
@@ -2464,44 +2522,44 @@ tests/test_search_engine.py::test_field_filter_on_a_missing_field_does_not_match
 tests/test_search_engine.py::test_search_collects_only_matching_messages PASSED
 tests/test_search_engine.py::test_a_non_matching_archive_is_never_parsed PASSED
 tests/test_search_engine.py::test_missing_file_is_reported_not_silently_skipped PASSED
-tests/test_search_engine.py::test_paging_returns_every_hit_exactly_once 2026-12-05T13:31:35.124117Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.126037Z [info     ] Archive search finished        cancelled=False examined=31 hits=7 parsed=1 scanned=0 seconds=0.0 truncated=True
-2026-12-05T13:31:35.126276Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.129456Z [info     ] Archive search finished        cancelled=False examined=66 hits=7 parsed=2 scanned=1 seconds=0.0 truncated=True
-2026-12-05T13:31:35.129749Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.132721Z [info     ] Archive search finished        cancelled=False examined=51 hits=7 parsed=2 scanned=2 seconds=0.0 truncated=True
-2026-12-05T13:31:35.132919Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.134663Z [info     ] Archive search finished        cancelled=False examined=36 hits=7 parsed=1 scanned=2 seconds=0.0 truncated=True
-2026-12-05T13:31:35.134905Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.138671Z [info     ] Archive search finished        cancelled=False examined=71 hits=7 parsed=2 scanned=3 seconds=0.0 truncated=True
-2026-12-05T13:31:35.138964Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.140952Z [info     ] Archive search finished        cancelled=False examined=50 hits=5 parsed=1 scanned=4 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_paging_returns_every_hit_exactly_once 2026-12-06T21:52:32.015086Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.017290Z [info     ] Archive search finished        cancelled=False examined=31 hits=7 parsed=1 scanned=0 seconds=0.0 truncated=True
+2026-12-06T21:52:32.017604Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.021262Z [info     ] Archive search finished        cancelled=False examined=66 hits=7 parsed=2 scanned=1 seconds=0.0 truncated=True
+2026-12-06T21:52:32.021544Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.025197Z [info     ] Archive search finished        cancelled=False examined=51 hits=7 parsed=2 scanned=2 seconds=0.0 truncated=True
+2026-12-06T21:52:32.025544Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.026908Z [info     ] Archive search finished        cancelled=False examined=36 hits=7 parsed=1 scanned=2 seconds=0.0 truncated=True
+2026-12-06T21:52:32.027185Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.030498Z [info     ] Archive search finished        cancelled=False examined=71 hits=7 parsed=2 scanned=3 seconds=0.0 truncated=True
+2026-12-06T21:52:32.030741Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.032374Z [info     ] Archive search finished        cancelled=False examined=50 hits=5 parsed=1 scanned=4 seconds=0.0 truncated=False
 PASSED
-tests/test_search_engine.py::test_an_exhausted_range_reports_no_next_page 2026-12-05T13:31:35.149393Z [info     ] Archive search starting        archives=2 filters=0 terms=1
-2026-12-05T13:31:35.152182Z [info     ] Archive search finished        cancelled=False examined=20 hits=4 parsed=2 scanned=2 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_an_exhausted_range_reports_no_next_page 2026-12-06T21:52:32.039594Z [info     ] Archive search starting        archives=2 filters=0 terms=1
+2026-12-06T21:52:32.041897Z [info     ] Archive search finished        cancelled=False examined=20 hits=4 parsed=2 scanned=2 seconds=0.0 truncated=False
 PASSED
-tests/test_search_engine.py::test_a_full_page_reports_a_next_page 2026-12-05T13:31:35.161613Z [info     ] Archive search starting        archives=2 filters=0 terms=1
-2026-12-05T13:31:35.163624Z [info     ] Archive search finished        cancelled=False examined=21 hits=5 parsed=1 scanned=0 seconds=0.0 truncated=True
+tests/test_search_engine.py::test_a_full_page_reports_a_next_page 2026-12-06T21:52:32.049504Z [info     ] Archive search starting        archives=2 filters=0 terms=1
+2026-12-06T21:52:32.051215Z [info     ] Archive search finished        cancelled=False examined=21 hits=5 parsed=1 scanned=0 seconds=0.0 truncated=True
 PASSED
-tests/test_search_engine.py::test_resuming_does_not_rescan_earlier_archives 2026-12-05T13:31:35.174131Z [info     ] Archive search starting        archives=6 filters=0 terms=1
-2026-12-05T13:31:35.177685Z [info     ] Archive search finished        cancelled=False examined=56 hits=12 parsed=2 scanned=1 seconds=0.0 truncated=True
-2026-12-05T13:31:35.178019Z [info     ] Archive search starting        archives=6 filters=0 terms=1
-2026-12-05T13:31:35.181691Z [info     ] Archive search finished        cancelled=False examined=66 hits=12 parsed=2 scanned=2 seconds=0.0 truncated=True
+tests/test_search_engine.py::test_resuming_does_not_rescan_earlier_archives 2026-12-06T21:52:32.066358Z [info     ] Archive search starting        archives=6 filters=0 terms=1
+2026-12-06T21:52:32.070240Z [info     ] Archive search finished        cancelled=False examined=56 hits=12 parsed=2 scanned=1 seconds=0.0 truncated=True
+2026-12-06T21:52:32.070610Z [info     ] Archive search starting        archives=6 filters=0 terms=1
+2026-12-06T21:52:32.073930Z [info     ] Archive search finished        cancelled=False examined=66 hits=12 parsed=2 scanned=2 seconds=0.0 truncated=True
 PASSED
-tests/test_search_engine.py::test_cancel_stops_and_keeps_a_resume_point 2026-12-05T13:31:35.191905Z [info     ] Archive search starting        archives=5 filters=0 terms=1
-2026-12-05T13:31:35.193422Z [info     ] Archive search finished        cancelled=True examined=50 hits=10 parsed=1 scanned=1 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_cancel_stops_and_keeps_a_resume_point 2026-12-06T21:52:32.087726Z [info     ] Archive search starting        archives=5 filters=0 terms=1
+2026-12-06T21:52:32.090211Z [info     ] Archive search finished        cancelled=True examined=50 hits=10 parsed=1 scanned=1 seconds=0.0 truncated=False
 PASSED
-tests/test_search_engine.py::test_field_only_query_needs_no_terms 2026-12-05T13:31:35.199221Z [info     ] Archive search starting        archives=2 filters=1 terms=0
-2026-12-05T13:31:35.201413Z [info     ] Archive search finished        cancelled=False examined=40 hits=40 parsed=2 scanned=2 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_field_only_query_needs_no_terms 2026-12-06T21:52:32.097643Z [info     ] Archive search starting        archives=2 filters=1 terms=0
+2026-12-06T21:52:32.100252Z [info     ] Archive search finished        cancelled=False examined=40 hits=40 parsed=2 scanned=2 seconds=0.0 truncated=False
 PASSED
-tests/test_search_engine.py::test_progress_is_reported_per_archive 2026-12-05T13:31:35.209527Z [info     ] Archive search starting        archives=4 filters=0 terms=1
-2026-12-05T13:31:35.213818Z [info     ] Archive search finished        cancelled=False examined=80 hits=16 parsed=4 scanned=4 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_progress_is_reported_per_archive 2026-12-06T21:52:32.110705Z [info     ] Archive search starting        archives=4 filters=0 terms=1
+2026-12-06T21:52:32.117729Z [info     ] Archive search finished        cancelled=False examined=80 hits=16 parsed=4 scanned=4 seconds=0.0 truncated=False
 PASSED
-tests/test_search_engine.py::test_search_yields_between_archives 2026-12-05T13:31:35.219380Z [info     ] Archive search starting        archives=3 filters=0 terms=1
-2026-12-05T13:31:35.222354Z [info     ] Archive search finished        cancelled=False examined=30 hits=6 parsed=3 scanned=3 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_search_yields_between_archives 2026-12-06T21:52:32.126726Z [info     ] Archive search starting        archives=3 filters=0 terms=1
+2026-12-06T21:52:32.130834Z [info     ] Archive search finished        cancelled=False examined=30 hits=6 parsed=3 scanned=3 seconds=0.0 truncated=False
 PASSED
-tests/test_search_engine.py::test_the_total_is_known_before_any_archive_is_opened 2026-12-05T13:31:35.231539Z [info     ] Archive search starting        archives=5 filters=0 terms=1
-2026-12-05T13:31:35.237964Z [info     ] Archive search finished        cancelled=False examined=100 hits=20 parsed=5 scanned=5 seconds=0.0 truncated=False
+tests/test_search_engine.py::test_the_total_is_known_before_any_archive_is_opened 2026-12-06T21:52:32.140650Z [info     ] Archive search starting        archives=5 filters=0 terms=1
+2026-12-06T21:52:32.145589Z [info     ] Archive search finished        cancelled=False examined=100 hits=20 parsed=5 scanned=5 seconds=0.0 truncated=False
 PASSED
 tests/test_search_engine.py::test_hits_are_published_while_a_single_archive_is_still_being_parsed PASSED
 tests/test_search_engine.py::test_intra_archive_reporting_is_time_throttled PASSED
@@ -2515,36 +2573,36 @@ tests/test_security_ai.py::test_incident_window_is_capped_to_a_day PASSED
 tests/test_security_ai.py::test_auto_candidates_new_or_escalated_highest_first_capped PASSED
 tests/test_security_ai.py::test_server_ctx_uses_the_detector_connection PASSED
 tests/test_security_ai.py::test_evidence_queries_are_fixed_and_scoped PASSED
-tests/test_security_ai.py::test_analysis_falls_back_through_response_formats_and_stores_no_messages 2026-12-05T13:31:37.014454Z [info     ] LLM refused a response format; trying the next error='HTTP 400' format=json_schema
+tests/test_security_ai.py::test_analysis_falls_back_through_response_formats_and_stores_no_messages 2026-12-06T21:52:34.175603Z [info     ] LLM refused a response format; trying the next error='HTTP 400' format=json_schema
 PASSED
-tests/test_security_ai.py::test_unusable_answer_is_asked_again_then_recorded_as_failed 2026-12-05T13:31:37.741105Z [warning  ] Incident AI analysis failed    error='The model did not return a usable analysis' incident=1
+tests/test_security_ai.py::test_unusable_answer_is_asked_again_then_recorded_as_failed 2026-12-06T21:52:35.055267Z [warning  ] Incident AI analysis failed    error='The model did not return a usable analysis' incident=1
 PASSED
-tests/test_security_ai.py::test_llm_down_or_budget_used_records_an_error_row 2026-12-05T13:31:38.523870Z [warning  ] Incident AI analysis failed    error='LLM server unreachable (ConnectError)' incident=1
-2026-12-05T13:31:38.548736Z [warning  ] Incident AI analysis failed    error='Daily AI token budget used up (500 of 100)' incident=1
+tests/test_security_ai.py::test_llm_down_or_budget_used_records_an_error_row 2026-12-06T21:52:36.010414Z [warning  ] Incident AI analysis failed    error='LLM server unreachable (ConnectError)' incident=1
+2026-12-06T21:52:36.027722Z [warning  ] Incident AI analysis failed    error='Daily AI token budget used up (500 of 100)' incident=1
 PASSED
 tests/test_security_ai.py::test_invented_address_is_flagged PASSED
 tests/test_security_ai.py::test_analyses_go_with_their_incident PASSED
 tests/test_security_ai.py::test_auto_analysis_needs_both_switches_and_stops_on_failure PASSED
 tests/test_security_ai.py::test_defaults_are_off PASSED
-tests/test_security_ai.py::test_api_gates_runs_and_lists 2026-12-05T13:31:44.277490Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:31:44.299974Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:31:44.316429Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:31:44.319877Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:31:44.322851Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:31:44.323618Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:31:44.333415Z [info     ] Scheduler started             
-2026-12-05T13:31:44.460476Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1'] port=8991
-2026-12-05T13:31:44.564196Z [warning  ] Resource cache refresh failed - audit target names will be stale error='All connection attempts failed'
-2026-12-05T13:31:44.677007Z [warning  ] Token cache refresh failed - token users will fall back to IP resolution error='All connection attempts failed'
-2026-12-05T13:31:44.971278Z [info     ] API Audit listener stopped    
-2026-12-05T13:31:44.992380Z [info     ] Scheduler stopped             
+tests/test_security_ai.py::test_api_gates_runs_and_lists 2026-12-06T21:52:40.242215Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:52:40.252449Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:52:40.260871Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:52:40.262038Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:52:40.263369Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:52:40.264204Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:52:40.266862Z [info     ] Scheduler started             
+2026-12-06T21:52:40.358734Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1'] port=8991
+2026-12-06T21:52:40.478265Z [warning  ] Resource cache refresh failed - audit target names will be stale error='All connection attempts failed'
+2026-12-06T21:52:40.588801Z [warning  ] Token cache refresh failed - token users will fall back to IP resolution error='All connection attempts failed'
+2026-12-06T21:52:40.835924Z [info     ] API Audit listener stopped    
+2026-12-06T21:52:40.852339Z [info     ] Scheduler stopped             
 PASSED
 tests/test_security_ai.py::test_settings_validate_auto_analysis PASSED
 tests/test_security_ai.py::test_page_escapes_what_the_model_wrote PASSED
 tests/test_security_ai.py::test_i18n_keys_for_the_page_exist_in_every_language PASSED
 tests/test_security_ai.py::test_verdict_notification_is_opt_in_and_lists_the_matches PASSED
 tests/test_security_ai.py::test_verdict_notification_text PASSED
-tests/test_security_ai.py::test_an_answer_cut_off_at_the_limit_is_asked_again_with_more_tokens 2026-12-05T13:31:47.759314Z [info     ] LLM answer cut off at the token limit; asking again with a larger one
+tests/test_security_ai.py::test_an_answer_cut_off_at_the_limit_is_asked_again_with_more_tokens 2026-12-06T21:52:44.507414Z [info     ] LLM answer cut off at the token limit; asking again with a larger one
 PASSED
 tests/test_security_ai.py::test_a_chinese_analysis_is_told_to_write_taiwan_usage PASSED
 tests/test_security_anomaly.py::test_off_by_default_and_both_fields_are_collected PASSED
@@ -2554,7 +2612,7 @@ tests/test_security_anomaly.py::test_a_spike_against_a_learned_history PASSED
 tests/test_security_anomaly.py::test_thresholds PASSED
 tests/test_security_anomaly.py::test_learning_and_a_new_host PASSED
 tests/test_security_anomaly.py::test_history_is_one_row_per_hour_and_pruned PASSED
-tests/test_security_anomaly.py::test_runner_records_after_deciding 2026-12-05T13:31:53.601460Z [info     ] Security analysis finished     findings=0 notified=0 queries=0 server=s1 source=scheduled status=ok suppressed=0
+tests/test_security_anomaly.py::test_runner_records_after_deciding 2026-12-06T21:52:52.654351Z [info     ] Security analysis finished     findings=0 notified=0 queries=0 server=s1 source=scheduled status=ok suppressed=0
 PASSED
 tests/test_security_anomaly.py::test_not_mapped_to_attack_labels_and_evidence PASSED
 tests/test_security_anomaly.py::test_evidence_carries_the_explanation PASSED
@@ -2582,7 +2640,7 @@ tests/test_security_attack.py::test_mapping_follows_attack_v20 PASSED
 tests/test_security_cases.py::test_case_lifecycle_and_timeline PASSED
 tests/test_security_cases.py::test_update_ignores_fields_outside_the_whitelist PASSED
 tests/test_security_cases.py::test_retention_keeps_incidents_that_are_case_evidence PASSED
-tests/test_security_cases.py::test_chat_tools_read_cases 2026-12-05T13:31:58.766478Z [info     ] AI tool failed                 channel=chat error='status: open, in_progress or closed' tool=list_security_cases
+tests/test_security_cases.py::test_chat_tools_read_cases 2026-12-06T21:52:58.306244Z [info     ] AI tool failed                 channel=chat error='status: open, in_progress or closed' tool=list_security_cases
 PASSED
 tests/test_security_cases.py::test_api_flow_validation_and_audit PASSED
 tests/test_security_cases.py::test_case_dialog_escapes_everything PASSED
@@ -2596,12 +2654,12 @@ tests/test_security_digest.py::test_build_digest PASSED
 tests/test_security_digest.py::test_health PASSED
 tests/test_security_digest.py::test_text PASSED
 tests/test_security_digest.py::test_api PASSED
-tests/test_security_digest.py::test_schedule 2026-12-05T13:32:09.168357Z [warning  ] Invalid security digest cron, using Monday 08:00 cron=bad error='use five fields: minute hour day month weekday'
+tests/test_security_digest.py::test_schedule 2026-12-06T21:53:03.304994Z [warning  ] Invalid security digest cron, using Monday 08:00 cron=bad error='use five fields: minute hour day month weekday'
 PASSED
 tests/test_security_digest.py::test_zh_text_uses_full_width_punctuation PASSED
 tests/test_security_digest.py::test_labels PASSED
 tests/test_security_digest.py::test_the_summary_cron_is_one_fixed_time_that_runs PASSED
-tests/test_security_digest.py::test_a_bad_stored_summary_cron_does_not_stop_the_analysis_job 2026-12-05T13:32:13.365165Z [warning  ] Invalid security digest cron, using Monday 08:00 cron='0 8 * * 8' error='not a valid cron (KeyError)'
+tests/test_security_digest.py::test_a_bad_stored_summary_cron_does_not_stop_the_analysis_job 2026-12-06T21:53:05.792737Z [warning  ] Invalid security digest cron, using Monday 08:00 cron='0 8 * * 8' error='not a valid cron (KeyError)'
 PASSED
 tests/test_security_export.py::test_filters_by_text_detection_and_time PASSED
 tests/test_security_export.py::test_every_export_format PASSED
@@ -2649,16 +2707,16 @@ tests/test_security_incidents.py::test_email_and_slack_bodies_escape_log_text PA
 tests/test_security_incidents.py::test_off_by_default_and_settings_register_the_job PASSED
 tests/test_security_incidents.py::test_settings_validation PASSED
 tests/test_security_incidents.py::test_incident_api PASSED
-tests/test_security_incidents.py::test_unreachable_graylog_is_a_failed_run_and_alerts_once 2026-12-05T13:32:31.436067Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
-2026-12-05T13:32:31.602158Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
-2026-12-05T13:32:31.781120Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
-2026-12-05T13:32:31.938225Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
-2026-12-05T13:32:32.110159Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
+tests/test_security_incidents.py::test_unreachable_graylog_is_a_failed_run_and_alerts_once 2026-12-06T21:53:19.313610Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
+2026-12-06T21:53:19.409525Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
+2026-12-06T21:53:19.513689Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
+2026-12-06T21:53:19.632554Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
+2026-12-06T21:53:19.746639Z [warning  ] Security analysis failed       error='Graylog health could not be read' server=a
 PASSED
-tests/test_security_incidents.py::test_two_runs_notify_once_then_hold 2026-12-05T13:32:34.157552Z [info     ] Security analysis finished     findings=1 notified=1 queries=9 server=a source=scheduled status=ok suppressed=0
-2026-12-05T13:32:34.567399Z [info     ] Security analysis finished     findings=1 notified=0 queries=9 server=a source=scheduled status=ok suppressed=0
+tests/test_security_incidents.py::test_two_runs_notify_once_then_hold 2026-12-06T21:53:20.975694Z [info     ] Security analysis finished     findings=1 notified=1 queries=9 server=a source=scheduled status=ok suppressed=0
+2026-12-06T21:53:21.136153Z [info     ] Security analysis finished     findings=1 notified=0 queries=9 server=a source=scheduled status=ok suppressed=0
 PASSED
-tests/test_security_incidents.py::test_runner_stores_the_context_and_notifies_with_it 2026-12-05T13:32:35.783342Z [info     ] Security analysis finished     findings=1 notified=1 queries=9 server=a source=scheduled status=ok suppressed=0
+tests/test_security_incidents.py::test_runner_stores_the_context_and_notifies_with_it 2026-12-06T21:53:22.278466Z [info     ] Security analysis finished     findings=1 notified=1 queries=9 server=a source=scheduled status=ok suppressed=0
 PASSED
 tests/test_security_new_source.py::test_off_by_default_and_pairs_are_collected PASSED
 tests/test_security_new_source.py::test_learning_memory_and_one_finding_per_account PASSED
@@ -2670,25 +2728,25 @@ tests/test_security_overview.py::test_i18n_keys_exist_in_every_language PASSED
 tests/test_security_overview.py::test_attack_watched_uses_a_day_of_runs_not_the_last_quiet_one PASSED
 tests/test_security_overview.py::test_incidents_csv_export PASSED
 tests/test_security_review_fixes.py::test_an_empty_retention_box_cannot_delete_every_incident PASSED
-tests/test_security_review_fixes.py::test_scheduled_and_manual_runs_share_one_lock 2026-12-05T13:32:44.666215Z [info     ] Security analysis skipped: a run (Run now) is still going
+tests/test_security_review_fixes.py::test_scheduled_and_manual_runs_share_one_lock 2026-12-06T21:53:30.866148Z [info     ] Security analysis skipped: a run (Run now) is still going
 PASSED
-tests/test_security_review_fixes.py::test_run_now_answers_before_the_ai_finishes 2026-12-05T13:32:46.553574Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
-2026-12-05T13:32:46.562009Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
-2026-12-05T13:32:46.572136Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
-2026-12-05T13:32:46.573179Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
-2026-12-05T13:32:46.574113Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
-2026-12-05T13:32:46.574775Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
-2026-12-05T13:32:46.577658Z [info     ] Scheduler started             
-2026-12-05T13:32:46.662433Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1'] port=8991
-2026-12-05T13:32:46.748465Z [warning  ] Resource cache refresh failed - audit target names will be stale error='All connection attempts failed'
-2026-12-05T13:32:47.508246Z [warning  ] Token cache refresh failed - token users will fall back to IP resolution error='All connection attempts failed'
-2026-12-05T13:32:47.613350Z [info     ] API Audit listener stopped    
-2026-12-05T13:32:47.637100Z [info     ] Scheduler stopped             
+tests/test_security_review_fixes.py::test_run_now_answers_before_the_ai_finishes 2026-12-06T21:53:31.781663Z [info     ] Bootstrapped auto-export from config.yaml cron='0 * * * *'
+2026-12-06T21:53:31.796217Z [info     ] Bootstrapped auto-cleanup from config.yaml cron='0 3 * * *'
+2026-12-06T21:53:31.805459Z [info     ] Bootstrapped auto-report-cleanup (720-day retention)
+2026-12-06T21:53:31.806906Z [info     ] Schedule registered            cron='0 * * * *' cron_aps=None name=auto-export type=export
+2026-12-06T21:53:31.807598Z [info     ] Schedule registered            cron='0 3 * * *' cron_aps=None name=auto-cleanup type=cleanup
+2026-12-06T21:53:31.808317Z [info     ] Schedule registered            cron='0 4 * * *' cron_aps=None name=auto-report-cleanup type=report_cleanup
+2026-12-06T21:53:31.811073Z [info     ] Scheduler started             
+2026-12-06T21:53:31.915379Z [info     ] API Audit listener started     allowed_ips=['127.0.0.1', '::1'] port=8991
+2026-12-06T21:53:32.021284Z [warning  ] Resource cache refresh failed - audit target names will be stale error='All connection attempts failed'
+2026-12-06T21:53:32.143828Z [warning  ] Token cache refresh failed - token users will fall back to IP resolution error='All connection attempts failed'
+2026-12-06T21:53:32.249554Z [info     ] API Audit listener stopped    
+2026-12-06T21:53:32.264618Z [info     ] Scheduler stopped             
 PASSED
 tests/test_security_review_fixes.py::test_one_unparsable_network_asset_does_not_break_risk PASSED
 tests/test_security_review_fixes.py::test_unverified_addresses_compare_whole_addresses_and_drop_ports PASSED
 tests/test_security_review_fixes.py::test_no_leading_wildcard_term_reaches_mcp_graylog PASSED
-tests/test_security_review_fixes.py::test_an_unexpected_llm_error_still_leaves_a_row 2026-12-05T13:32:48.232328Z [warning  ] Incident AI analysis failed    error='connection reset' incident=1
+tests/test_security_review_fixes.py::test_an_unexpected_llm_error_still_leaves_a_row 2026-12-06T21:53:33.002878Z [warning  ] Incident AI analysis failed    error='connection reset' incident=1
 PASSED
 tests/test_security_review_fixes.py::test_confirm_dialogs_escape_user_text PASSED
 tests/test_security_review_fixes.py::test_case_report_cannot_carry_links_or_html PASSED
@@ -2798,12 +2856,12 @@ tests/test_security_suppress.py::test_normalize_entity PASSED
 tests/test_security_suppress.py::test_matching PASSED
 tests/test_security_suppress.py::test_apply_counts_hits PASSED
 tests/test_security_suppress.py::test_api PASSED
-tests/test_security_suppress.py::test_runner_drops_suppressed_findings_and_counts_them 2026-12-05T13:32:57.837209Z [info     ] Security analysis finished     findings=1 notified=1 queries=2 server=s1 source=scheduled status=ok suppressed=1
+tests/test_security_suppress.py::test_runner_drops_suppressed_findings_and_counts_them 2026-12-06T21:53:43.049199Z [info     ] Security analysis finished     findings=1 notified=1 queries=2 server=s1 source=scheduled status=ok suppressed=1
 PASSED
 tests/test_security_suppress.py::test_prune_keeps_live_and_recently_expired PASSED
 tests/test_security_suppress.py::test_ui_wiring_and_labels PASSED
 tests/test_security_suppress.py::test_addresses_compare_in_canonical_form PASSED
-tests/test_security_suppress.py::test_mapped_ipv6_cannot_get_around_the_width_limit 2026-12-05T13:32:58.501873Z [warning  ] Too wide suppression network ignored entity=::ffff:0:0/96 id=9
+tests/test_security_suppress.py::test_mapped_ipv6_cannot_get_around_the_width_limit 2026-12-06T21:53:43.841251Z [warning  ] Too wide suppression network ignored entity=::ffff:0:0/96 id=9
 PASSED
 tests/test_security_suppress.py::test_an_entity_with_a_slash_that_is_not_a_network_is_exact PASSED
 tests/test_security_suppress.py::test_closing_through_a_suppression_only_closes_what_it_covers PASSED
@@ -2836,12 +2894,12 @@ tests/test_settings_api.py::test_upgrade_partial_edit_preserves_untouched_fields
 tests/test_sigma_library.py::test_read_package PASSED
 tests/test_sigma_library.py::test_package_limits PASSED
 tests/test_sigma_library.py::test_only_github_hosts PASSED
-tests/test_sigma_library.py::test_refresh_then_current 2026-12-05T13:33:22.607259Z [warning  ] Sigma library refresh failed   error='release r2026-07-01 has no sigma_all_rules.zip'
+tests/test_sigma_library.py::test_refresh_then_current 2026-12-06T21:54:00.097535Z [warning  ] Sigma library refresh failed   error='release r2026-07-01 has no sigma_all_rules.zip'
 PASSED
-tests/test_sigma_library.py::test_redirect_elsewhere_is_refused_and_library_kept 2026-12-05T13:33:23.264956Z [warning  ] Sigma library refresh failed   error="refusing to download from '198.51.100.7'"
+tests/test_sigma_library.py::test_redirect_elsewhere_is_refused_and_library_kept 2026-12-06T21:54:00.761118Z [warning  ] Sigma library refresh failed   error="refusing to download from '198.51.100.7'"
 PASSED
-tests/test_sigma_library.py::test_added_rules_follow_upstream 2026-12-05T13:33:24.140375Z [info     ] Sigma rules updated from the library rules=1
-2026-12-05T13:33:24.181217Z [info     ] Sigma rules updated from the library rules=1
+tests/test_sigma_library.py::test_added_rules_follow_upstream 2026-12-06T21:54:01.520581Z [info     ] Sigma rules updated from the library rules=1
+2026-12-06T21:54:01.560768Z [info     ] Sigma rules updated from the library rules=1
 PASSED
 tests/test_sigma_library.py::test_api PASSED
 tests/test_sigma_library.py::test_schedule PASSED
@@ -2910,7 +2968,7 @@ tests/test_static_sweeps.py::test_installer_does_not_die_where_systemd_is_absent
 tests/test_static_sweeps.py::test_release_scripts_capture_exit_codes_under_set_e PASSED
 tests/test_static_sweeps.py::test_run_tests_fails_when_the_version_check_fails PASSED
 tests/test_static_sweeps.py::test_vendored_files_match_their_manifest PASSED
-tests/test_storage_ownership.py::test_fix_dir_ownership_as_root 2026-12-05T13:33:54.806240Z [warning  ] Fixing directory ownership     new_owner=jt-glogarch path=/tmp/tmp2y6nqy99/archives/log4
+tests/test_storage_ownership.py::test_fix_dir_ownership_as_root 2026-12-06T21:54:35.252590Z [warning  ] Fixing directory ownership     new_owner=jt-glogarch path=/tmp/tmp0a6sp4y2/archives/log4
 PASSED
 tests/test_storage_ownership.py::test_fix_dir_ownership_not_root SKIPPED
 tests/test_storage_ownership.py::test_fix_only_under_base_path PASSED
@@ -2947,11 +3005,11 @@ tests/test_table_sort_whole_list.py::test_operations_per_day_cover_every_day_and
 tests/test_table_sort_whole_list.py::test_settings_save_and_test_sit_inside_their_cards PASSED
 tests/test_threat_intel.py::test_parse_feeds PASSED
 tests/test_threat_intel.py::test_matcher PASSED
-tests/test_threat_intel.py::test_refresh_replaces_and_a_failure_keeps_the_old_copy 2026-12-05T13:34:30.274506Z [warning  ] Threat-intel feed refresh failed error='no route' feed=feodo
-2026-12-05T13:34:30.285136Z [warning  ] Threat-intel feed refresh failed error='no route' feed=tor_exit
+tests/test_threat_intel.py::test_refresh_replaces_and_a_failure_keeps_the_old_copy 2026-12-06T21:54:59.074058Z [warning  ] Threat-intel feed refresh failed error='no route' feed=feodo
+2026-12-06T21:54:59.084337Z [warning  ] Threat-intel feed refresh failed error='no route' feed=tor_exit
 PASSED
 tests/test_threat_intel.py::test_download_refuses_an_empty_or_huge_feed PASSED
-tests/test_threat_intel.py::test_a_feed_that_suddenly_shrinks_keeps_the_previous_list 2026-12-05T13:34:31.348822Z [warning  ] Threat-intel feed refresh failed error='the feed shrank from 400 to 1 entries; the previous list is kept' feed=tor_exit
+tests/test_threat_intel.py::test_a_feed_that_suddenly_shrinks_keeps_the_previous_list 2026-12-06T21:54:59.676298Z [warning  ] Threat-intel feed refresh failed error='the feed shrank from 400 to 1 entries; the previous list is kept' feed=tor_exit
 PASSED
 tests/test_threat_intel.py::test_a_download_has_an_overall_deadline PASSED
 tests/test_threat_intel.py::test_matching_is_indexed_and_exact PASSED
@@ -3033,12 +3091,12 @@ tests/test_ui_138.py::test_the_light_theme_preview_shows_a_dark_dashboard_light_
     lum = lambda png: sum(Image.open(io.BytesIO(png)).convert("L").getdata()) / 16
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=========== 2199 passed, 1 skipped, 4 warnings in 1002.53s (0:16:42) ===========
+=========== 2249 passed, 1 skipped, 4 warnings in 780.76s (0:13:00) ============
 ```
 
 ## Version Check
 
 ```
-Canonical version: 1.39.5
-OK: version '1.39.5' has exactly one source of truth.
+Canonical version: 1.39.6
+OK: version '1.39.6' has exactly one source of truth.
 ```
