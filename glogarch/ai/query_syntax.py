@@ -57,7 +57,7 @@ GUIDE = """Graylog query rules (Graylog Open; measured, follow them exactly):
 - Keyword fields (user_name, event_outcome, source_ip, alert_signature, most fields) are case-sensitive and match the whole value: user_name:root, not ROOT; prefix with field:roo*; one character with ?.
 - message and full_message match words in any case; quote a phrase: message:"session opened". Regex on message matches single words only.
 - source (the sending host) matches the WHOLE host name in any case, never part of it: source:mail matches "mail" but not "mail.example.com"; use source:mail* for both. When unsure of host names, run top_values on source first.
-- A query must not start a term with * or ? (Graylog refuses it): no source:*mail, no *error*.
+- A query must not start a term with * or ? (Graylog refuses it): no source:*mail, no *error*. To find a part inside a keyword value use a regex on the whole value: source:/.*mail.*/ (the tools turn source:*mail* into that themselves). On full text (message) a word prefix is enough: message:mail*.
 - Regex is /pattern/ on one field and takes no flags: /x/i searches /x/ OR the word i. For case use [Mm]ail. A regex must match the WHOLE value and ^ $ are not anchors: user_name:/jason.*/ finds jason@corp, /^jason.*/ and /jason/ find nothing. Graylog warns a regex can load the cluster: try the exact value, then a prefix wildcard (user_name:jason*), and use a regex only when those cannot express it (other case, a word in the middle). Wildcards and regex work only on text fields; on number and date fields (EventID, http_response_code) use the exact value or a range.
 - Number ranges (number fields: http_status, EventID, bytes...): field:[400 TO 499] inclusive, {399 TO 500} exclusive, [400 TO 500} mixed, field:>=400, field:<500, field:(>=400 AND <500). A wildcard or regex on a number field finds nothing (http_status:4* = 0): use a range. Addresses are text, so a range of IPs compares as text and is wrong.
 - Date ranges: the search window is the tool's range_from / range_to; use those first. A date range in the query only narrows inside that window. timestamp is UTC written with a space: timestamp:["2026-12-02 01:00:00.000" TO "2026-12-02 01:30:00.000"] (with a T it finds nothing); relative works too: timestamp:[now-1h TO now-30m]. Other date fields: created:[now-1d TO now] or ISO with a T.
@@ -68,6 +68,7 @@ GUIDE = """Graylog query rules (Graylog Open; measured, follow them exactly):
 - Addresses: quote them: source_ip:"203.0.113.9". CIDR (x.x.x.x/nn) works only on fields of type ip; on this kind of site addresses are keyword fields, so for a /24 use source_ip:203.0.113.* instead.
 - Field exists: _exists_:user_name ; missing: NOT _exists_:user_name.
 - Escape these characters in an unquoted value with a backslash: & | + - ! ( ) { } [ ] ^ " ~ * ? : \\ / (a path: uri:\\/posts\\/45326).
+- A value with a hyphen in full text (message, or a bare word): quote it, message:"pve-01". Unquoted or escaped (pve\\-01) it is split into pve OR 01 and finds unrelated messages (32 where the phrase found 1). On keyword fields (source, user_name) source:pve-01 and source:"pve-01" are the same. The tools quote such words themselves and say so.
 - Everything: * (never an empty query).
 - Graylog Enterprise only, NOT on this Graylog Open: search parameters $name$ (searched as plain text, no hits), search filters, Data Lake / archive search, Illuminate content. jt-glogarch's own archives are searched in its Archives page, not through these tools.
 - Investigating (Graylog's own method): start from the category or the alert's terms over a window with a margin before and after; top_values on a field shows the outlier (a spike of POST, one source); add one AND condition at a time; take out the normal part with AND NOT (AND NOT http_response_code:[200 TO 299]); follow a person as actor AND target (target_user_name, source_user_name, user_name together); read the result in time order.
@@ -124,7 +125,8 @@ def query_problem(q: str, allow_leading: bool = False) -> str | None:
                 f"{m.group(1).upper()} in upper case (to search the word itself, quote it: \"{m.group(1)}\").")
     if _LEADING.search(bare) and not allow_leading:       # allow_leading: this Graylog's validation said OK
         return (LEADING_WILDCARD_MSG + "; search a prefix instead, "
-                "e.g. source:web* or user_name:admin*, or find the values with top_values first.")
+                "e.g. source:web* or user_name:admin*, or a regex for a part inside a keyword value "
+                "(source:/.*web.*/), or find the values with top_values first.")
     if _CIDR.search(bare):
         return ("query: an unquoted address/prefix like 10.0.0.0/8 is a syntax error. CIDR works only on fields "
                 "of type ip; for an address field stored as text use a prefix wildcard such as "
@@ -139,3 +141,175 @@ def query_problem(q: str, allow_leading: bool = False) -> str | None:
     if _OR_NOT.search(bare):
         return ("query: \"a OR NOT b\" is read as \"a AND NOT b\". Write a OR (*:* AND NOT b).")
     return None
+
+
+# --- query terms the tools correct themselves (measured on Graylog 7.2.3, demo data) ---------------
+# * a value with a hyphen on a FULL-TEXT field (message, full_message, any field Graylog does not
+#   mark enumerable) or as a bare word is split by the analyzer: message:pve-01 = pve OR 01 found 32
+#   messages, message:"pve-01" found 1; escaping (pve\-01) changes nothing (32). On keyword fields
+#   (source) every form gives the same 51, so those are left alone.
+# * a leading wildcard on a full-text field or a bare word (message:*ixgbe*) is refused by Graylog;
+#   full text is matched word by word, so message:ixgbe* finds the same messages (43 = 43).
+_SPLIT_WORD = re.compile(r'[A-Za-z0-9_.]+(?:\\?-[A-Za-z0-9_.]+)+')
+_SPECIAL_VALUE = re.compile(r'[*?~^]')
+_OPS = ("AND", "OR", "NOT", "&&", "||", "TO")
+
+
+# * timestamp ranges: only "YYYY-MM-DD HH:MM:SS.sss" in quotes works. Unquoted with a space = HTTP 400/500,
+#   quoted without the milliseconds or a bare date = 0 found, silently (measured: 28 vs 0).
+_TS_END = re.compile(r'^\s*"?(\d{4}-\d\d-\d\d)(?:[ T](\d\d:\d\d)(:\d\d)?(\.\d{1,3})?)?Z?"?\s*$')
+
+
+def _fix_ts_end(v: str, upper: bool) -> str:
+    m = _TS_END.match(v)
+    if not m:
+        return v
+    day, hm, sec, ms = m.groups()
+    if not hm:
+        hm, sec, ms = ("23:59", ":59", ".999") if upper else ("00:00", ":00", ".000")
+    ms = (ms or ".000").ljust(4, "0")
+    sec = sec or ":00"
+    return f'"{day} {hm}{sec}{ms}"'
+
+
+def _fix_ts_range(rng: str) -> str:
+    """timestamp:[a TO b] written the one way Graylog reads; relative ends (now-1h) are left alone."""
+    m = re.fullmatch(r'([\[{])(.*?)\s+TO\s+(.*?)([\]}])', rng, re.S)
+    if not m:
+        return rng
+    lo, hi = _fix_ts_end(m.group(2), False), _fix_ts_end(m.group(3), m.group(4) == "]")
+    return f"{m.group(1)}{lo} TO {hi}{m.group(4)}"
+
+
+def _split_field(tok: str) -> tuple[str | None, str]:
+    """`field:value` -> (field, value); a bare term -> (None, term). Escaped colons stay in the value."""
+    i = 0
+    while i < len(tok):
+        if tok[i] == "\\":
+            i += 2
+            continue
+        if tok[i] == ":":
+            return tok[:i], tok[i + 1:]
+        i += 1
+    return None, tok
+
+
+# * a leading wildcard on a KEYWORD field (source:*web*) has only one form Graylog takes: a regex on the
+#   whole value, source:/.*web.*/ (application_name:zimbra* = /.*imbra.*/ = 80, measured). Keyword values
+#   are matched whole and as stored in both forms, so the regex finds what the wildcard meant.
+_RE_SPECIAL = set('.?+*|{}[]()"\\#@&<>~/^$')
+
+
+def wildcard_to_regex(v: str) -> str:
+    """A wildcard value (backslash escapes allowed) as a Lucene regex body: * -> .*, ? -> ., every
+    character the regex syntax reserves escaped (@ & < > ~ # are operators there)."""
+    out, i = [], 0
+    while i < len(v):
+        ch = v[i]
+        if ch == "\\" and i + 1 < len(v):
+            nxt = v[i + 1]
+            out.append("\\" + nxt if nxt in _RE_SPECIAL else nxt)
+            i += 2
+            continue
+        out.append(".*" if ch == "*" else "." if ch == "?" else ("\\" + ch if ch in _RE_SPECIAL else ch))
+        i += 1
+    return "".join(out)
+
+
+def fix_terms(q: str, full_text, allow_leading: bool = False, keyword=()) -> tuple[str, dict]:
+    """The query with hyphenated full-text words quoted and leading wildcards on full text dropped,
+    and {"phrase": [...], "leading": [...]} naming what changed. Quoted text, regex, ranges and keyword
+    fields are never touched; anything the lexer does not understand is copied as it is."""
+    if not isinstance(q, str) or not q.strip():
+        return q, {}
+    full_text = set(full_text or ())
+    keyword = set(keyword or ()) - full_text
+    out, why = [], {"phrase": [], "leading": [], "timestamp": [], "regex": []}
+    stack: list[str | None] = []          # field of each open group
+    pending: str | None = None            # `field:` waiting for its ( or "..." or [...]
+    i, n = 0, len(q)
+
+    def ctx_field():
+        return stack[-1] if stack else None
+
+    while i < n:
+        c = q[i]
+        if c.isspace():
+            out.append(c)
+            i += 1
+            continue
+        if c == '"':
+            m = _QUOTED.match(q, i)
+            end = m.end() if m else n
+            out.append(q[i:end])
+            i, pending = end, None
+            continue
+        if c == "/" and (i == 0 or not (q[i - 1].isalnum() or q[i - 1] == "\\")):
+            m = _REGEX.match(q, i)
+            end = m.end() if m else n
+            out.append(q[i:end])
+            i, pending = end, None
+            continue
+        if c in "[{":
+            close = "]" if c == "[" else "}"
+            j = q.find(close, i)
+            j = n if j < 0 else j + 1
+            j2 = q.find("]" if close == "}" else "}", i)      # mixed [a TO b}
+            if 0 <= j2 < j - 1:
+                j = j2 + 1
+            rng = q[i:j]
+            if pending == "timestamp":
+                rng2 = _fix_ts_range(rng)
+                if rng2 != rng:
+                    why["timestamp"].append(rng)
+                    rng = rng2
+            out.append(rng)
+            i, pending = j, None
+            continue
+        if c == "(":
+            stack.append(pending if pending is not None else ctx_field())
+            out.append(c)
+            i, pending = i + 1, None
+            continue
+        if c == ")":
+            if stack:
+                stack.pop()
+            out.append(c)
+            i += 1
+            continue
+        # a term: up to whitespace or a structural character (escapes kept)
+        j = i
+        while j < n and not q[j].isspace() and q[j] not in '()"[]{}':
+            j += 2 if q[j] == "\\" else 1
+        j = min(j, n)
+        tok = q[i:j]
+        i = j
+        prefix = ""
+        while tok[:1] in ("+", "-", "!") and len(tok) > 1:
+            prefix, tok = prefix + tok[0], tok[1:]
+        field, val = _split_field(tok)
+        if field is not None and val == "":
+            pending = field
+            out.append(prefix + tok)
+            continue
+        pending = None
+        if tok in _OPS or field == "_exists_":
+            out.append(prefix + tok)
+            continue
+        eff = field if field is not None else ctx_field()
+        free = eff is None or eff in full_text
+        new = val
+        if free and not allow_leading and new[:1] in ("*", "?"):
+            stripped = new.lstrip("*?")
+            if stripped and not _SPECIAL_VALUE.fullmatch(stripped):
+                new = stripped if stripped.endswith(("*", "?")) else stripped + "*"
+                why["leading"].append(val)
+        if (not free and eff in keyword and not allow_leading and new[:1] in ("*", "?")
+                and new.strip("*?") and "~" not in new and "^" not in new):
+            new = "/" + wildcard_to_regex(new) + "/"
+            why["regex"].append(f"{eff}:{val}")
+        if free and not _SPECIAL_VALUE.search(new) and _SPLIT_WORD.fullmatch(new):
+            new = '"' + new.replace("\\-", "-") + '"'
+            why["phrase"].append(val)
+        out.append(prefix + (f"{field}:" if field is not None else "") + new)
+    return "".join(out), {k: v for k, v in why.items() if v}

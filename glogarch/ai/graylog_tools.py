@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 from glogarch.core.archive_status import archive_status
-from glogarch.ai.query_syntax import LEADING_WILDCARD_MSG, query_problem
+from glogarch.ai.query_syntax import LEADING_WILDCARD_MSG, fix_terms, query_problem
 from glogarch.utils.logging import get_logger
 from glogarch.security.attack import techniques_for
 from glogarch.security.risk import score_entities
@@ -200,9 +200,9 @@ def _point(value: str | None, now: datetime) -> datetime | None:
     if not s or s == "now":
         return now
     try:   # a range the model writes can be absurd: unreadable, never a crash
-        m = re.fullmatch(r"now-(\d+)([smhdw])", s)
+        m = re.fullmatch(r"now-((?:\d+[smhdw])+)", s)      # now-2h30m as well as now-2h
         if m:
-            return now - timedelta(seconds=int(m.group(1)) * _UNITS[m.group(2)])
+            return now - timedelta(seconds=sum(int(n) * _UNITS[u] for n, u in re.findall(r"(\d+)([smhdw])", m.group(1))))
         m = re.fullmatch(r"(\d+)\s*(second|minute|hour|day|week)s?\s*ago", s)
         if m:
             return now - timedelta(seconds=int(m.group(1)) * _WORDS[m.group(2)])
@@ -604,6 +604,19 @@ def scope_bare_words(q: str) -> str:
 def _rewrite_note(rw: dict) -> dict:
     """Same shape as mcp_graylog's `query_rewritten`, which chat.call_record keeps for the link."""
     why = []
+    if rw.get("phrase"):
+        why.append("A word with a hyphen in full text (" + ", ".join(rw["phrase"][:5]) + ") was searched as a "
+                   "phrase in quotes: unquoted, the message field splits it at the hyphen and finds any of its parts.")
+    if rw.get("leading"):
+        why.append("Graylog refuses a word that starts with * or ?; in full text words are matched one by one, so "
+                   + ", ".join(rw["leading"][:5]) + " was searched as words starting with the rest.")
+    if rw.get("regex"):
+        why.append("Graylog refuses a value that starts with * or ?; on a keyword field the only way to find a part "
+                   "inside the value is a regex on the whole value, so " + ", ".join(rw["regex"][:5])
+                   + " was searched as a regex (/.*part.*/), which finds the same values.")
+    if rw.get("timestamp"):
+        why.append('A timestamp range was written the one way Graylog reads it, "YYYY-MM-DD HH:MM:SS.sss" in UTC '
+                   "and in quotes: without the quotes the search fails, and without the milliseconds it finds nothing.")
     if rw.get("bare_words"):
         why.append(f"This Graylog has indices with more than {FIELD_EXPANSION_LIMIT:,} fields, so bare words "
                    "were searched in the message field. Name a field (source:..., user_name:...) to search it.")
@@ -875,10 +888,12 @@ _TIME_METRICS = ("min(timestamp)", "max(timestamp)", "latest(timestamp)")
 # "Field [x] of type [keyword] is not supported for aggregation [max]" (measured 7.2.2, every one of
 # these on keyword and full-text fields; count, card and latest work on any field)
 NUMBER_ONLY_METRICS = ("min", "max", "sum", "avg", "stddev", "percentile")
+_TEXT_REFUSED = "Text fields are not optimised"
 _AGG_TYPE_REFUSED = re.compile(r"Field \[([A-Za-z0-9_.@-]+)\] of type \[(\w+)\] is not supported for aggregation")
 _FIELD = r"[A-Za-z0-9_.@-]{1,100}"
 _METRIC_RE = re.compile(rf"(count|card|min|max|sum|avg|latest|stddev|p(\d{{1,2}}(?:\.\d+)?))(?::({_FIELD}))?")
 _GROUP_RE = re.compile(rf"({_FIELD})(?::(\d+|\d+[smhdw]))?")
+_GROUP_FILTER = re.compile(rf"({_FIELD}):(<=|>=|<|>)(-?\d+(?:\.\d+)?)")
 _STEPS = ((60, "1m"), (300, "5m"), (900, "15m"), (1800, "30m"), (3600, "1h"), (10800, "3h"),
           (21600, "6h"), (43200, "12h"), (86400, "1d"), (604800, "1w"))
 
@@ -889,8 +904,13 @@ def _span_sec(tr: dict) -> float:
     return max(1.0, (b - a).total_seconds())
 
 
+def _clean_arg(v) -> str:
+    """A metric, grouping or sort as the model wrote it, without stray quotes (\"sum:bytes desc\")."""
+    return str(v).strip().strip("\"'`").strip()
+
+
 def _metric_spec(m: str) -> tuple[dict, str]:
-    mm = _METRIC_RE.fullmatch(str(m).strip())
+    mm = _METRIC_RE.fullmatch(_clean_arg(m))
     if not mm:
         raise ValueError(f"metrics: '{m}' is not one of count, count:<field>, card:<field>, min:<field>, "
                          "max:<field>, sum:<field>, avg:<field>, latest:<field>, stddev:<field>, p95:<field>")
@@ -917,10 +937,33 @@ async def _aggregate(args: dict, ctx: Ctx):
     raw_groups = args.get("group_by") or []
     if isinstance(raw_groups, str):
         raw_groups = [raw_groups]
-    if not raw_groups or len(raw_groups) > AGG_MAX_GROUPS:
+    raw_groups = [_clean_arg(g) for g in raw_groups if _clean_arg(g)]
+    notes, filters = [], []
+    # a condition written as a grouping (destination_port:<1024): the condition goes into the query
+    kept = []
+    for g in raw_groups:
+        fm = _GROUP_FILTER.fullmatch(g)
+        if fm:
+            filters.append(f"{fm.group(1)}:{fm.group(2)}{fm.group(3)}")
+            g = fm.group(1)
+        if g not in kept:
+            kept.append(g)
+    raw_groups = kept
+    if filters:
+        q = str(args.get("query") or "*").strip()
+        cond = " AND ".join(filters)
+        args = {**args, "query": cond if q in ("", "*", "*:*") else f"({q}) AND {cond}"}
+        notes.append(f"{', '.join(filters)} is a condition, not a grouping: added to the query and grouped by "
+                     "the field itself")
+    if not raw_groups:
         raise ValueError(f"group_by: 1 to {AGG_MAX_GROUPS} fields, e.g. [\"user_name\", \"source_ip:5\"] "
                          "or [\"timestamp:1h\", \"event_outcome\"]")
-    groups, names, notes, rows_max = [], [], [], 1
+    if len(raw_groups) > AGG_MAX_GROUPS:
+        notes.append(f"Graylog groups by at most {AGG_MAX_GROUPS} fields: grouped by {', '.join(raw_groups[:AGG_MAX_GROUPS])}; "
+                     f"{', '.join(raw_groups[AGG_MAX_GROUPS:])} left out (ask again with those, or add one as a "
+                     "condition in the query)")
+        raw_groups = raw_groups[:AGG_MAX_GROUPS]
+    groups, names, rows_max = [], [], 1
     for i, g in enumerate(raw_groups):
         gm = _GROUP_RE.fullmatch(str(g).strip())
         if not gm:
@@ -950,8 +993,42 @@ async def _aggregate(args: dict, ctx: Ctx):
             rows_max *= lim
             names.append(fld)
     if rows_max > AGG_MAX_ROWS:
-        raise ValueError(f"group_by: up to {rows_max:,} rows; at most {AGG_MAX_ROWS:,} "
-                         "(fewer rows per field, a coarser time step or a shorter range)")
+        # too many rows together (30 users x 5 hosts x 289 time buckets): fitted instead of refused, the
+        # time step made coarser first, then the largest per-field row count lowered; said in the notes
+        asked = rows_max
+
+        def _rows():
+            n = 1
+            for g in groups:
+                n *= (max(1, int(span / _secs(g["timeunit"])) + 1) if g["field"] == "timestamp" else g["limit"])
+            return n
+
+        def _secs(unit):
+            return int(unit[:-1]) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[unit[-1]]
+        changed = []
+        while _rows() > AGG_MAX_ROWS:
+            tg = next((g for g in groups if g["field"] == "timestamp"), None)
+            coarser = None
+            if tg is not None:
+                coarser = next((n_ for s_, n_ in _STEPS if s_ > _secs(tg["timeunit"])), None)
+            if coarser:
+                tg["timeunit"] = coarser
+                changed.append(f"time step {coarser}")
+                continue
+            big = max((g for g in groups if g["field"] != "timestamp"), key=lambda g: g["limit"], default=None)
+            if big is None or big["limit"] <= 1:
+                raise ValueError(f"group_by: up to {asked:,} rows; at most {AGG_MAX_ROWS:,} "
+                                 "(fewer rows per field, a coarser time step or a shorter range)")
+            big["limit"] = max(1, big["limit"] // 2)
+            changed.append(f"{big['field']} top {big['limit']}")
+        for k, g in enumerate(groups):
+            if g["field"] == "timestamp":
+                names[k] = f"timestamp ({g['timeunit']})"
+        last = {}
+        for c in changed:                       # the final value of each change only
+            last[c.rsplit(" ", 1)[0]] = c
+        notes.append(f"{asked:,} possible rows is over the {AGG_MAX_ROWS:,} a step may return: used "
+                     f"{', '.join(last.values())} ({_rows():,} at most)")
     raw_metrics = args.get("metrics") or ["count"]
     if isinstance(raw_metrics, str):
         raw_metrics = [raw_metrics]
@@ -963,15 +1040,28 @@ async def _aggregate(args: dict, ctx: Ctx):
         specs.append(sp)
         labels.append(lb)
     raw_labels = list(labels)
-    sort = str(args.get("sort") or "").strip()
+    sort = _clean_arg(args.get("sort") or "")
+    row_sort = None
     if sort:
         parts = sort.split()
         target = parts[0]
         order = parts[1].lower() if len(parts) > 1 else "desc"
-        lb = _metric_spec(target)[1]
-        if lb not in labels or order not in ("asc", "desc"):
+        if order not in ("asc", "desc"):
             raise ValueError("sort: one of the metrics and asc|desc, e.g. \"count desc\" or \"card:user_name desc\"")
-        specs[labels.index(lb)]["sort"] = order
+        gnames = [g["field"] for g in groups]
+        if target in gnames:
+            # sorted by a grouping (destination_port asc): Graylog sorts by metrics only, so the rows that
+            # come back (each grouping's top values by count) are put in that order here
+            row_sort = (names[gnames.index(target)], order)
+        else:
+            try:
+                lb = _metric_spec(target)[1]
+            except ValueError:
+                lb = None
+            if lb not in labels:
+                raise ValueError("sort: one of the metrics or group_by fields and asc|desc, e.g. \"count desc\", "
+                                 "\"card:user_name desc\" or \"destination_port asc\"")
+            specs[labels.index(lb)]["sort"] = order
     # field types first (read once an hour per server): a number-only metric on a text field is left
     # out and the model told why, instead of the whole aggregation failing
     lims = await server_limits(ctx)
@@ -988,10 +1078,22 @@ async def _aggregate(args: dict, ctx: Ctx):
             if sp.get("sort"):
                 notes.append(f"sort {labels[i]} {sp['sort']} dropped with it")
             del specs[i], labels[i]
+    # full text (message, full_message, fields Graylog does not mark enumerable): count:<field> and
+    # card:<field> are refused ("Text fields are not optimised ...", measured 7.2.3); latest works
+    text = await no_group_fields(ctx)
+    for i in reversed(range(len(specs))):
+        sp = specs[i]
+        if sp["function"] in ("count", "card") and sp.get("field") in text:
+            dropped.insert(0, str(raw_metrics[i]).strip())
+            notes.insert(0, f"{labels[i]} left out: {sp['field']} is full text, and Graylog cannot count values "
+                            "of a full-text field. count (all matching messages) or summarize_messages "
+                            "(the kinds of messages) answer it instead.")
+            if sp.get("sort"):
+                notes.append(f"sort {labels[i]} {sp['sort']} dropped with it")
+            del specs[i], labels[i]
     if not specs:
         specs, labels = [{"function": "count"}], ["count"]
         notes.append("no metric was left: counted the messages instead")
-    text = await no_group_fields(ctx)
     bad = [i for i, g in enumerate(groups) if g["field"] in text]
     if bad:
         if len(bad) == len(groups):
@@ -1001,15 +1103,31 @@ async def _aggregate(args: dict, ctx: Ctx):
                          "(summarize_messages shows the kinds of messages)")
             del groups[i], names[i]
     # how many matching messages have each metric field: a field nobody has reads 0
-    probe_fields = sorted({sp["field"] for sp in specs if sp.get("field")})
+    # (never on full text: count of a full-text field is refused, and every message has message)
+    probe_fields = sorted({sp["field"] for sp in specs if sp.get("field") and sp["field"] not in text})
     hidden = [{"function": "count", "field": f} for f in probe_fields]
     body = {"query": str(args.get("query") or "*"), "timerange": tr, "group_by": groups,
             "metrics": specs + hidden}
-    for _ in range(AGG_MAX_METRICS):
+    refreshed = False
+    for _ in range(AGG_MAX_METRICS + 1):
         try:
             res = await _graylog_post(ctx, "/api/search/aggregate", body)
             break
         except Exception as e:
+            if _TEXT_REFUSED in str(e) and not refreshed:
+                # a full-text field the hour-old type list did not know: read the types again now, leave
+                # out count/card of every full-text field and the hidden counts, and ask once more
+                refreshed = True
+                _LIMITS.pop(_base_url(ctx.server), None)
+                text = await no_group_fields(ctx)
+                for i in reversed(range(len(specs))):
+                    if specs[i]["function"] in ("count", "card") and specs[i].get("field") in text and len(specs) > 1:
+                        dropped.append(str(raw_metrics[raw_labels.index(labels[i])]).strip())
+                        notes.append(f"{labels[i]} left out: {specs[i]['field']} is full text (Graylog cannot count its values)")
+                        del specs[i], labels[i]
+                probe_fields = sorted({sp["field"] for sp in specs if sp.get("field") and sp["field"] not in text})
+                body["metrics"] = specs + [{"function": "count", "field": f} for f in probe_fields]
+                continue
             # the type list missed it (a field added since it was read, or text in some indices and a
             # number in others): Graylog names the field, so that metric is left out and asked again
             m = _AGG_TYPE_REFUSED.search(str(e))
@@ -1022,7 +1140,7 @@ async def _aggregate(args: dict, ctx: Ctx):
                 notes.append(f"{labels[i]} left out: Graylog refused it, {m.group(1)} is of type {m.group(2)} "
                              f"(in at least part of the range). Use card:{m.group(1)} or latest:{m.group(1)}.")
                 del specs[i], labels[i]
-            probe_fields = sorted({sp["field"] for sp in specs if sp.get("field")})
+            probe_fields = sorted({sp["field"] for sp in specs if sp.get("field") and sp["field"] not in text})
             body["metrics"] = specs + [{"function": "count", "field": f} for f in probe_fields]
     ng, nm = len(groups), len(specs)
     dates = set(lims.get("dates") or [])
@@ -1044,6 +1162,18 @@ async def _aggregate(args: dict, ctx: Ctx):
     for f, n in have.items():
         if rows and n == 0:
             notes.append(f"no matching message has the field {f}: its metrics read 0 (check the field name with list_fields)")
+    if row_sort and row_sort[0] in names:
+        col, order = row_sort
+
+        def _key(r):
+            v = r.get(col)
+            try:
+                return (0, float(v), "")
+            except (TypeError, ValueError):
+                return (1, 0.0, str(v))
+        rows.sort(key=_key, reverse=(order == "desc"))
+        notes.append(f"sorted by {col} {order} after the search: Graylog picks each grouping's top values by count, "
+                     "then these rows are put in that order")
     out = {"query": body["query"], "timerange": tr, "group_by": names, "metrics": labels, "exact": True,
            "rows_total": len(rows), "rows": rows, "notes": notes,
            "note": '"(Empty Value)" = matching messages without a value in that field. Every number is exact '
@@ -1451,6 +1581,17 @@ def clamp_to_schema(schema: dict, args: dict) -> dict:
     return out
 
 
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance (short argument names only)."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
 ZERO_HINT_TOOLS = ("count_messages", "top_values", "aggregate", "sample_messages")
 
 
@@ -1465,14 +1606,37 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         return {"ok": False, "error": "arguments must be a JSON object"}
     allowed = set((t.schema.get("properties") or {}).keys())
     extra = set(args) - allowed
+    ignored = []
     if extra:
-        return {"ok": False, "error": f"unknown argument(s): {', '.join(sorted(extra))}"}
+        # a misspelt argument (querry, rage_from) would change the answer: refused with the right name.
+        # One this tool simply does not take (range_from on a list of incidents, a note of the model's
+        # own) is left out and the result says so, instead of failing the step.
+        near = {k: [a for a in sorted(allowed) if _edits(k, a) <= 2][:1] for k in extra}
+        if any(near.values()):
+            return {"ok": False, "error": "unknown argument(s): " + ", ".join(
+                f"{k} (did you mean {v[0]}?)" if v else k for k, v in sorted(near.items()))}
+        ignored = sorted(extra)
+        args = {k: v for k, v in args.items() if k in allowed}
     args = clamp_to_schema(t.schema, args)
+    rewrite = None
+    qin = args.get("query") if "query" in allowed else None
+    if isinstance(qin, str) and qin.strip() and not _ALL_WILDCARD.fullmatch(qin):
+        # hyphenated full-text words quoted, leading wildcards on full text dropped: written correctly
+        # here rather than failing or matching unrelated messages (the record and the link show it)
+        p0 = query_problem(qin)
+        lead_ok = bool(p0 and p0.startswith(LEADING_WILDCARD_MSG) and await leading_wildcard_allowed(ctx, qin))
+        lim0 = await server_limits(ctx)
+        qf, fixed = fix_terms(qin, await no_group_fields(ctx), allow_leading=lead_ok,
+                              keyword=set(lim0.get("text") or ()))
+        if qf != qin:
+            rewrite = {"from": qin, "to": qf, **fixed}
+            args = {**args, "query": qf}
     problem = query_problem(args.get("query")) if "query" in allowed else None
     if problem and problem.startswith(LEADING_WILDCARD_MSG) and await leading_wildcard_allowed(ctx, args["query"]):
         problem = query_problem(args.get("query"), allow_leading=True)
-    if not problem and "query" in allowed:
-        problem = await pattern_problem(ctx, args.get("query"))
+    if "query" in allowed and (not problem or problem.startswith(LEADING_WILDCARD_MSG)):
+        # a wildcard on a number or date field: say that (use a range), not only "no leading wildcard"
+        problem = await pattern_problem(ctx, args.get("query")) or problem
     if problem:
         return {"ok": False, "error": problem}
     cap = float(getattr(_cfg(ctx.settings), "max_range_hours", 24) or 24)
@@ -1513,32 +1677,37 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
             args, resolved = await _resolve_streams(args, ctx)
         except Exception as e:      # mcp_graylog resolves (or refuses) them itself
             log.info("Stream names could not be resolved before the call", tool=name, error=str(e))
-    rewrite = None
     q0 = args.get("query") if "query" in allowed else None
+    first = (rewrite or {}).get("from", q0)
+
+    def _chain(to, **flags):
+        keep = {k: v for k, v in (rewrite or {}).items() if k not in ("from", "to")}
+        return {**keep, **flags, "from": first, "to": to}
     if isinstance(q0, str) and q0.strip() and not _ALL_WILDCARD.fullmatch(q0):
         lim = await server_limits(ctx)
         if lim.get("bare_words") == "message":
             q1 = scope_bare_words(q0)
             if q1 != q0:
-                rewrite = {"from": q0, "to": q1, "bare_words": True}
+                rewrite = _chain(q1, bare_words=True)
                 args = {**args, "query": q1}
     identity_notes = []
     if isinstance(args.get("query"), str) and "query" in allowed:
         q2, identity_notes = await identity_expand(args["query"], ctx, args={**args, "range_from": args.get("range_from")
                                                     or (t.schema.get("properties", {}).get("range_from") or {}).get("default")}, tool=name)
         if identity_notes:
-            rewrite = {"from": q0, "to": q2, "bare_words": bool(rewrite and rewrite.get("bare_words")), "identity": True}
+            rewrite = _chain(q2, identity=True)
             args = {**args, "query": q2}
     try:
         try:
             result = await t.run(args, ctx)
         except Exception as e:
             # refused for the field limit although the field list said otherwise: once, scoped, and remembered
-            q1 = scope_bare_words(q0) if isinstance(q0, str) and rewrite is None and is_field_limit_error(e) else None
+            q1 = (scope_bare_words(q0) if isinstance(q0, str) and not (rewrite or {}).get("bare_words")
+                  and not (rewrite or {}).get("identity") and is_field_limit_error(e) else None)
             if not q1 or q1 == q0:
                 raise
             mark_bare_words_scoped(ctx)
-            rewrite = {"from": q0, "to": q1, "bare_words": True}
+            rewrite = _chain(q1, bare_words=True)
             args = {**args, "query": q1}
             result = await t.run(args, ctx)
     except Exception as e:
@@ -1561,6 +1730,9 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         result["identity_expanded"] = identity_notes
     if narrowed and isinstance(result, dict):
         result["range_narrowed"] = narrowed["note"]
+    if ignored and isinstance(result, dict):
+        result["arguments_ignored"] = (f"{', '.join(ignored)}: not an argument of {name}, left out "
+                                       f"(it takes {', '.join(sorted(allowed)) or 'no arguments'}).")
     if name in ZERO_HINT_TOOLS and isinstance(result, dict):
         # an empty result is checked before the model can read it as "there are none"
         from glogarch.ai import zero_hint
