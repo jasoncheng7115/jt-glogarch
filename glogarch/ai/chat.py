@@ -200,10 +200,20 @@ def split_followups(text: str) -> tuple[str, list[str]]:
     return answer, followups
 
 
+# A reply with nothing to read: an empty JSON value, brackets and quotes, possibly in a code fence.
+# A local model (qwen3 through Ollama) answered "{}" after a tool call, and that was shown as the answer.
+_NO_TEXT = re.compile(r"(?:```[a-z]*|[\s{}\[\]()\"'`,:;.]|\bnull\b|\bnone\b|\bundefined\b)*", re.I)
+
+
+def is_blank(text: str) -> bool:
+    """Nothing a reader could use: empty, or only an empty JSON value / punctuation."""
+    return bool(_NO_TEXT.fullmatch(text or ""))
+
+
 def has_answer(text: str) -> bool:
     """Something to show besides the suggestion blocks: a reply that is only follow-up questions or chart
-    ideas (or only a loop stop with nothing written) is an empty reply and is asked again."""
-    return bool(split_suggestions(text or "")[0].strip())
+    ideas (or only a loop stop with nothing written, or only "{}") is an empty reply and is asked again."""
+    return not is_blank(split_suggestions(text or "")[0])
 
 
 def visible_answer(text: str) -> str:
@@ -499,8 +509,12 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         return ctx_tokens - estimate_tokens(json.dumps(messages, ensure_ascii=False, default=str)) \
             - tools_tokens - answer_tokens
 
+    sizes = {"sent": 0, "counted": 0}     # the largest request of this answer, and what the server read of it
+
     async def ask(with_tools: bool, base: str | None = None):
         nonlocal tokens, model
+        sent = estimate_tokens(json.dumps(messages, ensure_ascii=False, default=str)) \
+            + (tools_tokens if with_tools else 0)
         why = llm.limits_left(ctx.settings.ai, cfg, ctx.db, username)
         if why:
             raise llm.LLMError(why)
@@ -520,13 +534,16 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
             await show(full)
 
         thought["text"] = ""          # a new request: its reasoning replaces the last one's
+        sizes["sent"] = max(sizes["sent"], sent)      # counted before: a server may refuse a request too long
         rep = await llm.chat_stream(cfg, messages, tool_defs, max_tokens=answer_tokens, on_text=on_text,
                                     on_reasoning=on_reason, on_silent=silent, no_tools=not with_tools)
         tokens += rep.tokens
         model = rep.model or model
+        if sent >= sizes["sent"]:
+            sizes["counted"] = rep.prompt_tokens
         ctx.db.ai_add_usage(rep.tokens, llm=getattr(cfg, "name", ""), username=username)
-        if rep.tool_calls and shown["text"]:
-            await show("")      # words before a tool call were not the answer
+        if shown["text"] and (rep.tool_calls or is_blank(rep.content)):
+            await show("")      # words before a tool call, or a "{}", were not the answer
         if not rep.tool_calls and rep.content:
             cut = loopguard.answer_loop(rep.content)     # a reply that was not streamed is checked too
             if cut:
@@ -641,7 +658,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
             # a few times; from the second time a qwen3 model is told not to think first
             empty_tries += 1
             await note({"phase": "empty_retry", "n": empty_tries, "max": MAX_EMPTY_RETRIES})
-            nudge = "Your reply was empty. Answer the question directly now."
+            nudge = ("Your reply was empty. Answer the question directly now, in words, from the tool results "
+                     "above (not JSON).")
             if empty_tries > 1 and _QWEN3.search(model or ""):
                 nudge += " /no_think"
             messages.append({"role": "user", "content": nudge})
@@ -671,10 +689,18 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
             notes.append("loop_answer")
     except llm.LLMError as e:
         answer, _ = split_followups(answer)
+        over = await _over_window(cfg, sizes)     # llama.cpp / vLLM refuse a request over the window
+        if over:
+            notes.append("context_over_window")
         return {"answer": answer, "followups": [], "chart_ideas": [], "tools": used, "calls": calls_made, "tokens": tokens, "model": model,
                 "truncated": bool(answer), "elapsed_ms": int((time.monotonic() - t0) * 1000), "error": str(e),
-                "notes": notes, "llm": getattr(cfg, "name", "")}
+                "notes": notes, "llm": getattr(cfg, "name", ""), "context_over": over}
+    over = await _over_window(cfg, sizes)
+    if over:
+        notes.append("context_over_window")
     answer, followups, chart_ideas = split_suggestions(answer)
+    if is_blank(answer):            # still only "{}" after the retries: an error, never shown as the answer
+        answer = ""
     if lang == "zh-TW":           # Simplified characters a model slips in, outside quoted code and logs
         from glogarch.ai.zh_tw import traditional
         answer = traditional(answer)
@@ -682,10 +708,20 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
     return {"answer": answer, "followups": [] if truncated else followups,
             "chart_ideas": [] if truncated else chart_ideas, "tools": used, "calls": calls_made,
             "tokens": tokens, "model": model, "truncated": truncated, "notes": sorted(set(notes)),
-            "llm": getattr(cfg, "name", ""),
+            "llm": getattr(cfg, "name", ""), "context_over": over,
             "elapsed_ms": int((time.monotonic() - t0) * 1000),
             "error": "" if answer else (f"The model returned no answer, also after {empty_tries} retries" if empty_tries
                                         else "The model returned no answer")}
+
+
+async def _over_window(cfg, sizes: dict) -> dict | None:
+    """Did this answer's largest request hold more than the LLM server's real window (model_profile)?
+    Never fatal: a probe that fails says nothing."""
+    try:
+        return await model_profile.after_answer(cfg, sizes["sent"], sizes["counted"])
+    except Exception as e:
+        log.info("Context window not checked after the answer", error=str(e)[:200])
+        return None
 
 
 MAX_RECORDED_CALLS = 60

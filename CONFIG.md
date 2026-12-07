@@ -568,6 +568,18 @@ caps a breakdown at 10,000 rows and 500 time buckets (OpenSearch's limit is 65,5
 A Claude server needs the Python package `anthropic` (a dependency since 1.36.0; imported only when
 such a server is used).
 
+**v1.39.7: context window check.** The LLM card (and its Test button) compares what the server
+really runs per request (llama.cpp `/props` and slots, vLLM `max_model_len`, LM Studio, Ollama
+`/api/ps` / Modelfile `num_ctx` / the model's own maximum), the `context_tokens` set here, and what
+AI chat needs (its system rules and tool list, measured from the code, plus room for results and an
+answer). Each finding names the side to change: **this page** (a number above the server's window:
+Ollama cuts the start of a longer request, llama.cpp and vLLM refuse it; set 0 to use the server's
+figure) or **the LLM server** (with the setting for that server: `OLLAMA_CONTEXT_LENGTH` / `num_ctx`,
+`-c` and `--parallel`, `--max-model-len`, LM Studio's Context Length), or **the model** when its own
+maximum is below what AI chat needs. An answer whose largest request was bigger than the server's
+window says so on the page, and the card lists it until the service restarts. An Ollama model that is
+not loaded shows only its Modelfile or Ollama's default: ask one question, then test again.
+
 ---
 
 ## web — Web UI

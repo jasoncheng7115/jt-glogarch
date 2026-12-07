@@ -1298,7 +1298,12 @@ async function _aiReadStream(resp) {
                 }
                 else if (obj.error && !obj.answer) aiMsg(t('ai_failed') + jobNote(obj.error), 'err');
                 else if (obj.error) aiMsg(jobNote(obj.error), 'err');
-                else if ((obj.notes || []).length) aiMsg(obj.notes.map(n => t('ai_note_' + n)).join(' '), 'ok');
+                else if ((obj.notes || []).length) aiMsg(obj.notes.filter(n => n !== 'context_over_window').map(n => t('ai_note_' + n)).join(' '), 'ok');
+                if (obj.context_over) {
+                    // the request was longer than the LLM server's real window: what was cut is not known
+                    const o = obj.context_over;
+                    aiMsg(_aiCtxText('ai_note_context_over', {sent: o.sent, window: o.window}), 'err');
+                }
                 aiRenderThread();
                 aiLoadConvs();
                 _aiLanded();
@@ -1583,6 +1588,7 @@ function _aiLlmCard(x, i) {
                 <div class="ai-llm-hint">${esc(t('ai_llm_limit_hint'))}</div></div>
             <div class="ai-f2"><label>${esc(t('ai_llm_monthly'))}</label>${num('monthly', x.monthly_tokens || 0, 0, 1000000000)}
                 <div class="ai-llm-hint">${esc(t('ai_llm_limit_hint'))}</div></div>
+            <div class="ai-f6 ai-ctx-check" id="ai-l${i}-ctxcheck"></div>
             <div class="ai-f6"><label class="sec-chk"><input type="checkbox" id="ai-l${i}-external" ${x.allow_external ? 'checked' : ''}> ${esc(t('ai_s_external'))}</label>
                 <div class="ai-llm-hint">${esc(t(claude ? 'ai_llm_claude_note' : 'ai_s_external_note'))}</div></div>
         </div>
@@ -1828,9 +1834,48 @@ async function _aiShowContext(i, form) {
     const p = await fetchJSON(`${API}/ai/profile`, {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(form)});
     if (!document.getElementById(`ai-l${i}-ctxinfo`) || !p || p.error) return;
-    el.textContent = p.known
+    const line = p.known
         ? t('ai_llm_ctx_found').replace('{n}', formatNumber(p.context)).replace('{s}', p.source === 'set' ? t('ai_llm_ctx_set') : p.source)
         : t('ai_llm_ctx_unknown').replace('{n}', formatNumber(p.context));
+    el.textContent = line;
+    const box = document.getElementById(`ai-l${i}-ctxcheck`);
+    if (box) box.innerHTML = aiContextCheckHtml(p.check);
+}
+
+// the context check (glogarch/ai/context_check.py): the figures read from the server, then each
+// finding with the side to change (LLM server / this page / the model) and, for the server, how
+const _AI_CTX_DATE = new Set(['at']);
+// raw: the numbers go into a server setting (OLLAMA_CONTEXT_LENGTH=65536), never with digit grouping
+function _aiCtxText(key, params, raw) {
+    let s = t(key);
+    for (const [k, v] of Object.entries(params || {})) {
+        const shown = _AI_CTX_DATE.has(k) ? formatDT(v) : (typeof v === 'number' && !raw ? formatNumber(v) : String(v));
+        s = s.replaceAll(`{${k}}`, shown);
+    }
+    return s;
+}
+
+function aiContextCheckHtml(c) {
+    if (!c || !c.need) return '';
+    const f = c.facts || {};
+    const figs = [];
+    const names = {ollama: 'Ollama', llamacpp: 'llama.cpp', vllm: 'vLLM', lmstudio: 'LM Studio', openai: 'OpenAI API'};
+    // a version that names its own product ("Strata 0.1.44.1") is shown alone
+    const srvName = /^[A-Za-z]{3,}/.test(f.version || '') ? f.version : (names[f.server] || f.server) + (f.version ? ' ' + f.version : '');
+    if (f.server) figs.push(_aiCtxText('ai_ctx_fig_server', {s: srvName}));
+    if (f.context && f.source !== 'Ollama default') figs.push(_aiCtxText('ai_ctx_fig_window', {n: f.context, s: f.source}));
+    if (f.slots > 1) figs.push(_aiCtxText('ai_ctx_fig_slots', {n: f.slots}));
+    if (f.model_max) figs.push(_aiCtxText('ai_ctx_fig_model', {n: f.model_max}));
+    figs.push(_aiCtxText(c.set ? 'ai_ctx_fig_set' : 'ai_ctx_fig_auto', {n: c.set}));
+    figs.push(_aiCtxText('ai_ctx_fig_need', {min: c.need.min, rec: c.need.recommended, base: c.need.base}));
+    const rows = (c.findings || []).map(x => {
+        const cls = x.level === 'critical' ? 'ai-ctx-crit' : x.level === 'warn' ? 'ai-ctx-warn' : 'ai-ctx-info';
+        return `<div class="ai-ctx-f ${cls}"><span class="ai-ctx-side">${esc(t('ai_ctx_side_' + x.side))}</span>`
+            + `<span>${esc(_aiCtxText('ai_ctx_' + x.code, x.params))}</span></div>`;
+    }).join('');
+    const how = c.how ? `<div class="ai-ctx-how">${esc(_aiCtxText('ai_ctx_how_' + c.how, {n: c.target, total: c.target * Math.max(1, f.slots || 1), slots: f.slots || 1}, true))}</div>` : '';
+    const ok = (c.findings || []).length ? '' : `<div class="ai-ctx-f ai-ctx-ok"><span>${esc(t('ai_ctx_ok'))}</span></div>`;
+    return `<div class="ai-ctx-figs">${esc(figs.join(' · '))}</div>${ok}${rows}${how}`;
 }
 
 // "Reader, SOC" -> ["Reader", "SOC"] (commas, semicolons or new lines)

@@ -353,7 +353,8 @@ async def ai_profile(request: Request):
     if isinstance(cfg, JSONResponse):
         return cfg
     from glogarch.ai.model_profile import profile
-    return await profile(cfg)
+    from glogarch.ai.context_check import check
+    return {**await profile(cfg), "check": await check(cfg, _settings(request))}
 
 
 @router.post("/ai/test")

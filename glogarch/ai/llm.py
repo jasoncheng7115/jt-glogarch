@@ -106,6 +106,7 @@ class Reply:
     raw: list | None = None        # Claude: the assistant content to send back unchanged
     refusal: str = ""              # Claude: the refusal category when stop_reason is "refusal"
     bad_calls: list = field(default_factory=list)   # tool calls whose input was not an object
+    prompt_tokens: int = 0         # what the server says it read of the request (0 = not said)
 
 
 def clean_text(text: str | None) -> str:
@@ -117,6 +118,7 @@ def parse_reply(data: dict) -> Reply:
     msg = ch.get("message") or {}
     rep = Reply(content=clean_text(msg.get("content")), finish=ch.get("finish_reason") or "",
                 tokens=int((data.get("usage") or {}).get("total_tokens") or 0),
+                prompt_tokens=int((data.get("usage") or {}).get("prompt_tokens") or 0),
                 model=data.get("model") or "")
     for tc in msg.get("tool_calls") or []:
         fn = tc.get("function") or {}
@@ -135,7 +137,38 @@ def parse_reply(data: dict) -> Reply:
                                        "arguments": obj.get("arguments") or {}})
         if rep.tool_calls:
             rep.content = clean_text(_TEXT_CALL.sub("", msg.get("content") or ""))
+    if not rep.tool_calls:
+        bare = bare_call(rep.content)
+        if bare:
+            rep.tool_calls.append(bare)
+            rep.content = ""
     return rep
+
+
+_FENCE = re.compile(r"^```[a-z]*\s*|\s*```$", re.I)
+
+
+def bare_call(text: str) -> dict | None:
+    """A tool call written as the whole reply, without <tool_call> tags or the tool_calls field
+    ({"name": ..., "arguments": {...}}, possibly in a code fence): some local models (qwen through
+    Ollama) do this when the server's template does not recognise the call. Only an object with
+    exactly a name and its arguments: an answer is never just that."""
+    t = _FENCE.sub("", (text or "").strip())
+    if not (t.startswith("{") and t.endswith("}")) or '"name"' not in t:
+        return None
+    try:
+        obj = json.loads(t)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict) or not isinstance(obj.get("name"), str) or not obj["name"].strip():
+        return None
+    keys = set(obj) - {"name"}
+    if len(keys) != 1 or not keys <= {"arguments", "parameters"}:
+        return None
+    args = obj.get("arguments", obj.get("parameters"))
+    if not isinstance(args, (dict, str)):
+        return None
+    return {"id": "text_call_0", "name": obj["name"].strip(), "arguments": args}
 
 
 def _headers(cfg) -> dict:
@@ -381,6 +414,7 @@ async def _stream_attempts(cfg, messages, url, hdrs, body, tools, max_tokens,
                             raise LLMError(_scrub(f"LLM server error: {str(msg)[:300]}", cfg))
                         if obj.get("usage"):
                             rep.tokens = int(obj["usage"].get("total_tokens") or 0)
+                            rep.prompt_tokens = int(obj["usage"].get("prompt_tokens") or 0)
                         rep.model = obj.get("model") or rep.model
                         for ch in obj.get("choices") or []:
                             d = ch.get("delta") or {}
@@ -430,7 +464,8 @@ async def _stream_attempts(cfg, messages, url, hdrs, body, tools, max_tokens,
             {"id": v["id"] or f"call_{k}", "function": {"name": v["name"], "arguments": v["arguments"] or "{}"}}
             for k, v in sorted(calls.items())]}
         out = parse_reply({"choices": [{"message": msg, "finish_reason": rep.finish}],
-                           "usage": {"total_tokens": rep.tokens or _estimate_tokens(messages, content)},
+                           "usage": {"total_tokens": rep.tokens or _estimate_tokens(messages, content),
+                                     "prompt_tokens": rep.prompt_tokens},
                            "model": rep.model})
         return out
     raise LLMError(f"LLM server unreachable ({last})")

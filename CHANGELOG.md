@@ -2,6 +2,16 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.7] - 2026-12-07
+
+### Fixed
+- **An AI chat reply that is only `{}` is no longer shown as the answer**: a local model (qwen3 through Ollama) sometimes replies with an empty JSON object after a tool call, and the page showed `{}` as the whole answer. A reply with nothing to read (an empty JSON value, brackets, quotes or punctuation, also in a code fence) now counts as an empty reply: the model is asked again, up to three times, to answer in words from the tool results; if it still writes nothing, the page says the model returned no answer instead of showing `{}`.
+- **A tool call written as the whole reply is run**: some local models write `{"name": "...", "arguments": {...}}` as plain text (sometimes in a code fence) instead of a tool call, when the server's chat template does not recognise it. A reply that is exactly such an object is now run as the tool call. Any other text, or JSON with other keys, stays an answer.
+- The note shown when the model first gave no answer and was asked again had no text.
+
+### Added
+- **Context window check for each LLM server**: the LLM card compares what the server really runs per request (llama.cpp and its slots, vLLM, LM Studio, Ollama loaded or not, the model's own maximum), the number set on the page, and what AI chat needs (its system rules and tool list, measured from the code, plus room for results and an answer), and says for each finding which side to change: this page, the LLM server (with that server's setting, e.g. `OLLAMA_CONTEXT_LENGTH`, `-c` and `--parallel`, `--max-model-len`) or the model. A number on the page above the server's window was the silent case: Ollama drops the start of a longer request (rules and tool list included) and llama.cpp or vLLM refuse it. After each answer the largest request is compared with the server's real window; an answer over it says so on the page, and the card lists it.
+
 ## [1.39.6] - 2026-12-06
 
 ### Fixed
