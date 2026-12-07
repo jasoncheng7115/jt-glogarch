@@ -527,6 +527,15 @@ LLM 伺服器、逾時與 token 額度（1.36 起使用預設的 LLM 伺服器�
 10,000 筆（Graylog 的分頁上限）、最多 60 秒。Claude 伺服器需要 Python 套件 `anthropic`（1.36.0 起為相依套件，只有設定了
 這類伺服器時才載入）。
 
+**v1.39.7：上下文長度檢查。** LLM 卡片（以及「測試連線」）會比對三組數字：伺服器實際每次請求的長度（llama.cpp
+`/props` 與 slot 數、vLLM `max_model_len`、LM Studio、Ollama `/api/ps`/Modelfile `num_ctx`/模型本身上限）、本頁設定的
+`context_tokens`，以及智慧問答需要的長度（系統規則與工具清單，依程式實際計算，再加上查詢結果與回答的空間）。每項發現都會
+指出要改哪一端：**本頁設定**（數字大於伺服器的長度時，Ollama 會從前面截掉較長的請求，llama.cpp 與 vLLM 會拒絕；改為 0
+即可使用伺服器的值）、**LLM 伺服器**（附上該伺服器的設定方式：`OLLAMA_CONTEXT_LENGTH`/`num_ctx`、`-c` 與 `--parallel`、
+`--max-model-len`、LM Studio 的 Context Length），或模型本身上限不足時的**模型**。若某次回答最大的請求超過伺服器的長度，
+問答頁會提示，LLM 卡片也會列出，直到服務重新啟動。Ollama 尚未載入模型時只能讀到 Modelfile 或 Ollama 的預設值：請先問一題，
+再測試一次。
+
 ---
 
 ## web — Web UI
