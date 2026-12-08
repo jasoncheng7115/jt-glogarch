@@ -24,6 +24,8 @@ body.auth.auth-top { align-items:flex-start; padding:40px 16px; box-sizing:borde
 .login-error { background:rgba(244,67,54,0.15); color:var(--danger); padding:10px; border-radius:6px; text-align:center; margin-bottom:15px; font-size:0.9em; }
 .login-error.is-warn { background:rgba(255,152,0,0.1); border-color:var(--warning); color:var(--warning); }
 .login-error.is-danger { background:rgba(244,67,54,0.1); border-color:var(--danger); }
+.login-error-detail { margin: -8px 0 15px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.85em; line-height: 1.6; color: var(--text); }
+.login-error-detail b { font-weight: 600; }
 /* the note gets its own row (beside the controls it wrapped into three lines); the controls are centred under it (right-aligned looked lopsided) */
 .login-footer { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; margin-top:20px; gap:12px 8px; }
 /* a reminder, not fine print */

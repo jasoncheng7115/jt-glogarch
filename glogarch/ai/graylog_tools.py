@@ -433,6 +433,25 @@ def _mcpg_runner(name: str):
 GRAYLOG_TIMEOUT_SEC = 60
 
 
+class GraylogDenied(RuntimeError):
+    """Graylog answered 403: the account this question reads as may not do it."""
+
+
+DENIED_HINT = ("the Graylog account this question reads as lacks this permission. A Graylog administrator "
+               "can share the streams to search with it (Viewer), or sign in with an administrator account")
+
+
+def _http_error(r) -> RuntimeError:
+    try:
+        msg = r.json().get("message") or r.text
+    except ValueError:
+        msg = r.text
+    text = f"Graylog HTTP {r.status_code}: {str(msg)[:300]}"
+    if r.status_code == 403:
+        return GraylogDenied(f"{text} ({DENIED_HINT})")
+    return RuntimeError(text)
+
+
 async def _graylog_post(ctx: Ctx, path: str, body: dict) -> dict:
     import httpx
     async with httpx.AsyncClient(verify=bool(ctx.server.verify_ssl), timeout=GRAYLOG_TIMEOUT_SEC,
@@ -444,11 +463,7 @@ async def _graylog_post(ctx: Ctx, path: str, body: dict) -> dict:
             raise RuntimeError(f"Graylog did not answer within {GRAYLOG_TIMEOUT_SEC} s: "
                                "narrow the time range or the query")
         if r.status_code >= 400:
-            try:
-                msg = r.json().get("message") or r.text
-            except ValueError:
-                msg = r.text
-            raise RuntimeError(f"Graylog HTTP {r.status_code}: {str(msg)[:300]}")
+            raise _http_error(r)
         return r.json()
 
 
@@ -814,6 +829,95 @@ async def _count(args: dict, ctx: Ctx):
     return {"query": body["query"], "timerange": body["timerange"], "count": total, "exact": True}
 
 
+# Reading messages (/api/search/universal/*) as an account without the Admin role: measured on
+# Graylog 7.2.2 with a Reader account, a search without a stream filter is refused (403 "Not
+# authorized", even with streams shared) and one with `filter=streams:<id>` of a stream shared with
+# it answers; the filter takes ONE stream. Aggregations need no filter (they cover the streams the
+# account may read). So such an account reads messages stream by stream, the streams it may read.
+UNIVERSAL = "/api/search/universal/absolute"
+STREAM_SCOPE_MAX = 20
+_NEEDS_FILTER: dict[str, float] = {}       # account key -> when a search without a filter was refused
+_NEEDS_FILTER_SEC = 1800
+
+
+def _acct_key(ctx: Ctx) -> str:
+    import hashlib
+    return hashlib.sha256(f"{_base_url(ctx.server)}|{ctx.auth[0]}".encode()).hexdigest()[:24]
+
+
+def _needs_filter(ctx: Ctx) -> bool:
+    at = _NEEDS_FILTER.get(_acct_key(ctx))
+    return bool(at and time.time() - at < _NEEDS_FILTER_SEC)
+
+
+def _mark_needs_filter(ctx: Ctx) -> None:
+    now = time.time()
+    for k in [k for k, v in _NEEDS_FILTER.items() if now - v > _NEEDS_FILTER_SEC]:
+        _NEEDS_FILTER.pop(k, None)
+    _NEEDS_FILTER[_acct_key(ctx)] = now
+
+
+def _not_authorized(e: Exception) -> bool:
+    return isinstance(e, GraylogDenied) and "Not authorized" in str(e)
+
+
+async def readable_streams(ctx: Ctx) -> list[dict]:
+    """The streams this account may read ([{id, title}]): GET /api/streams lists only those."""
+    res = await _graylog_get(ctx, "/api/streams", {})
+    return [{"id": x.get("id"), "title": x.get("title") or ""} for x in (res.get("streams") or []) if x.get("id")]
+
+
+async def _stream_filters(ctx: Ctx, query: str) -> list[str | None]:
+    """[None] when this account may search everything (or is not known not to), else one
+    `streams:<id>` filter per stream it may read, only those the query names when it names any."""
+    if not _needs_filter(ctx):
+        return [None]
+    streams = await readable_streams(ctx)
+    if not streams:
+        raise GraylogDenied("Graylog: this account may read no stream, so no message can be read "
+                            f"({DENIED_HINT})")
+    ids = [x["id"] for x in streams]
+    named = re.findall(r'streams:"?([0-9a-f]{24})', query or "")
+    if named:
+        ids = [i for i in ids if i in named]
+        if not ids:
+            raise GraylogDenied("Graylog: the streams in this query are not shared with this account "
+                                f"({DENIED_HINT})")
+    return [f"streams:{i}" for i in ids[:STREAM_SCOPE_MAX]]
+
+
+def _msg_id(m: dict) -> str:
+    msg = m.get("message") or {}
+    return str(msg.get("_id") or msg.get("gl2_message_id") or id(m))
+
+
+async def _universal(ctx: Ctx, params: dict) -> dict:
+    """One page of messages, newest first, for any account: as asked when the account may search
+    everything, else the page merged from each stream it may read (a message in two streams once)."""
+    if not _needs_filter(ctx):
+        try:
+            return await _graylog_get(ctx, UNIVERSAL, params)
+        except GraylogDenied as e:
+            if not _not_authorized(e):
+                raise
+            _mark_needs_filter(ctx)
+    filters = await _stream_filters(ctx, str(params.get("query") or ""))
+    off, lim = int(params.get("offset") or 0), int(params.get("limit") or 10)
+    per = min(off + lim, 10000)
+    msgs, seen, total = [], set(), 0
+    for f in filters:
+        res = await _graylog_get(ctx, UNIVERSAL, {**params, "offset": 0, "limit": per, "filter": f})
+        total += int(res.get("total_results") or 0)
+        for m in res.get("messages") or []:
+            k = _msg_id(m)
+            if k not in seen:
+                seen.add(k)
+                msgs.append(m)
+    desc = not str(params.get("sort") or "").endswith(":asc")
+    msgs.sort(key=lambda m: str((m.get("message") or {}).get("timestamp") or ""), reverse=desc)
+    return {"messages": msgs[off:off + lim], "total_results": total, "streams_searched": len(filters)}
+
+
 SAMPLE_MAX = 20
 SAMPLE_TEXT_CHARS = 300
 _SAMPLE_BASE_FIELDS = ("timestamp", "source", "message")
@@ -830,11 +934,7 @@ async def _graylog_get(ctx: Ctx, path: str, params: dict) -> dict:
             raise RuntimeError(f"Graylog did not answer within {GRAYLOG_TIMEOUT_SEC} s: "
                                "narrow the time range or the query")
         if r.status_code >= 400:
-            try:
-                msg = r.json().get("message") or r.text
-            except ValueError:
-                msg = r.text
-            raise RuntimeError(f"Graylog HTTP {r.status_code}: {str(msg)[:300]}")
+            raise _http_error(r)
         return r.json()
 
 
@@ -848,7 +948,7 @@ async def _sample(args: dict, ctx: Ctx):
             raise ValueError("fields: Graylog field names, e.g. [\"source_ip\", \"user_name\"]")
     fields = list(dict.fromkeys([*_SAMPLE_BASE_FIELDS, *extra[:15]]))
     tr = _timerange(args)
-    res = await _graylog_get(ctx, "/api/search/universal/absolute", {
+    res = await _universal(ctx, {
         "query": str(args.get("query") or "*"), "from": tr["from"], "to": tr["to"],
         "limit": limit, "fields": ",".join(fields), "sort": "timestamp:desc", "decorate": "false"})
     out = []
@@ -1254,6 +1354,30 @@ def merge_patterns(pats: dict[str, dict], keep: int = SUMMARY_PATTERNS) -> dict[
     return pats
 
 
+def _add_patterns(pats: dict, page: list, extra: list) -> int:
+    """Count one page of messages into the patterns; returns how many it took."""
+    for m in page:
+        msg = m.get("message") or {}
+        text = str(msg.get("message") or "")
+        key = message_pattern(text)
+        p = pats.get(key)
+        ts = str(msg.get("timestamp") or "")
+        if p is None:
+            p = pats[key] = {"pattern": key, "count": 0, "first": ts, "last": ts,
+                             "sources": Counter(), "example": text[:300], "fields": {f: Counter() for f in extra}}
+        p["count"] += 1
+        if ts and ts < p["first"]:
+            p["first"] = ts
+        if ts and ts > p["last"]:
+            p["last"] = ts
+        p["sources"][str(msg.get("source") or "")] += 1
+        for f in extra:
+            v = msg.get(f)
+            if v not in (None, ""):
+                p["fields"][f][str(v)[:100]] += 1
+    return len(page)
+
+
 async def _summarize(args: dict, ctx: Ctx):
     import time as _time
     want = max(100, min(int(args.get("max_messages") or SUMMARY_DEFAULT), SUMMARY_MAX))
@@ -1267,39 +1391,44 @@ async def _summarize(args: dict, ctx: Ctx):
     t0 = _time.monotonic()
     got, total, stopped = 0, None, ""
     pats: dict[str, dict] = {}
-    while got < want:
-        if _time.monotonic() - t0 > SUMMARY_DEADLINE_SEC:
-            stopped = f"stopped after {SUMMARY_DEADLINE_SEC} s"
-            break
-        asked = min(SUMMARY_PAGE, want - got)
-        res = await _graylog_get(ctx, "/api/search/universal/absolute", {
-            "query": q, "from": tr["from"], "to": tr["to"], "limit": asked,
-            "offset": got, "fields": ",".join(fields), "sort": "timestamp:desc", "decorate": "false"})
-        if total is None:
-            total = res.get("total_results")
-        page = res.get("messages") or []
-        for m in page:
-            msg = m.get("message") or {}
-            text = str(msg.get("message") or "")
-            key = message_pattern(text)
-            p = pats.get(key)
-            ts = str(msg.get("timestamp") or "")
-            if p is None:
-                p = pats[key] = {"pattern": key, "count": 0, "first": ts, "last": ts,
-                                 "sources": Counter(), "example": text[:300], "fields": {f: Counter() for f in extra}}
-            p["count"] += 1
-            if ts and ts < p["first"]:
-                p["first"] = ts
-            if ts and ts > p["last"]:
-                p["last"] = ts
-            p["sources"][str(msg.get("source") or "")] += 1
-            for f in extra:
-                v = msg.get(f)
-                if v not in (None, ""):
-                    p["fields"][f][str(v)[:100]] += 1
-        got += len(page)
-        if len(page) < asked:
-            break
+    seen: set[str] = set()
+    # one pass per scope: the whole search, or each stream an account without the Admin role may
+    # read (see _universal); a refusal of the whole search switches to the streams once
+    filters = await _stream_filters(ctx, q)
+    fi = 0
+    while fi < len(filters) and got < want and not stopped:
+        flt, off, restart = filters[fi], 0, False
+        while got < want:
+            if _time.monotonic() - t0 > SUMMARY_DEADLINE_SEC:
+                stopped = f"stopped after {SUMMARY_DEADLINE_SEC} s"
+                break
+            asked = min(SUMMARY_PAGE, want - got)
+            params = {"query": q, "from": tr["from"], "to": tr["to"], "limit": asked, "offset": off,
+                      "fields": ",".join(fields), "sort": "timestamp:desc", "decorate": "false"}
+            if flt:
+                params["filter"] = flt
+            try:
+                res = await _graylog_get(ctx, UNIVERSAL, params)
+            except GraylogDenied as e:
+                if flt is None and _not_authorized(e) and got == 0:
+                    _mark_needs_filter(ctx)
+                    filters, restart = await _stream_filters(ctx, q), True
+                    break
+                raise
+            if off == 0:
+                total = (total or 0) + int(res.get("total_results") or 0)
+            page = res.get("messages") or []
+            off += len(page)
+            fresh = []
+            for m in page:
+                k = _msg_id(m)
+                if k not in seen:
+                    seen.add(k)
+                    fresh.append(m)
+            got += _add_patterns(pats, fresh, extra)
+            if len(page) < asked:
+                break
+        fi = 0 if restart else fi + 1
     pats = merge_patterns(pats)
     top = sorted(pats.values(), key=lambda p: -p["count"])[:SUMMARY_PATTERNS]
     out = []
@@ -1312,7 +1441,8 @@ async def _summarize(args: dict, ctx: Ctx):
                 item[f] = c.most_common(3)
         out.append(item)
     covers = "all of them" if total is not None and got >= int(total) else f"the newest {got:,} of {total if total is not None else '?'}"
-    return {"query": q, "timerange": tr, "total_matching": total, "messages_read": got, "covers": covers,
+    by_stream = {"streams_searched": len(filters)} if filters != [None] else {}
+    return {**by_stream, "query": q, "timerange": tr, "total_matching": total, "messages_read": got, "covers": covers,
             "patterns_total": len(pats), "patterns": out, "stopped": stopped,
             "note": "Message patterns found by jt-glogarch (times, addresses, ids and numbers replaced). "
                     "Counts are within the messages read; for exact totals use count_messages or aggregate."}

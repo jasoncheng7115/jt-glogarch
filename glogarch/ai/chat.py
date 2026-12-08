@@ -542,6 +542,12 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         if sent >= sizes["sent"]:
             sizes["counted"] = rep.prompt_tokens
         ctx.db.ai_add_usage(rep.tokens, llm=getattr(cfg, "name", ""), username=username)
+        if not rep.tool_calls and rep.content:
+            flat = llm.flat_call(rep.content, tool_defs)
+            if flat and with_tools:
+                rep.tool_calls, rep.content = [flat], ""
+            elif flat:
+                rep.content = ""     # a call where no tool may run: no answer, asked again in words
         if shown["text"] and (rep.tool_calls or is_blank(rep.content)):
             await show("")      # words before a tool call, or a "{}", were not the answer
         if not rep.tool_calls and rep.content:

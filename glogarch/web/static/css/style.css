@@ -2497,6 +2497,15 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .ai-notice > span { flex: 1; }
 .ai-notice:not(.hidden) { margin-top: 10px; margin-bottom: 2px; }
 .ai-notice:not(.hidden) + .ai-compose { border-top: 0; }
+.ai-acct:not(.hidden) { margin-top: 8px; margin-bottom: 0; }
+.ai-acct.is-warn { border-color: var(--warning); background: var(--tint-warning); }
+.ai-acct.is-warn > svg { color: var(--warning); }
+.ai-acct.is-crit { border-color: var(--danger); }
+.ai-acct.is-crit > svg { color: var(--danger); }
+.ai-acct b { font-weight: 600; }
+.ai-chip-role { color: var(--text-muted); }
+.ai-chip-role:empty { display: none; }
+.ai-chip-role::before { content: "· "; }
 #ai-status .custom-select { width: auto; min-width: 120px; }
 .ai-signin { margin-top: 10px; }
 .ai-signin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }

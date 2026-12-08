@@ -517,4 +517,5 @@ input.dp-native { display: none !important; }
     .ai-msg { max-width: 100%; }
     .ai-head { padding: 8px 10px; }
     .ai-calls { max-width: 100%; }
+    .ai-acct:not(.hidden) { margin-left: 0; margin-right: 0; }
 }
