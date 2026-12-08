@@ -2,6 +2,14 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.8] - 2026-12-08
+
+### Fixed
+- **A tool call written with its arguments at the top level is run**: a qwen model through Ollama sometimes replies with only `{"name": "find_fields", "query": "...", "range_from": "now-1h", "range_to": "now"}`, the arguments beside the name instead of under `arguments`, and the page showed that JSON as the answer (asking again usually worked). Such a reply is now run as the tool call when the name is a tool offered in that request and every other key is one of its parameters; any other JSON stays an answer. When no tool may be called in that step, the reply counts as no answer and the model is asked again in words.
+- **The Graylog account used by AI chat can be switched**: once signed in on the AI chat page, the account name was shown with no way to change it; changing it meant signing out of jt-glogarch. A Switch account button next to the name now signs in to that Graylog with another account (the sign-in form also has Cancel); it replaces the account for this browser only. The Alerting page has the same button.
+- **AI chat says what the Graylog account it reads as may read, and works for an account without the Admin role**: measured on Graylog 7.2.2 with a Reader account, counts and statistics cover only the streams shared with it (none shared: refused with "User doesn't have access to any streams"), and reading messages is refused unless it is filtered to one shared stream; indexer failures and lookup tables are refused, cluster health and inputs answer. Reading and summarising messages now go stream by stream for such an account (a message in two streams counted once), so those steps work instead of failing with "Not authorized". A refused step now says that the account lacks the permission and what to do (share the streams with it as Viewer, or sign in with an administrator account). The AI chat page shows the account's roles next to its name; for an account without the Admin role a note lists the streams shared with it and what it cannot do, and says so plainly when no stream is shared. Tools of the vendored mcp_graylog still search without a stream filter and are refused for such an account.
+- **A refused sign-in shows the account's roles**: the login page lists the roles the Graylog account has and the roles that may sign in, and, with AI chat on, that an administrator can let it use AI chat only. The AI chat only accounts settings say such an account reads only the streams shared with it in Graylog.
+
 ## [1.39.7] - 2026-12-07
 
 ### Fixed

@@ -256,6 +256,7 @@ function alRenderWho(err) {
     }
     el.className = 'al-who';
     el.innerHTML = t('al_acting_as').replace('{user}', `<strong>${esc(d.graylog_user || '?')}</strong>`) +
+        ` <button class="btn-sm btn-secondary" data-act="alOpenSignin" title="${esc(t('ai_gl_switch_tip'))}">${icon('login', 14)} ${esc(t('ai_gl_switch'))}</button>` +
         (d.running_job ? ` · <span class="al-warn">${t('al_job_running')}</span>` : '');
     const f = document.getElementById('al-fetched');
     if (f) f.textContent = t('al_fetched').replace('{n}', formatNumber(d.definitions.length))

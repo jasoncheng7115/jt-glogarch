@@ -130,8 +130,13 @@ def login_page(request: Request):
     import secrets
     csrf_token = secrets.token_urlsafe(32)
     request.session["csrf_token"] = csrf_token
+    denied_roles = request.session.pop("login_denied_roles", None)
+    st = request.app.state.settings
     return _render("login.html", request, {"error": error, "csrf_token": csrf_token, "notice": notice,
                                            "notice_ver": notice_ver,
+                                           "denied_roles": denied_roles if error == "role_not_allowed" else None,
+                                           "allowed_roles": list(st.web.allowed_graylog_roles or []),
+                                           "ai_chat_on": bool(getattr(st.ai, "enabled", False)),
                                            "next": _safe_next(request.query_params.get("next"))})
 
 
@@ -203,6 +208,9 @@ async def login_submit(request: Request):
                         graylog_ok = True
                         if denied != "role_not_allowed":
                             denied = "role_not_allowed" if rc.allowed is False else "role_unknown"
+                        if rc.allowed is False:
+                            # shown once on the login page: what the account has, what may sign in
+                            request.session["login_denied_roles"] = [str(r)[:60] for r in rc.roles][:10]
                         who = rc.username or ("token-user" if len(username) > 30 else username)
                         _audit(request, "login_failed",
                                f"User: {who} @ {server.name}: {rc.reason}; roles={','.join(rc.roles)}")

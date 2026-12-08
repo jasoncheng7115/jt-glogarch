@@ -89,6 +89,7 @@ def session_access(session, settings) -> str:
 # The APIs an AI-chat-only login may call: (method, path pattern, switch it also needs).
 _AI_ONLY_API = [
     ("GET", r"/api/ai/status", ""),
+    ("GET", r"/api/ai/account", ""),
     ("GET", r"/api/ai/conversations", ""),
     ("GET", r"/api/ai/conversations/\d+", ""),
     ("PATCH", r"/api/ai/conversations/\d+", ""),

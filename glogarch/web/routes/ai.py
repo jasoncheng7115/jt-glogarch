@@ -105,6 +105,63 @@ async def ai_status(request: Request, server: str = ""):
     }
 
 
+# What the Graylog account a question reads as may read. Measured on Graylog 7.2.2 with a
+# Reader account: counts and statistics cover the streams shared with it (none shared = refused,
+# "User doesn't have access to any streams"); reading messages works one shared stream at a time
+# (graylog_tools._universal); indexer failures and lookup tables are refused; cluster health,
+# inputs, notifications and event definitions answer. Only "*" (the Admin role) reads everything.
+_ACCOUNT_CACHE: dict[str, tuple[float, dict]] = {}
+_ACCOUNT_SEC = 60
+
+
+async def account_info(srv, ident) -> dict:
+    """{username, roles, admin, streams (count), stream_titles (first 20), error}: never raises."""
+    import hashlib
+    import httpx
+    from urllib.parse import quote
+    key = hashlib.sha256(f"{srv.url}|{ident.secret}".encode()).hexdigest()[:24]
+    hit = _ACCOUNT_CACHE.get(key)
+    if hit and time.time() - hit[0] < _ACCOUNT_SEC:
+        return hit[1]
+    out = {"username": ident.username, "roles": [], "admin": False, "streams": None, "stream_titles": [], "error": ""}
+    base = srv.url.rstrip("/")
+    hdr = {"Accept": "application/json", "X-Requested-By": "jt-glogarch"}
+    try:
+        async with httpx.AsyncClient(verify=bool(srv.verify_ssl), timeout=15, auth=ident.auth, headers=hdr) as c:
+            r = await c.get(f"{base}/api/users/{quote(ident.username, safe='')}")
+            if r.status_code == 200:
+                u = r.json() or {}
+                out["roles"] = [str(x) for x in (u.get("roles") or [])][:20]
+                out["admin"] = "*" in (u.get("permissions") or [])
+            else:
+                out["error"] = f"roles not readable (HTTP {r.status_code})"
+            if not out["admin"]:
+                r = await c.get(f"{base}/api/streams")
+                if r.status_code == 200:
+                    st = [x for x in (r.json() or {}).get("streams") or [] if x.get("id")]
+                    out["streams"] = len(st)
+                    out["stream_titles"] = [str(x.get("title") or "") for x in st][:20]
+                elif not out["error"]:
+                    out["error"] = f"streams not readable (HTTP {r.status_code})"
+    except Exception as e:      # an account check must never break the page: say it could not be read
+        log.info("Graylog account not readable for the AI page", server=srv.name, error=str(e)[:200])
+        out["error"] = f"not readable ({type(e).__name__})"
+    now = time.time()
+    for k in [k for k, v in _ACCOUNT_CACHE.items() if now - v[0] > _ACCOUNT_SEC]:
+        _ACCOUNT_CACHE.pop(k, None)
+    _ACCOUNT_CACHE[key] = (now, out)
+    return out
+
+
+@router.get("/ai/account")
+async def ai_account(request: Request, server: str = ""):
+    srv = _server(request, server)
+    ident = gl_identity.get(request.session, srv.name) if srv else None
+    if ident is None:
+        return {"signed_in": False}
+    return {"signed_in": True, **await account_info(srv, ident)}
+
+
 _LEGACY = ("url", "model", "api_key", "timeout_seconds", "allow_external", "temperature")
 
 

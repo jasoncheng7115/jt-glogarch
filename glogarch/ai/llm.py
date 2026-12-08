@@ -171,6 +171,36 @@ def bare_call(text: str) -> dict | None:
     return {"id": "text_call_0", "name": obj["name"].strip(), "arguments": args}
 
 
+def flat_call(text: str, tool_defs: list[dict] | None) -> dict | None:
+    """A tool call written as the whole reply with its arguments at the top level
+    ({"name": "find_fields", "query": ..., "range_from": ...}): seen from a qwen model through
+    Ollama, where the page then showed the JSON as the answer. Needs the request's tools: only
+    when "name" is a tool offered in this request and every other key is one of its parameters,
+    so an answer that happens to be JSON is never taken for a call."""
+    t = _FENCE.sub("", (text or "").strip())
+    if not (t.startswith("{") and t.endswith("}")) or '"name"' not in t:
+        return None
+    try:
+        obj = json.loads(t)
+    except ValueError:
+        return None
+    if not isinstance(obj, dict) or not isinstance(obj.get("name"), str):
+        return None
+    name = obj["name"].strip()
+    spec = None
+    for d in tool_defs or []:
+        fn = d.get("function") or {}
+        if fn.get("name") == name:
+            spec = fn.get("parameters") or {}
+            break
+    if spec is None:
+        return None
+    args = {k: v for k, v in obj.items() if k != "name"}
+    if not set(args) <= set(spec.get("properties") or {}):
+        return None
+    return {"id": "text_call_0", "name": name, "arguments": args}
+
+
 def _headers(cfg) -> dict:
     h = {"Content-Type": "application/json", "Accept": "application/json"}
     if cfg.api_key:

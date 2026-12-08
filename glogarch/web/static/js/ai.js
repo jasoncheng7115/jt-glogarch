@@ -202,7 +202,8 @@ async function aiLoadStatus() {
         : `<strong>${esc(d.server)}</strong>`;
     const who = [`<span class="ai-gl"><span class="ai-gl-label glyph-centre">${esc(t('al_server'))}</span>${sel}</span>`,
         d.signed_in
-            ? `<span class="ai-chip" title="${esc(t('ai_gl_user'))}">${icon('user', 14)}<span class="glyph-centre">${esc(d.graylog_user)}</span></span>`
+            ? `<span class="ai-chip" data-gl-user title="${esc(t('ai_gl_user'))}">${icon('user', 14)}<span class="glyph-centre">${esc(d.graylog_user)}</span><span class="ai-chip-role glyph-centre"></span></span>`
+              + `<button class="btn-secondary btn-sm" data-act="aiShowSignin" title="${esc(t('ai_gl_switch_tip'))}">${icon('login', 14)} ${esc(t('ai_gl_switch'))}</button>`
             : `<button class="btn-secondary btn-sm" data-act="aiShowSignin">${icon('login', 14)} ${esc(t('ai_signin_btn'))}</button>`];
     // one row: what answers | whose Graylog it reads; token use sits under the conversation
     // list (on a 1436 px window it wrapped to a second line of the bar)
@@ -219,7 +220,45 @@ async function aiLoadStatus() {
     document.getElementById('ai-send').disabled = off || _ai.busy;
     aiMsg('');
     aiNotice(off ? 'off' : (!d.signed_in ? 'signin' : ''));
+    aiLoadAccount(d.signed_in);
     if (!document.getElementById('ai-settings').classList.contains('hidden')) aiRenderSettings(true);
+}
+
+// What the Graylog account a question reads as may read: its roles, and for an account without the
+// Admin role the streams shared with it and what it cannot do (measured on Graylog 7.2.2, Reader).
+async function aiLoadAccount(signedIn) {
+    const el = document.getElementById('ai-acct');
+    if (!el) return;
+    const server = _ai.server;
+    if (!signedIn) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    const a = await fetchJSON(`${API}/ai/account?server=${encodeURIComponent(server || '')}`);
+    if (server !== _ai.server) return;          // another server picked meanwhile
+    const chip = document.querySelector('#ai-status .ai-chip[data-gl-user]');
+    if (!a || a.error || !a.signed_in) {
+        el.classList.add('hidden'); el.innerHTML = '';
+        if (a && a.error && a.signed_in) {
+            el.className = 'ai-notice ai-acct is-warn';
+            el.innerHTML = `${icon('warning', 16)}<span>${esc(t('ai_acct_unknown').replace('{u}', a.username || ''))}</span>`;
+        }
+        return;
+    }
+    const roles = (a.roles || []).join(', ') || t('ai_acct_no_role');
+    if (chip) {
+        chip.title = `${t('ai_gl_user')}${t('sec_colon')}${a.username} · ${t('ai_acct_roles')}${t('sec_colon')}${roles}`;
+        const r = chip.querySelector('.ai-chip-role');
+        if (r) r.textContent = a.admin ? 'Admin' : roles;
+    }
+    if (a.admin) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    const u = `<b>${esc(a.username)}</b>`, rl = `<b>${esc(roles)}</b>`;
+    if (!a.streams) {
+        el.className = 'ai-notice ai-acct is-crit';
+        el.innerHTML = `${icon('warning', 16)}<span>${t('ai_acct_none').replace('{u}', u).replace('{r}', rl)}</span>`;
+        return;
+    }
+    const names = (a.stream_titles || []).map(x => esc(x)).join(', ') + (a.streams > (a.stream_titles || []).length ? ' …' : '');
+    el.className = 'ai-notice ai-acct is-warn';
+    el.innerHTML = `${icon('info', 16)}<span>${t('ai_acct_limited').replace('{u}', u).replace('{r}', rl)
+        .replace('{n}', formatNumber(a.streams)).replace('{s}', names)}</span>`;
 }
 
 // what stands between the user and a first question, shown above the box they type in
@@ -336,8 +375,15 @@ function aiShowSignin() {
         <input type="text" id="ai-gl-user" autocomplete="username" placeholder="${esc(t('ai_username'))}">
         <div class="secret-field"><input type="password" id="ai-gl-pass" autocomplete="current-password" placeholder="${esc(t('ai_password'))}"><button type="button" class="secret-toggle" data-act="toggleSecret" data-act-self tabindex="-1">${icon('eye_closed')}</button></div>
         <button class="btn-primary btn-sm" data-act="aiSignin">${icon('login', 14)} ${esc(t('ai_signin_btn'))}</button>
+        <button class="btn-secondary btn-sm" data-act="aiHideSignin">${esc(t('btn_cancel'))}</button>
     </div><div class="text-muted fs-08">${esc(t('ai_signin_note'))}</div>`;
     el.classList.remove('hidden');
+}
+
+function aiHideSignin() {
+    const el = document.getElementById('ai-signin');
+    el.classList.add('hidden');
+    el.innerHTML = '';      // the typed password goes with it
 }
 
 async function aiSignin() {

@@ -27,6 +27,13 @@
         <div class="login-error" data-i18n="login_failed">Login failed. Please check your Graylog credentials.</div>
         {% elif error == "role_not_allowed" %}
         <div class="login-error" data-i18n="login_role_not_allowed">This Graylog account may not use jt-glogarch. Sign in with a Graylog administrator, or add the account's role to web.allowed_graylog_roles in config.yaml.</div>
+        {% if denied_roles is not none %}
+        <div class="login-error-detail">
+            <div><span data-i18n="login_role_has">Roles of this account in Graylog: </span><b>{{ denied_roles | join(", ") if denied_roles else "-" }}</b></div>
+            <div><span data-i18n="login_role_need">Roles that may sign in: </span><b>{{ allowed_roles | join(", ") }}</b></div>
+            {% if ai_chat_on %}<div data-i18n="login_role_ai_only">To use AI chat only, an administrator can add this role or account under AI chat settings, AI chat only accounts.</div>{% endif %}
+        </div>
+        {% endif %}
         {% elif error == "role_unknown" %}
         <div class="login-error" data-i18n="login_role_unknown">Could not read this account's roles from Graylog, so the sign-in was refused. Try again, or sign in as localadmin; the system log says why.</div>
         {% elif error == "graylog_offline_with_local" %}
