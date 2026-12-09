@@ -2,6 +2,17 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.39.9] - 2026-12-09
+
+### Added
+- **Check an account in the AI chat only settings**: the administrator types a Graylog user name and the page reads it from Graylog: its roles, whether it is an AD/LDAP account, whether it may sign in here (full access, AI chat only, or refused and why), and the streams shared with it (or that it reads every stream). The role and user lists typed above count before they are saved, so the result shows what saving them would do. When something is missing the result says what to do: add the role or name, turn AI chat on, or share a stream with the account in Graylog (Viewer). The lookup uses the administrator's own Graylog sign-in on the page, else the server connection's account; an account that may not read other accounts is told to sign in to Graylog as an administrator. A "How to set up an account for AI chat only" section lists the steps.
+
+### Changed
+- **mcp_graylog 1.14.1** (upstream commit 17e1463): an account without the Admin role now searches the streams shared with it one by one instead of being refused, an account with no stream shared gets a plain message, and several streams are searched as `streams:(a OR b)` (`streams:a,b` matched nothing on Graylog 7.2, administrators included). Measured with a Reader account on Graylog 7.2.2: with two streams shared, the sample, search and distribution tools answer and the distributions equal the administrator's.
+
+### Fixed
+- **mcp_graylog tools given a stream and a match-all query no longer fail**: AI chat sent "everything" as an empty query, and with a stream named mcp_graylog turned it into `() AND streams:<id>`, which Graylog refuses (HTTP 500, also for administrators). "Everything" is now sent as `*`, which mcp_graylog turns into what each endpoint takes; mcp_graylog 1.14.1 also no longer builds that query from an empty one.
+
 ## [1.39.8] - 2026-12-08
 
 ### Fixed

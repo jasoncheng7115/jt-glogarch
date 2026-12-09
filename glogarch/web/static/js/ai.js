@@ -1654,6 +1654,55 @@ function aiIpamRecommended() {
     document.querySelectorAll('.ai-ipam-tool').forEach(x => { x.checked = rec.includes(x.value); });
 }
 
+// One Graylog account as this site sees it: may it sign in, which streams it reads. The lists
+// typed above count even before Save, so the result answers "what if I save this".
+async function aiAccountCheck() {
+    const name = (document.getElementById('ai-acct-check-name').value || '').trim();
+    const out = document.getElementById('ai-acct-check-out');
+    if (!name) { out.innerHTML = `<div class="ai-acct-res is-warn">${esc(t('ai_acct_check_ph'))}</div>`; return; }
+    const srvSel = document.getElementById('ai-acct-check-server');
+    out.innerHTML = `<div class="ai-acct-res">${esc(t('ai_acct_checking'))}</div>`;
+    const d = await fetchJSON(`${API}/ai/account-check`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({username: name, server: srvSel ? srvSel.value : '',
+            chat_roles: _aiNameList(document.getElementById('ai-s-chat-roles').value),
+            chat_users: _aiNameList(document.getElementById('ai-s-chat-users').value)})});
+    if (!d || d.error) {
+        out.innerHTML = `<div class="ai-acct-res is-crit">${esc((d && d.error) || t('ai_acct_unknown').replaceAll('{u}', name))}</div>`;
+        return;
+    }
+    out.innerHTML = _aiAccountCheckHtml(d);
+}
+
+function _aiAccountCheckHtml(d) {
+    const fill = (key, map) => Object.entries(map).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(key));
+    if (!d.found) {
+        return `<div class="ai-acct-res is-crit">${esc(fill('ai_acct_chk_none', {u: d.username, s: d.server}))}</div>`;
+    }
+    const roles = (d.roles || []).length ? d.roles.join(', ') : t('ai_acct_no_role');
+    const lines = [`<div><b>${esc(d.username)}</b>${d.external ? ` <span class="sec-tag">${esc(t('ai_acct_chk_external'))}</span>` : ''}`
+        + ` · ${esc(fill('ai_acct_chk_roles', {r: roles}))}</div>`];
+    let level = '';
+    if (d.disabled) { lines.push(`<div>${esc(t('ai_acct_chk_disabled'))}</div>`); level = 'is-crit'; }
+    if (d.login === 'full') lines.push(`<div>${icon('check', 14)} ${esc(t('ai_acct_chk_full'))}</div>`);
+    else if (d.login === 'ai') lines.push(`<div>${icon('check', 14)} ${esc(t('ai_acct_chk_ai'))}</div>`);
+    else {
+        level = 'is-crit';
+        lines.push(`<div>${esc(t(d.ai_listed && !d.ai_enabled ? 'ai_acct_chk_ai_off' : 'ai_acct_chk_refused'))}</div>`);
+    }
+    if (d.admin || d.streams === null || d.streams === undefined) {
+        if (!d.error) lines.push(`<div>${esc(t('ai_acct_chk_all_streams'))}</div>`);
+    } else if (d.streams === 0) {
+        level = 'is-crit';
+        lines.push(`<div>${esc(t('ai_acct_chk_no_streams'))}</div>`);
+    } else {
+        level = level || 'is-ok';
+        lines.push(`<div>${esc(fill('ai_acct_chk_streams', {n: d.streams, list: (d.stream_titles || []).join(', ')}))}</div>`);
+    }
+    if (d.error) { lines.push(`<div>${esc(d.error)}</div>`); level = level || 'is-warn'; }
+    if (d.login !== 'refused' && !level) level = 'is-ok';
+    return `<div class="ai-acct-res ${level}">${lines.join('')}</div>`;
+}
+
 function aiRenderSettings(keepEdit) {
     const d = _ai.status;
     if (!d) return;
@@ -1718,6 +1767,18 @@ function aiRenderSettings(keepEdit) {
             <div class="ai-f6">${chk('ai-s-chat-case', kv('ai-s-chat-case', s.chat_to_case), t('ai_access_case'))}</div>
         </div>
         <div class="text-muted fs-08">${esc(t('ai_access_note'))}</div>
+        <details class="ai-acct-steps"><summary>${esc(t('ai_acct_steps'))}</summary>
+            <ol>${['ai_acct_step1', 'ai_acct_step2', 'ai_acct_step3', 'ai_acct_step4'].map(k => `<li>${esc(t(k))}</li>`).join('')}</ol></details>
+        <div class="ai-acct-check">
+            <label for="ai-acct-check-name">${esc(t('ai_acct_check'))}</label>
+            <div class="ai-acct-check-row">
+                <input type="text" id="ai-acct-check-name" maxlength="200" autocomplete="off" placeholder="${esc(t('ai_acct_check_ph'))}">
+                ${(d.servers || []).length > 1 ? `<select id="ai-acct-check-server">${d.servers.map(n => `<option value="${esc(n)}" ${n === d.server ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
+                <button type="button" class="btn-secondary btn-sm" data-act="aiAccountCheck">${icon('search', 14)} ${esc(t('ai_acct_check_btn'))}</button>
+            </div>
+            <div class="text-muted fs-08">${esc(t('ai_acct_check_help'))}</div>
+            <div id="ai-acct-check-out"></div>
+        </div>
         <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
         ${_aiSetSec('mcp', t('ai_mcp_title'), `
         <p class="text-muted fs-085">${esc(t('ai_mcp_help'))}</p>

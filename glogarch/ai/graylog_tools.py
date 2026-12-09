@@ -397,13 +397,15 @@ _ALL_WILDCARD = re.compile(r"\s*(\*|\*:\*)?\s*")
 def mcpg_query(args: dict) -> dict:
     """Graylog 7.2 refuses a query that starts with a wildcard on the endpoint
     mcp_graylog pages with, and 1.10.2 then retried ~900 times in one call
-    (measured with `*:*`). "Everything" is sent as an empty query; any other
-    leading wildcard is refused before it reaches Graylog."""
+    (measured with `*:*`). "Everything" (empty, `*`, `*:*`) is sent as `*`:
+    mcp_graylog turns it into what each endpoint takes, and only `*` lets it add a
+    stream on its own (an empty query with streams became "() AND streams:..",
+    refused by Graylog). Any other leading wildcard is refused before it reaches Graylog."""
     if "query" not in args or not isinstance(args.get("query"), str):
         return args
     q = args["query"]
-    if _ALL_WILDCARD.fullmatch(q):
-        return {**args, "query": ""}
+    if not q.strip() or _ALL_WILDCARD.fullmatch(q):
+        return {**args, "query": "*"}
     if re.search(r"(^|[\s(:])[*?](?![\s)]|$)", q):
         raise ValueError("query: Graylog does not allow a leading wildcard; search a field "
                          "instead, e.g. source:web* or user_name:admin*")

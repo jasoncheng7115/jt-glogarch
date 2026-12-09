@@ -2327,7 +2327,7 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .sec-cov-bad { color: var(--danger); font-weight: 500; }
 .sec-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 16px; margin: 10px 0 16px; align-items: end; }
 .sec-form label { display: block; margin-bottom: 4px; color: var(--text-label); font-size: 0.9em; }
-.sec-form input, .sec-form select, .sec-det-table input[type="number"], .sec-det-table input[type="text"] {
+.sec-form input, .sec-form select, .sec-det-table input[type="number"], .sec-det-table input[type="text"], .ai-acct-check-row input {
     width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--input-bg); color: var(--text); font-size: 0.9em; box-sizing: border-box; height: 36px;
 }
@@ -2506,6 +2506,20 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .ai-chip-role { color: var(--text-muted); }
 .ai-chip-role:empty { display: none; }
 .ai-chip-role::before { content: "· "; }
+.ai-acct-steps { margin: 10px 0 0; font-size: .85rem; }
+.ai-acct-steps summary { cursor: pointer; color: var(--accent); }
+.ai-acct-steps ol { margin: 6px 0 0; padding-left: 1.4em; display: grid; gap: 3px; }
+.ai-acct-check { margin-top: 12px; display: grid; gap: 6px; }
+.ai-acct-check > label { font-weight: 600; font-size: .85rem; }
+.ai-acct-check-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-acct-check-row input { flex: 1 1 220px; max-width: 320px; min-width: 0; }
+.ai-acct-res { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: .85rem; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.ai-acct-res b { font-weight: 600; }
+.ai-acct-res svg { vertical-align: -2px; }
+.ai-acct-res.is-ok { border-color: var(--success); }
+.ai-acct-res.is-ok svg { color: var(--success); }
+.ai-acct-res.is-warn { border-color: var(--warning); background: var(--tint-warning); }
+.ai-acct-res.is-crit { border-color: var(--danger); }
 #ai-status .custom-select { width: auto; min-width: 120px; }
 .ai-signin { margin-top: 10px; }
 .ai-signin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
