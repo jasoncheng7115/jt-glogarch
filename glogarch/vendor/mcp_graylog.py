@@ -26,9 +26,24 @@ Technical Capabilities:
 - Time snapshot for batch queries to prevent time drift
 
 Author: Jason Cheng (Jason Tools)
-Version: 1.13.0
+Version: 1.14.1
 License: MIT
 Repository: https://github.com/jasoncheng7115/jasontools-mcp
+
+Changes in 1.14.1:
+- A match-all query written as "" or "*:*" together with streams became "() AND streams:<id>",
+  which Graylog rejects with 500; every match-all form now becomes just the stream clause.
+
+Changes in 1.14.0:
+- Several streams in one call returned nothing: the stream clause was written as
+  streams:a,b, which matches no message (Graylog 7.2 also answers 0 for filter=streams:a,b).
+  It is now streams:(a OR b); a single stream still uses the filter parameter.
+- Non-admin (Reader) accounts: /search/universal/* without a stream filter answers 403. On
+  that 403 the search is repeated per readable stream (GET /streams, enabled only, cached 30
+  minutes) with filter=streams:<id>, messages merged by _id, sorted and paged; the total is the
+  sum per stream (total_results_approximate when a message can be in more than one). An account
+  with no readable stream gets a clear error instead of a bare 403. Admin accounts never get
+  this 403, so nothing changes for them.
 
 Changes in 1.13.0:
 - New aggregate_logs: group by 1-3 fields (or timestamp buckets) with count, card, min, max,
@@ -244,6 +259,7 @@ from typing import Any, Dict, List, Optional, Union
 from datetime import datetime, timedelta, timezone
 import csv
 import difflib
+import hashlib
 import io
 from collections import Counter, defaultdict
 import re
@@ -258,7 +274,7 @@ from mcp.types import Resource, Tool, TextContent, ImageContent, EmbeddedResourc
 import mcp.types as types
 
 # Version information
-__version__ = "1.13.0"
+__version__ = "1.14.1"
 __author__ = "Jason Cheng (Jason Tools) - AI Collaboration"
 __license__ = "MIT"
 
@@ -300,6 +316,37 @@ class GraylogError(Exception):
     """Custom exception for Graylog related errors"""
     pass
 
+def _streams_clause(streams: List[str]) -> str:
+    """Query clause for one or more streams. streams:a,b matches nothing; use streams:(a OR b)."""
+    streams = [str(x) for x in streams if x]
+    if len(streams) == 1:
+        return f"streams:{streams[0]}"
+    return "streams:(" + " OR ".join(streams) + ")"
+
+
+def _apply_streams_to_params(params: Dict, streams: Optional[List[str]]) -> Dict:
+    """Universal-search params scoped to streams: one stream goes in `filter`, several in the
+    query (Graylog 7.2 answers 0 for filter=streams:a,b)."""
+    streams = [str(x) for x in (streams or []) if x]
+    if len(streams) == 1:
+        params["filter"] = f"streams:{streams[0]}"
+    elif streams:
+        query = str(params.get("query") or "*").strip()
+        clause = _streams_clause(streams)
+        params["query"] = clause if query in _MATCH_ALL_QUERIES else f"({query}) AND {clause}"
+    return params
+
+
+# Stream ids appended by _streams_clause at the end of a query.
+_TRAILING_STREAMS_RE = re.compile(
+    r"(?:^|\) AND )streams:(?:\(([0-9a-fA-F]{24}(?: OR [0-9a-fA-F]{24})*)\)|([0-9a-fA-F]{24}))\s*$")
+_UNIVERSAL_JSON_PATHS = ("/search/universal/relative", "/search/universal/absolute", "/search/universal/keyword")
+# Seconds to remember that an account needs a stream filter on universal searches.
+_NEEDS_STREAM_FILTER_TTL = 1800
+# Per account (host + credential fingerprint): {"needs_filter_until": t, "streams": (t, [ids])}.
+_STREAM_ACCESS_STATE: Dict[tuple, Dict] = {}
+
+
 class LogAnalyzer:
     """Log analysis tool with FIXED source analysis - Complete version"""
     
@@ -309,9 +356,9 @@ class LogAnalyzer:
         if not streams:
             return query
             
-        stream_filter = f"streams:{','.join(streams)}"
+        stream_filter = _streams_clause(streams)
         
-        if query == "*":
+        if query is None or str(query).strip() in _MATCH_ALL_QUERIES:
             return stream_filter
         else:
             return f"({query}) AND {stream_filter}"
@@ -665,12 +712,21 @@ class GraylogClient:
         endpoint_key = (self.host, method.upper(), path, bool(expect_csv))
         if endpoint_key in _UNSUPPORTED_ENDPOINTS:
             raise GraylogError(f"Endpoint not available on this Graylog (skipped): {method} {path}")
+        per_stream = (method.upper() == "GET" and not expect_csv and path in _UNIVERSAL_JSON_PATHS
+                      and isinstance(params, dict) and not params.get("filter"))
+        if per_stream and time.monotonic() < self._stream_access_state().get("needs_filter_until", 0):
+            return await self._universal_per_stream(path, params)
         
         for attempt in range(max_retries):
             try:
                 return await self._make_request(method, path, params, data, expect_csv)
             except Exception as e:
                 last_exception = e
+                if per_stream and str(e).startswith("Access forbidden"):
+                    self._stream_access_state()["needs_filter_until"] = time.monotonic() + _NEEDS_STREAM_FILTER_TTL
+                    logger.info("Universal search without a stream filter is forbidden for this account; "
+                                "searching each readable stream instead")
+                    return await self._universal_per_stream(path, params)
                 if _UNSUPPORTED_ENDPOINT_RE.match(str(e)) and "{" not in path and not re.search(r"/[0-9a-f]{24}\b|/[0-9A-Z]{26}\b", path):
                     _UNSUPPORTED_ENDPOINTS.add(endpoint_key)
                     logger.info(f"Endpoint unsupported, skipping from now on: {method} {path} ({str(e)[:60]})")
@@ -693,6 +749,100 @@ class GraylogClient:
                 raise e
         
         raise last_exception
+
+    def _stream_access_state(self) -> Dict:
+        ident = self.api_token or f"{self.username}:{self.password}"
+        key = (self.host, hashlib.sha256(str(ident).encode()).hexdigest()[:16])
+        return _STREAM_ACCESS_STATE.setdefault(key, {})
+
+    async def _readable_stream_ids(self) -> List[str]:
+        """Enabled streams this account can read (GET /streams lists only those), cached."""
+        now = time.monotonic()
+        state = self._stream_access_state()
+        cached = state.get("streams")
+        if cached and now < cached[0]:
+            return cached[1]
+        response = await self._make_request("GET", "/streams")
+        ids = [str(st["id"]) for st in (response or {}).get("streams", [])
+               if isinstance(st, dict) and st.get("id") and not st.get("disabled")]
+        state["streams"] = (now + _NEEDS_STREAM_FILTER_TTL, ids)
+        return ids
+
+    async def _universal_per_stream(self, path: str, params: Dict) -> Dict:
+        """Universal search for accounts that may only search with filter=streams:<one id>:
+        one request per stream, messages merged by _id, sorted and paged here."""
+        readable = await self._readable_stream_ids()
+        if not readable:
+            raise GraylogError("This Graylog account cannot read any stream. A non-admin account can only "
+                               "search streams shared with it; share a stream with it (Viewer) in Graylog.")
+        match = _TRAILING_STREAMS_RE.search(str(params.get("query") or ""))
+        if match:
+            wanted = (match.group(1) or match.group(2)).split(" OR ")
+            targets = [sid for sid in wanted if sid in readable]
+            if not targets:
+                raise GraylogError("Requested stream(s) are not shared with this Graylog account: "
+                                   + ", ".join(wanted))
+        else:
+            targets = readable
+        try:
+            offset = max(int(params.get("offset") or 0), 0)
+            limit = max(int(params.get("limit") or 0), 0)
+        except (TypeError, ValueError):
+            offset, limit = 0, 0
+        sub = dict(params)
+        sub.pop("offset", None)
+        if limit:
+            sub["limit"] = min(offset + limit, MAX_RESULT_WINDOW)
+        gate = asyncio.Semaphore(4)
+
+        async def one(sid):
+            p = dict(sub)
+            p["filter"] = f"streams:{sid}"
+            async with gate:
+                return await self._make_request("GET", path, p)
+
+        results = await asyncio.gather(*(one(sid) for sid in targets), return_exceptions=True)
+        ok = [r for r in results if isinstance(r, dict)]
+        if not ok:
+            errors = [r for r in results if isinstance(r, Exception)]
+            raise errors[0] if errors else GraylogError("Per-stream search returned nothing")
+        failed = len(results) - len(ok)
+        if failed:
+            logger.warning(f"Per-stream search: {failed} of {len(results)} streams failed")
+
+        seen, messages = set(), []
+        for r in ok:
+            for item in r.get("messages") or []:
+                msg = (item or {}).get("message") or {}
+                key = msg.get("_id") or json.dumps(msg, sort_keys=True, default=str)
+                if key in seen:
+                    continue
+                seen.add(key)
+                messages.append(item)
+        sort_field, _, direction = str(params.get("sort") or "timestamp:desc").partition(":")
+        def sort_key(it):
+            msg = (it or {}).get("message") or {}
+            return (str(msg.get(sort_field) or ""), str(msg.get("_id") or ""))
+        messages.sort(key=sort_key, reverse=direction.lower() != "asc")
+        messages = messages[offset:offset + limit] if limit else messages[offset:]
+
+        merged = dict(ok[0])
+        merged["messages"] = messages
+        merged["total_results"] = sum(int(r.get("total_results") or 0) for r in ok)
+        fields = set()
+        for r in ok:
+            fields.update(r.get("fields") or [])
+        if fields:
+            merged["fields"] = sorted(fields)
+        if isinstance(merged.get("time"), (int, float)):
+            merged["time"] = max(r.get("time") or 0 for r in ok)
+        merged["searched_streams"] = len(targets)
+        if failed:
+            merged["failed_streams"] = failed
+        if len(targets) > 1:
+            # A message routed to several of these streams is counted once per stream.
+            merged["total_results_approximate"] = True
+        return merged
 
     @staticmethod
     def _with_scoped_query(params: Optional[Dict], data: Optional[Dict]):
@@ -1127,8 +1277,7 @@ class GraylogClient:
             'sort': 'timestamp:desc'
         }
         
-        if streams:
-            params['filter'] = f"streams:{','.join(streams)}"
+        _apply_streams_to_params(params, streams)
         
         logger.debug(f"Universal relative count params: {params}")
         
@@ -1170,8 +1319,7 @@ class GraylogClient:
             'sort': 'timestamp:desc'
         }
         
-        if streams:
-            params['filter'] = f"streams:{','.join(streams)}"
+        _apply_streams_to_params(params, streams)
         
         logger.debug(f"Universal absolute count params: {params}")
         
@@ -3445,8 +3593,7 @@ async def _hint_terms(client, budget, query, timerange, streams, field, limit=50
 async def _sample_full_messages(client, query, timerange, streams, limit=50):
     """Newest messages with all their fields (gl2_* and streams dropped)."""
     params = {"query": query or "*", "limit": limit, "sort": "timestamp:desc"}
-    if streams:
-        params["filter"] = "streams:" + ",".join(streams)
+    _apply_streams_to_params(params, streams)
     if timerange["type"] == "relative":
         params["range"] = timerange["range"]
         path = "/search/universal/relative"
@@ -5334,8 +5481,7 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                 params = {"query": query, "from": replay["timerange_start"], "to": replay["timerange_end"],
                           "limit": limit, "sort": "timestamp:desc"}
                 stream_ids = replay.get("streams") or []
-                if stream_ids:
-                    params["filter"] = "streams:" + ",".join(stream_ids)
+                _apply_streams_to_params(params, stream_ids)
                 if fields:
                     params["fields"] = ",".join(fields)
                 response = await client.get("/search/universal/absolute", params=params)

@@ -162,6 +162,99 @@ async def ai_account(request: Request, server: str = ""):
     return {"signed_in": True, **await account_info(srv, ident)}
 
 
+def stream_reach(permissions) -> tuple[bool, list[str]]:
+    """(reads every stream, ids it may read) from a Graylog user's resolved permissions.
+    Graylog lists a stream shared with the account (or granted by a role) as
+    `streams:read:<id>` there (measured 7.2.2)."""
+    every, ids = False, []
+    for p in permissions or []:
+        p = str(p)
+        if p in ("*", "streams:*", "streams:read", "streams:read:*", "streams:*:*"):
+            every = True
+        elif p.startswith("streams:read:"):
+            for sid in p[len("streams:read:"):].split(","):
+                if sid and sid not in ids:
+                    ids.append(sid)
+    return every, ids
+
+
+async def check_account(srv, auth, username: str, web_roles, ai_enabled: bool, chat_roles, chat_users) -> dict:
+    """What a Graylog account gets here: may it sign in (full, AI chat only, refused) and which
+    streams it reads. Read with an administrator's connection; never raises."""
+    import types
+    import httpx
+    from urllib.parse import quote
+    from glogarch.web.authz import ai_chat_allowed, role_allowed
+    out = {"username": username, "found": False, "roles": [], "admin": False, "external": False,
+           "disabled": False, "login": "refused", "ai_enabled": bool(ai_enabled), "ai_listed": False,
+           "streams": None, "stream_titles": [], "error": ""}
+    base = srv.url.rstrip("/")
+    hdr = {"Accept": "application/json", "X-Requested-By": "jt-glogarch"}
+    try:
+        async with httpx.AsyncClient(verify=bool(srv.verify_ssl), timeout=15, auth=auth, headers=hdr) as c:
+            r = await c.get(f"{base}/api/users/{quote(username, safe='')}")
+            if r.status_code == 404:
+                return out
+            if r.status_code in (401, 403):
+                out["error"] = (f"Graylog refused to show this account to the account used to read it "
+                                f"(HTTP {r.status_code}). Sign in to Graylog on this page with an "
+                                f"administrator account, then check again")
+                return out
+            if r.status_code != 200:
+                out["error"] = f"account not readable (HTTP {r.status_code})"
+                return out
+            u = r.json() or {}
+            out["found"] = True
+            out["username"] = str(u.get("username") or username)
+            out["roles"] = [str(x) for x in (u.get("roles") or [])][:30]
+            perms = [str(x) for x in (u.get("permissions") or [])]
+            out["admin"] = "*" in perms
+            out["external"] = bool(u.get("external"))
+            out["disabled"] = str(u.get("account_status") or "").lower() == "disabled"
+            listed = types.SimpleNamespace(enabled=True, chat_roles=chat_roles, chat_users=chat_users)
+            out["ai_listed"] = ai_chat_allowed(out["roles"], out["username"], listed)
+            if role_allowed(out["roles"], perms, web_roles):
+                out["login"] = "full"
+            elif ai_enabled and out["ai_listed"]:
+                out["login"] = "ai"
+            every, ids = stream_reach(perms)
+            if every:
+                return out
+            out["streams"] = len(ids)
+            if ids:
+                r = await c.get(f"{base}/api/streams")
+                titles = {str(x.get("id")): str(x.get("title") or "") for x in
+                          ((r.json() or {}).get("streams") or [])} if r.status_code == 200 else {}
+                out["stream_titles"] = [titles.get(i) or i for i in ids][:30]
+    except Exception as e:      # a check must say it could not read, never break the page
+        log.info("Graylog account check failed", server=srv.name, error=str(e)[:200])
+        out["error"] = f"account not readable ({type(e).__name__})"
+    return out
+
+
+@router.post("/ai/account-check")
+async def ai_account_check(request: Request):
+    """An administrator's look at one Graylog account (the settings' unsaved lists count)."""
+    body = await request.json() or {}
+    name = str(body.get("username") or "").strip()
+    if not name or len(name) > 200:
+        return JSONResponse({"error": "Enter a Graylog user name"}, status_code=400)
+    settings = _settings(request)
+    srv = _server(request, str(body.get("server") or ""))
+    if srv is None:
+        return JSONResponse({"error": "No Graylog server configured"}, status_code=400)
+    ident = gl_identity.get(request.session, srv.name)
+    auth = ident.auth if ident is not None else (
+        (srv.auth_token, "token") if getattr(srv, "auth_token", "") else (srv.username, srv.password))
+    names = lambda v: [str(x).strip() for x in (v if isinstance(v, list) else [])
+                       if str(x).strip()][:200]
+    roles = names(body["chat_roles"]) if "chat_roles" in body else list(settings.ai.chat_roles or [])
+    users = names(body["chat_users"]) if "chat_users" in body else list(settings.ai.chat_users or [])
+    out = await check_account(srv, auth, name, settings.web.allowed_graylog_roles, bool(settings.ai.enabled),
+                              roles, users)
+    return {"server": srv.name, **out}
+
+
 _LEGACY = ("url", "model", "api_key", "timeout_seconds", "allow_external", "temperature")
 
 

@@ -1,11 +1,11 @@
 {
   "name": "mcp_graylog",
-  "version": "1.13.0",
+  "version": "1.14.1",
   "license": "MIT",
   "author": "Jason Cheng (Jason Tools)",
   "upstream": "https://github.com/jasoncheng7115/jasontools-mcp/tree/main/mcp_graylog",
   "raw_url": "https://raw.githubusercontent.com/jasoncheng7115/jasontools-mcp/main/mcp_graylog/mcp_graylog.py",
-  "commit": "ae1d74560c0cfcdaeb2d85d479a92ec162081bbf",
-  "sha256": "df042e13ba155da2baa80d5ede6e17f418b5ad11994e31c504001897be48872d",
+  "commit": "17e1463c1786251bf9bd7ec86b810560a05f8fd1",
+  "sha256": "55c732f984844f68d63185f465cde5058280c813298662ff2e7538823bdbda00",
   "note": "Kept byte-for-byte as published. Do not edit: glogarch/ai/graylog_tools.py wraps it. A newer upstream version is taken in whole (scripts/check-mcp-graylog.py)."
 }
