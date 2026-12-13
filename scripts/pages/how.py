@@ -76,7 +76,7 @@ def arch():
     d.box(940, 530, 240, 58, "ext", L("Notification channels", "通知管道", "通知チャネル"), L("Telegram · Slack · e-mail …", "Telegram・Slack・Email…", "Telegram・Slack・メール…"))
     d.box(940, 632, 240, 58, "ext", L("Public feeds", "公開來源", "公開フィード"), L("SigmaHQ · Spamhaus · Tor · abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch"), dash=True)
     d.box(940, 734, 240, 58, "ext", L("jt-ipam", "jt-ipam", "jt-ipam"), L("hosts, networks · read-only MCP", "主機與網段・唯讀 MCP", "ホストとネットワーク・読み取り専用 MCP"), dash=True)
-    d.box(940, 836, 240, 58, "ext", L("Web search", "網路搜尋", "Web 検索"), L("mcp_searxng · SearXNG", "mcp_searxng・SearXNG", "mcp_searxng・SearXNG"), dash=True)
+    d.box(940, 836, 240, 58, "ext", L("Web search, CVE records", "網路搜尋、CVE 紀錄", "Web 検索・CVE 記録"), L("mcp_searxng · NVD · KEV · MSRC", "mcp_searxng・NVD・KEV・MSRC", "mcp_searxng・NVD・KEV・MSRC"), dash=True)
     # edges
     d.edge("M130,80 L130,150", "main", L("HTTPS 8990", "HTTPS 8990", "HTTPS 8990"), 136, 120, anchor="start")
     d.edge("M775,80 L775,150", "", L("Graylog token", "Graylog token", "Graylog トークン"), 781, 120, anchor="start")
@@ -97,7 +97,7 @@ def arch():
     # leaves the group left of its label (bottom right, long in zh/ja): down from AI chat, left under row B,
     # down between the first two helpers, across under the files' labels, down between two files
     d.edge("M400,332 L400,366 L200,366 L200,594 L605,594 L605,864 L940,864", "dash",
-           L("search text, when on", "搜尋文字（啟用時）", "検索文（有効時）"), 780, 858, w=170)
+           L("search text, CVE id, when on", "搜尋文字、CVE 編號（啟用時）", "検索文・CVE 番号（有効時）"), 780, 858, w=170)
     for x in (170, 460, 750):
         d.edge(f"M{x},558 L{x},618", "data", both=True)
     d.text(164, 594, L("read / write", "讀取/寫入", "読み書き"), "el", anchor="end", into=d.labels)

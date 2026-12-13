@@ -2,6 +2,17 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.40.1] - 2026-12-13
+
+### Added
+- **Vulnerability lookup for AI chat** (System Settings → Vulnerability Lookup, off by default): a `cve_lookup` tool reads the official records of CVE ids from three public sources, also for CVEs newer than the model: NVD (description, CVSS score, CWE, affected products and versions, references), the CISA Known Exploited Vulnerabilities catalog (exploited in the wild, date added, required action, ransomware use) and the Microsoft Security Update Guide (severity, exploited, affected products with KB article and fixed build). Only the CVE id is sent, to fixed addresses. Each source can be turned off; an optional NVD API key raises NVD's limit from 5 to 50 requests per 30 seconds. A source that does not answer is named as not checked while the others still answer; NVD is asked once more after a timeout. The KEV catalog is downloaded at most every 6 hours, and a failed download keeps the last one. Under each answer the call list shows each CVE id with its score, a red note when it is exploited in the wild, and links to its NVD / MSRC / CISA pages; a saved investigation case keeps them. The system rules ask the model to look a CVE up before describing it, to describe it only from the records, and then to check the logs. Like web search, the tool is offered only in AI chat, and to AI chat only accounts only when allowed. Test looks up CVE-2021-44228 in each source and shows the time each took.
+
+### Fixed
+- **A short timeline in a summary PDF is no longer split across pages**: a page could end after any event, so a timeline of six events left its last one alone at the top of the next page. A timeline of up to 12 events now stays whole, and a longer one keeps at least three events together at each end.
+- **The published test and release scripts give a source code scan nothing to report**: temporary files are created with private names (`tempfile.mkdtemp`, no `mktemp` or fixed `/tmp` paths), and what those scripts do on purpose on a throwaway test stack (test accounts, a GELF input listening inside the docker container, docker and CLI calls, the operator's own restart command, a self-signed staging certificate) is annotated with the reason. A test keeps `scripts/` clean.
+- AI chat's figure check no longer lists a number that comes from what the query itself asked ("the last 30 days" from a `now-30d` range, a limit of 20) as not found in the results.
+- An `api_key` setting with a prefix in its name (such as `nvd_api_key`) is now hidden in job notes and audit details like the other keys.
+
 ## [1.40.0] - 2026-12-11
 
 ### Added

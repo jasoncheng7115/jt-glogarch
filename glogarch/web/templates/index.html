@@ -1820,6 +1820,20 @@
             </div>
         </div>
 
+        <!-- Vulnerability lookup: NVD / CISA KEV / MSRC -->
+        <div class="section">
+            <h2 data-i18n="cve_title" data-icon="shield">Vulnerability Lookup (NVD / CISA KEV / MSRC)</h2>
+            <div class="text-muted fs-085 mb8" data-i18n="cve_desc"></div>
+            <div class="form-card">
+                <div id="settings-cve-form"></div>
+                <div class="u106 card-actions">
+                    <button class="btn-primary" data-act="saveCveLookupConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-secondary" data-act="testCveLookupConfig" data-i18n="btn_test" data-icon="play">Test</button>
+                    <span id="settings-cve-result"></span>
+                </div>
+            </div>
+        </div>
+
         <!-- Emergency local admin -->
         <div class="section">
             <h2 data-i18n="settings_admin" data-icon="lock">Emergency Local Admin</h2>

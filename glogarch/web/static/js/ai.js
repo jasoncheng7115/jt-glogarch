@@ -720,6 +720,7 @@ function _aiCalls(i, m) {
             ${other ? `<div class="ai-call-args">${other}</div>` : ''}
             ${_aiCallIdentity(x)}
             ${_aiCallWeb(x)}
+            ${_aiCallCve(x)}
             ${word ? _aiCallWord(x, word) : ''}
             ${x.link_note === 'streams_by_name' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_streams'))}</span></div>` : ''}
             ${x.link_note === 'query_cut' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_cut'))}</span></div>` : ''}
@@ -749,6 +750,22 @@ function _aiCallWeb(x) {
     const head = `<div class="ai-call-webq">${icon('globe', 12)}<span>${esc(t('ai_call_web').replace('{q}', w.search || '').replace('{n}', formatNumber(pages.length)))}</span></div>`;
     if (!pages.length) return head + (w.empty ? `<div class="ai-call-webq">${icon('info', 12)}<span>${esc(t('ai_call_web_empty'))}</span></div>` : '');
     return head + `<ul class="ai-call-web">${pages.map(p => `<li><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(p.title || p.url)}</a><span class="ai-call-web-host">${esc((p.url.split('/')[2] || ''))}</span></li>`).join('')}</ul>`;
+}
+
+// a vulnerability lookup: per CVE id the score, KEV and the official record pages (opened in a new tab)
+function _aiCallCve(x) {
+    const list = (x && x.cve) || [];
+    if (!list.length) return '';
+    const host = u => ({'nvd.nist.gov': 'NVD', 'msrc.microsoft.com': 'MSRC', 'www.cisa.gov': 'CISA KEV'})[(u.split('/')[2] || '')] || (u.split('/')[2] || '');
+    return `<ul class="ai-call-web">${list.map(c => {
+        const sev = [c.severity, c.score != null ? String(c.score) : ''].filter(Boolean).join(' ');
+        const links = (c.links || []).filter(u => /^https:\/\//.test(u)).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer nofollow">${esc(host(u))}</a>`).join(' · ');
+        const notes = [];
+        if (c.kev) notes.push(`<span class="ai-call-cve-kev">${icon('warning', 12)}${esc(t('ai_call_cve_kev').replace('{d}', c.kev_added || ''))}</span>`);
+        if (!(c.found_in || []).length && !(c.errors || []).length) notes.push(`<span class="text-muted">${esc(t('ai_call_cve_none'))}</span>`);
+        (c.errors || []).forEach(e => notes.push(`<span class="text-muted">${esc(t('ai_call_cve_err').replace('{e}', trSrv(e)))}</span>`));
+        return `<li>${icon('shield', 12)} <code>${esc(c.id || '')}</code>${sev ? ` <span class="ai-call-web-host">${esc(sev)}</span>` : ''}${links ? ` <span class="ai-call-web-host">${links}</span>` : ''}${notes.length ? '<br>' + notes.join(' ') : ''}</li>`;
+    }).join('')}</ul>`;
 }
 
 // a person's name searched under all their names on this site (identity/, done by jt-glogarch, not the model)
@@ -1202,10 +1219,10 @@ function _aiToolElapsed() {
 
 // a tool by a name people read, the tool's own name and where it gets its data in the tooltip
 // (so the reader can tell Graylog API calls from our own tools)
-const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "network_graph", "process_tree", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking", "web_search"]);
+const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "network_graph", "process_tree", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking", "web_search", "cve_lookup"]);
 function aiToolName(name) {
     const k = 'ai_tn_' + name, label = t(k) !== k ? t(k) : name;
-    const src = t(name.startsWith('ipam_') ? 'ai_tool_src_ipam' : name === 'web_search' ? 'ai_tool_src_web'
+    const src = t(name.startsWith('ipam_') ? 'ai_tool_src_ipam' : name === 'web_search' ? 'ai_tool_src_web' : name === 'cve_lookup' ? 'ai_tool_src_cve'
         : (AI_OWN_TOOLS.has(name) ? 'ai_tool_src_own' : 'ai_tool_src_mcpg'));
     return `<span class="ai-tool-name" title="${esc(name + ' · ' + src)}">${esc(label)}</span>`;
 }

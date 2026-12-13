@@ -201,7 +201,7 @@ async def main():
             print("  (no system definition on this Graylog)")
 
         print("[8] a Reader cannot change anything")
-        ur = c.post("/users", json={"username": PFX + "reader", "password": "Jt-e2e-Reader-2026!",
+        ur = c.post("/users", json={"username": PFX + "reader", "password": "Jt-e2e-Reader-2026!",  # nosec B105 - throwaway test account, deleted at the end
                                     "email": "jt-e2e@example.invalid", "first_name": "jt", "last_name": "e2e",
                                     "roles": ["Reader"], "permissions": []})
         if ur.status_code in (200, 201):

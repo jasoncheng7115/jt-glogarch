@@ -6,7 +6,8 @@ only, never a site whose scheduled analysis is on."""
 import asyncio, sys
 from playwright.async_api import async_playwright
 import os
-U = os.environ.get("OUT", "/tmp")
+import tempfile
+U = os.environ.get("OUT", tempfile.gettempdir())
 USER, PASS = os.environ["UI_USER"], os.environ["UI_PASS"]
 BASE = os.environ.get("UI_URL", "https://localhost:8990").rstrip("/")
 

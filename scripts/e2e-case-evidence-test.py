@@ -55,7 +55,7 @@ def gl(method, path, **kw):
 def seed(tag: str, n: int = 300) -> None:
     if not any(i["type"].endswith("GELFTCPInput") for i in gl("GET", "/api/system/inputs").get("inputs", [])):
         gl("POST", "/api/system/inputs", json={"title": "e2e gelf", "type": "org.graylog2.inputs.gelf.tcp.GELFTCPInput",
-                                               "global": True, "configuration": {"bind_address": "0.0.0.0", "port": 32202}})
+                                               "global": True, "configuration": {"bind_address": "0.0.0.0", "port": 32202}})  # nosec B104 - GELF input inside the throwaway docker Graylog
         time.sleep(5)
     s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
     now = time.time()

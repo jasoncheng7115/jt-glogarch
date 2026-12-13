@@ -73,6 +73,8 @@ async def ai_status(request: Request, server: str = ""):
     tools = await available_tools(settings, access != ACCESS_AI)
     if access == ACCESS_AI and not settings.web_search.ai_only_accounts:
         tools = [t for t in tools if t.source != "web"]
+    if access == ACCESS_AI and not settings.cve_lookup.ai_only_accounts:
+        tools = [t for t in tools if t.source != "cve"]
     d = cfg.llm()
     durl = (d.url or (ANTHROPIC_URL if d.kind == "anthropic" else "")) if d else ""
     priv = llm.host_is_private(durl) if durl else None
@@ -100,6 +102,7 @@ async def ai_status(request: Request, server: str = ""):
         # what this login may do on the page (an AI-chat-only login: no settings, export / case by switch)
         # jt-ipam tools for the AI settings (picked there; offered only while jt-ipam and its chat use are on)
         "web_search": {"on": any(t.source == "web" for t in tools)},
+        "cve_lookup": {"on": any(t.source == "cve" for t in tools)},
         "ipam_chat": {"on": bool(settings.ipam.enabled and settings.ipam.use_chat),
                       "default": list(_IPAM.CHAT_DEFAULT), "optional": list(_IPAM.CHAT_OPTIONAL)},
         "access": {"ai_only": access == ACCESS_AI,

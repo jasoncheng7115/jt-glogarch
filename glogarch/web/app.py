@@ -269,6 +269,8 @@ def create_app() -> FastAPI:
     app.include_router(ipam_router, prefix="/api")
     from glogarch.web.routes.websearch import router as websearch_router
     app.include_router(websearch_router, prefix="/api")
+    from glogarch.web.routes.cve import router as cve_router
+    app.include_router(cve_router, prefix="/api")
     from glogarch.web.routes.identity import router as identity_router
     app.include_router(identity_router, prefix="/api")
     app.include_router(mcp_router)

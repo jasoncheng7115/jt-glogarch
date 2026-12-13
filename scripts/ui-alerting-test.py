@@ -20,7 +20,7 @@ Prints RESULT: ALL PASS on success. Closes the browser it opened.
 from __future__ import annotations
 
 import os
-import subprocess
+import subprocess  # nosec B404 - RESTART_CMD, given by the operator running the test
 import sys
 import time
 
@@ -251,10 +251,10 @@ def main():
             if RESTART:
                 print("[8] after a service restart the page asks to sign in to Graylog again")
                 mark = len(errors)
-                subprocess.run(RESTART, shell=True, check=True)
+                subprocess.run(RESTART, shell=True, check=True)  # nosec B602 - the operator's own RESTART_CMD
                 for _ in range(30):
                     try:
-                        if httpx.get(UI + "/api/health", verify=False, timeout=2).status_code == 200:
+                        if httpx.get(UI + "/api/health", verify=False, timeout=2).status_code == 200:  # nosec B501 - staging, self-signed
                             break
                     except httpx.HTTPError:
                         time.sleep(1)

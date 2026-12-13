@@ -170,6 +170,7 @@
      its note stay with the first events instead of alone on a page */
   .card.card-rows { page-break-inside: auto; break-inside: auto; }
   .svg-rows svg { break-inside: avoid; page-break-inside: avoid; }
+  .svg-keep { break-inside: avoid; page-break-inside: avoid; }
   .card.card-rows img.pic-flow { margin: 0 auto; break-inside: avoid; page-break-inside: avoid; }
   h2.widget, .card > .desc { break-after: avoid; page-break-after: avoid; }
   /* a dashboard taken apart: each block a card of its own, never split across pages; a block taller
@@ -318,7 +319,11 @@
         {% elif w.kind == 'svg' %}
           <div class="svg-wrap">{{ w.svg | safe }}</div>
         {% elif w.kind == 'svgrows' %}
-          <div class="svg-wrap svg-rows">{% for sv in w.svgs %}{{ sv | safe }}{% endfor %}</div>
+          {#- a short timeline is never split; a long one keeps at least ROWS_KEEP events together at each end,
+              so a page never ends with the last event alone on the next one #}
+          {%- set n = w.svgs|length %}{% set k = 3 %}
+          {%- if n <= 12 %}<div class="svg-wrap svg-rows svg-keep">{% for sv in w.svgs %}{{ sv | safe }}{% endfor %}</div>
+          {%- else %}<div class="svg-wrap svg-rows"><div class="svg-keep">{% for sv in w.svgs[:k] %}{{ sv | safe }}{% endfor %}</div>{% for sv in w.svgs[k:n - k] %}{{ sv | safe }}{% endfor %}<div class="svg-keep">{% for sv in w.svgs[n - k:] %}{{ sv | safe }}{% endfor %}</div></div>{% endif %}
         {% elif w.kind == 'map' %}
           <div class="map-wrap">{{ w.svg | safe }}</div>
         {% elif w.kind == 'heatmap' %}

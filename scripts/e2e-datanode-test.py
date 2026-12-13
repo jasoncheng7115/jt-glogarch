@@ -30,7 +30,7 @@ import asyncio
 import json
 import os
 import socket
-import subprocess
+import subprocess  # nosec B404 - runs this repo's CLI and docker on the test stack
 import sys
 import tempfile
 import time
@@ -74,7 +74,7 @@ def ensure_gelf_input():
             return
     gl("POST", "/api/system/inputs", json={
         "title": "jt-e2e gelf tcp", "type": "org.graylog2.inputs.gelf.tcp.GELFTCPInput",
-        "global": True, "configuration": {"bind_address": "0.0.0.0", "port": GELF_INPUT_PORT,
+        "global": True, "configuration": {"bind_address": "0.0.0.0", "port": GELF_INPUT_PORT,  # nosec B104 - GELF input inside the throwaway docker Graylog
                                           "recv_buffer_size": 1048576,
                                           "decompress_size_limit": 8388608}})
     time.sleep(8)
@@ -167,7 +167,7 @@ async def main() -> int:
 
     # [4] Bulk import through the certificate
     print("[4] Bulk import")
-    p = subprocess.run([sys.executable, "-m", "glogarch", "--config", str(cfgp), "import",
+    p = subprocess.run([sys.executable, "-m", "glogarch", "--config", str(cfgp), "import",  # nosec B603 - fixed argument list, no shell
                         "--mode", "bulk", "--target-api-url", GL_URL,
                         "--target-api-username", GL_USER, "--target-api-password", GL_PASS,
                         "--target-index-pattern", PATTERN],
@@ -204,7 +204,7 @@ async def main() -> int:
     # [6b] Data Node unreachable (restarting): wait and try again, no new certificate
     print("[6b] unreachable Data Node")
     dn_container = os.environ.get("DN_CONTAINER", "dn-datanode")
-    subprocess.run(["docker", "stop", dn_container], capture_output=True, timeout=120)
+    subprocess.run(["docker", "stop", dn_container], capture_output=True, timeout=120)  # nosec B603 B607 - fixed argument list, no shell
     cert_before = open(cfg3.client_cert_file).read()
     stats = {}
     _c, problem = await dn.ensure_working(st, "e2e-dn", retry_delays=(1, 1, 1), stats=stats)
@@ -216,7 +216,7 @@ async def main() -> int:
 
     async def _sleep_and_start(sec):
         if not started:
-            subprocess.run(["docker", "start", dn_container], capture_output=True, timeout=120)
+            subprocess.run(["docker", "start", dn_container], capture_output=True, timeout=120)  # nosec B603 B607 - fixed argument list, no shell
             started.append(1)
         await asyncio.sleep(sec)
     stats = {}
@@ -226,7 +226,7 @@ async def main() -> int:
           problem is None and stats["attempts"] > 1 and (await dn.probe(cfg4)).get("connected"),
           f"{stats} {(problem or '')[:80]}")
     if not started:
-        subprocess.run(["docker", "start", dn_container], capture_output=True, timeout=120)
+        subprocess.run(["docker", "start", dn_container], capture_output=True, timeout=120)  # nosec B603 B607 - fixed argument list, no shell
 
     # [7] scheduled run with an unusable certificate falls back to the API
     print("[7] scheduler fallback")

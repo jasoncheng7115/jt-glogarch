@@ -467,6 +467,20 @@ class WebSearchConfig(BaseModel):
     blocked_words: list[str] = Field(default_factory=list)   # never sent: company, customer, project names
 
 
+class CveLookupConfig(BaseModel):
+    """Vulnerability lookup for AI chat (`integrations/cve.py`). OFF by default: nothing is
+    asked of the internet until it is on. Only a CVE id leaves; the source URLs are fixed."""
+    enabled: bool = False
+    nvd: bool = True                 # NVD CVE API 2.0
+    kev: bool = True                 # CISA Known Exploited Vulnerabilities catalog
+    msrc: bool = True                # Microsoft Security Response Center update guide
+    nvd_api_key: str = ""            # optional: 50 instead of 5 NVD requests per 30 s
+    verify_ssl: bool = True
+    timeout_seconds: int = 20        # per source request
+    max_per_question: int = 6        # lookups one question may make
+    ai_only_accounts: bool = False   # AI-chat-only logins may look up too
+
+
 class Settings(BaseModel):
     servers: list[GraylogServerConfig] = Field(default_factory=list)
     default_server: str = ""
@@ -484,6 +498,7 @@ class Settings(BaseModel):
     ai: AiConfig = Field(default_factory=AiConfig)
     ipam: IpamConfig = Field(default_factory=IpamConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
+    cve_lookup: CveLookupConfig = Field(default_factory=CveLookupConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     database_path: str = "glogarch.db"
     log_level: str = "INFO"

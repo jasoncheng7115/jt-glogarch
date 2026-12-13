@@ -354,6 +354,7 @@ class Ctx:
     local_data: bool = True      # False for an AI-chat-only login: no tools over jt-glogarch's own records
     ipam_ok: bool = True         # False when the LLM is outside the private network and jt-ipam data may not go there
     web_searches: int = 0        # web searches made for this question (web_search.max_per_question)
+    cve_lookups: int = 0         # vulnerability lookups made for this question (cve_lookup.max_per_question)
     streams_total: int = 0       # streams this account may read for the last message search (0 = not split)
 
     @property
@@ -1687,18 +1688,22 @@ def for_ctx(tools: list, ctx) -> list:
     """The tools this asker may use: no LOCAL_DATA_TOOLS (and no jt-ipam tools) for an
     AI-chat-only login; no jt-ipam tools over MCP or towards an LLM they may not reach. Web search
     only in the chat (not over MCP, not in incident analysis), and for an AI-chat-only login only
-    when web_search.ai_only_accounts allows it."""
+    when web_search.ai_only_accounts allows it. The vulnerability lookup likewise (cve_lookup)."""
     local = getattr(ctx, "local_data", True)
     ipam_ok = local and getattr(ctx, "ipam_ok", True) and getattr(ctx, "channel", "chat") != "mcp"
-    ws = getattr(getattr(ctx, "settings", None), "web_search", None)
-    web_ok = getattr(ctx, "channel", "chat") == "chat" and (local or bool(getattr(ws, "ai_only_accounts", False)))
+    chat = getattr(ctx, "channel", "chat") == "chat"
+    st = getattr(ctx, "settings", None)
+    web_ok = chat and (local or bool(getattr(getattr(st, "web_search", None), "ai_only_accounts", False)))
+    cve_ok = chat and (local or bool(getattr(getattr(st, "cve_lookup", None), "ai_only_accounts", False)))
     return [t for t in tools
             if (local or t.name not in LOCAL_DATA_TOOLS)
             and (ipam_ok or getattr(t, "source", "") != "jt-ipam")
-            and (web_ok or getattr(t, "source", "") != WEB_SOURCE)]
+            and (web_ok or getattr(t, "source", "") != WEB_SOURCE)
+            and (cve_ok or getattr(t, "source", "") != CVE_SOURCE)]
 
 
 WEB_SOURCE = "web"
+CVE_SOURCE = "cve"
 # Tools whose `query` is a Graylog query: only these get the Graylog query checks and rewrites
 # (quoting, bare-word scoping, identity expansion). A jt-ipam or web search text is not one.
 GRAYLOG_QUERY_SOURCES = frozenset({"jt-glogarch", "mcp_graylog"})
@@ -1743,6 +1748,45 @@ def _web_tools(settings) -> list[Tool]:
     from glogarch.integrations import websearch as W
     cfg = getattr(settings, "web_search", None)
     return [_web_tool()] if cfg is not None and W.ready(cfg) else []
+
+
+def _cve_tool() -> Tool:
+    """cve_lookup: NVD, CISA KEV and MSRC records for CVE ids (integrations/cve.py)."""
+    from glogarch.integrations import cve as C
+
+    async def run(args: dict, ctx: Ctx):
+        cfg = ctx.settings.cve_lookup
+        cap = max(1, int(getattr(cfg, "max_per_question", 6) or 6))
+        if ctx.cve_lookups >= cap:
+            raise RuntimeError(f"Vulnerability lookup limit for one question reached ({cap}); answer with what "
+                               "was found, and say what could not be checked.")
+        ids, bad = C.normalize_ids(args.get("cve_ids") or args.get("cve_id") or "")
+        if not ids:
+            raise RuntimeError("cve_ids takes CVE ids only, such as CVE-2021-44228"
+                               + (f" (refused: {', '.join(bad[:5])})" if bad else ""))
+        ctx.cve_lookups += 1
+        try:
+            return await C.lookup(cfg, ids)
+        except C.CveError as e:
+            raise RuntimeError(str(e)) from e
+    schema = {"type": "object", "properties": {
+        "cve_ids": {"type": "array", "items": {"type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,8}$"},
+                    "minItems": 1, "maxItems": 5,
+                    "description": "CVE ids to look up, such as CVE-2021-44228 (at most 5)."}},
+        "required": ["cve_ids"]}
+    return Tool("cve_lookup",
+                "Official records of CVE ids from the public vulnerability databases: NVD (description, CVSS "
+                "score, CWE, affected products and versions, references), CISA's Known Exploited "
+                "Vulnerabilities catalog (exploited in the wild, date added, required action, ransomware use) and "
+                "Microsoft's Security Update Guide (severity, exploited, affected products with KB and fixed "
+                "build). Use it for every CVE id before describing it. Only the CVE id is sent.",
+                schema, run, source=CVE_SOURCE)
+
+
+def _cve_tools(settings) -> list[Tool]:
+    from glogarch.integrations import cve as C
+    cfg = getattr(settings, "cve_lookup", None)
+    return [_cve_tool()] if cfg is not None and C.ready(cfg) else []
 
 
 def _ipam_tool(spec: dict) -> Tool:
@@ -1790,6 +1834,7 @@ async def available_tools(settings, local_data: bool = True) -> list[Tool]:
     if local_data:
         tools += await _ipam_tools(settings)
     tools += _web_tools(settings)
+    tools += _cve_tools(settings)
     try:
         tools += [t for t in await _mcpg_tools() if t.name in enabled]
     except Exception as e:  # the own tools still work without it

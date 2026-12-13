@@ -183,7 +183,7 @@ def plan_items(conv: dict, lang: str) -> list[dict]:
         shown = _FENCE.sub(keep, text)
         mc = []
         for c in (m.get("calls") or [])[:MAX_CALLS]:
-            rec = {k: c.get(k) for k in ("name", "args", "ok", "error", "query", "range", "count", "rows", "ms", "server", "web")}
+            rec = {k: c.get(k) for k in ("name", "args", "ok", "error", "query", "range", "count", "rows", "ms", "server", "web", "cve")}
             rec["server"] = c.get("server") or conv.get("server") or ""
             mc.append(rec)
         calls += mc

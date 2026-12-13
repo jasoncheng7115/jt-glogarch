@@ -563,6 +563,29 @@ web_search:
 
 ---
 
+## cve_lookup — 智慧問答的弱點查詢（v1.40.1，預設關閉）
+
+```yaml
+cve_lookup:
+  enabled: false
+  nvd: true                          # NVD CVE API 2.0
+  kev: true                          # CISA 已知遭利用弱點目錄
+  msrc: true                         # 微軟安全性更新指南
+  nvd_api_key: ""                    # 可不填：NVD 每 30 秒 50 次，未填為 5 次
+  verify_ssl: true
+  timeout_seconds: 20                # 每個來源的請求，5-120
+  max_per_question: 6                # 每個問題可查詢的次數，1-20
+  ai_only_accounts: false            # 只能用智慧問答的帳號也能查詢
+```
+
+智慧問答多了 `cve_lookup` 工具，每次最多讀取 5 個 CVE 編號的官方紀錄，來源為 `services.nvd.nist.gov`、
+`www.cisa.gov`（KEV 目錄，約 2 MB，最多每 6 小時下載一次並保留在記憶體）與 `api.msrc.microsoft.com`。
+只會送出 CVE 編號，位址固定。主機需要能以 HTTPS 連到這些位址（會使用環境變數 `HTTPS_PROXY` 的代理）。
+某個來源失敗時標示為未查到。NVD API 金鑰在頁面與 API 上都會遮蔽；要清除請勾選「移除已儲存的金鑰」。
+在「系統設定 → 弱點查詢」設定；「測試」會在每個來源查詢 CVE-2021-44228。每次查詢都以 `ai_tool_call` 記入稽核。
+
+---
+
 ## web — Web UI
 
 ```yaml

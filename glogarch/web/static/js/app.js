@@ -5060,6 +5060,7 @@ async function loadSettingsPage() {
     applyI18n();
     loadIpamSettings();
     loadWebSearchSettings();
+    loadCveLookupSettings();
 }
 
 // Settings form twin of onGelfHostChange: the API URL is required for every
@@ -5937,6 +5938,61 @@ async function testWebSearchConfig() {
     } else {
         _setResult('settings-ws-result', false, `${t('test_failed')}: ${(r && r.error) || ''}`);
     }
+}
+
+// ---- vulnerability lookup: NVD / CISA KEV / MSRC ----
+async function loadCveLookupSettings() {
+    const el = document.getElementById('settings-cve-form');
+    if (!el) return;
+    const d = await fetchJSON(`${API}/cve-lookup`);
+    if (!d || d.error) { el.innerHTML = `<div class="pk-err">${esc((d && d.error) || '')}</div>`; return; }
+    const c = d.config || {};
+    const chk = (id, on, key, hint) => `<div class="form-group"><label class="u065"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${esc(t(key))}</label>`
+        + (hint ? `<div class="text-muted fs-08 ipam-hint">${esc(t(hint))}</div>` : '') + '</div>';
+    el.innerHTML = `
+      ${chk('cve-enabled', c.enabled, 'cve_enabled', 'cve_enabled_hint')}
+      <div class="ipam-uses"><div class="ipam-uses-title">${esc(t('cve_sources'))}</div>
+        ${chk('cve-nvd', c.nvd !== false, 'cve_src_nvd', 'cve_src_nvd_hint')}
+        ${chk('cve-kev', c.kev !== false, 'cve_src_kev', 'cve_src_kev_hint')}
+        ${chk('cve-msrc', c.msrc !== false, 'cve_src_msrc', 'cve_src_msrc_hint')}
+      </div>
+      <div class="ipam-grid">
+        <div class="form-group"><label>${esc(t('cve_nvd_key'))}</label>${_secretField('cve-nvd-key', c.nvd_api_key || '')}
+          <div class="text-muted fs-08">${esc(t('cve_nvd_key_hint'))}</div>
+          ${c.nvd_api_key ? `<label class="u065 fs-08"><input type="checkbox" id="cve-nvd-key-clear"> ${esc(t('cve_nvd_key_clear'))}</label>` : ''}</div>
+        <div class="form-group"><label>${esc(t('ws_timeout'))}</label><input type="number" id="cve-timeout" min="5" max="120" value="${esc(String(c.timeout_seconds ?? 20))}"></div>
+        <div class="form-group"><label>${esc(t('cve_per_question'))}</label><input type="number" id="cve-per-question" min="1" max="20" value="${esc(String(c.max_per_question ?? 6))}"></div>
+      </div>
+      ${chk('cve-verify', c.verify_ssl !== false, 'settings_verify_ssl')}
+      ${chk('cve-ai-only', c.ai_only_accounts, 'cve_ai_only', 'cve_ai_only_hint')}`;
+}
+
+function _gatherCveLookupBody() {
+    const v = id => (document.getElementById(id)?.value || '').trim();
+    const c = id => !!document.getElementById(id)?.checked;
+    return {
+        enabled: c('cve-enabled'), nvd: c('cve-nvd'), kev: c('cve-kev'), msrc: c('cve-msrc'),
+        nvd_api_key: v('cve-nvd-key'), nvd_api_key_clear: c('cve-nvd-key-clear'), verify_ssl: c('cve-verify'),
+        timeout_seconds: Number(v('cve-timeout') || 20), max_per_question: Number(v('cve-per-question') || 6),
+        ai_only_accounts: c('cve-ai-only'),
+    };
+}
+
+async function saveCveLookupConfig() {
+    _setResult('settings-cve-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/cve-lookup/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(_gatherCveLookupBody())});
+    _setResult('settings-cve-result', !r.error, r.error || t('settings_saved'));
+    if (!r.error) loadCveLookupSettings();
+}
+
+async function testCveLookupConfig() {
+    _setResult('settings-cve-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/cve-lookup/test`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(_gatherCveLookupBody())});
+    if (!r || r.error) { _setResult('settings-cve-result', false, `${t('test_failed')}: ${(r && r.error) || ''}`); return; }
+    const parts = Object.entries(r.sources || {}).map(([k, x]) => `${k.toUpperCase()} ${x.ok ? '✓ ' + x.ms + ' ms' : '✗ ' + trSrv(x.error || '')}`);
+    _setResult('settings-cve-result', !!r.ok, parts.length ? parts.join(' · ') : t('cve_no_source'));
 }
 
 async function refreshIpamSubnets() {

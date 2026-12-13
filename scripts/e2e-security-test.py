@@ -64,7 +64,7 @@ def ensure_gelf_input() -> None:
         return
     httpx.post(f"{GL_URL}/api/system/inputs", auth=auth, headers=h, json={
         "title": "e2e-security gelf", "type": "org.graylog2.inputs.gelf.tcp.GELFTCPInput",
-        "global": True, "configuration": {"bind_address": "0.0.0.0", "port": 32202,
+        "global": True, "configuration": {"bind_address": "0.0.0.0", "port": 32202,  # nosec B104 - GELF input inside the throwaway docker Graylog
                                           "recv_buffer_size": 1048576, "use_null_delimiter": True}},
     ).raise_for_status()
     time.sleep(8)
@@ -201,7 +201,7 @@ async def sigma_library_step(srv, tag: str) -> None:
         if req.url.host == "api.github.com":
             return httpx.Response(200, json={"tag_name": "e2e", "assets": [{"name": "sigma_core.zip"}]})
         return httpx.Response(200, content=pkg)
-    db = ArchiveDB(tempfile.mktemp(suffix=".db"))
+    db = ArchiveDB(os.path.join(tempfile.mkdtemp(prefix="jt-e2e-"), "e2e.db"))
     db.connect()
     settings = Settings(servers=[srv], security=SecurityConfig(sigma_library_enabled=True))
     async with httpx.AsyncClient(transport=httpx.MockTransport(gh)) as client:
@@ -243,7 +243,7 @@ async def new_source_step(srv, tag: str) -> None:
                                   fetch_pairs=make_pair_fetch(c))
     check(not res.errors, f"pair aggregation answered {res.errors or ''}")
     check(("e2e-user1", PEER, 3) in res.pairs, f"(account, source) pairs from Graylog: {res.pairs}")
-    db = ArchiveDB(tempfile.mktemp(suffix=".db"))
+    db = ArchiveDB(os.path.join(tempfile.mkdtemp(prefix="jt-e2e-"), "e2e.db"))
     db.connect()
     naive = now.replace(tzinfo=None)
     db.record_pairs("e2e", [("e2e-user1", "10.9.9.9")], naive - timedelta(days=8))
@@ -391,7 +391,7 @@ async def volume_step(srv, tag: str) -> None:
     check(not res.errors and res.queries == 2, f"volume aggregations answered ({res.queries} searches) {res.errors or ''}")
     check(("source", host, n) in res.volumes and ("event_category", cat, n) in res.volumes,
           f"messages per host and per category from Graylog: {[v for v in res.volumes if tag in v[1]]}")
-    db = ArchiveDB(tempfile.mktemp(suffix=".db"))
+    db = ArchiveDB(os.path.join(tempfile.mkdtemp(prefix="jt-e2e-"), "e2e.db"))
     db.connect()
     naive = now.replace(tzinfo=None, microsecond=0)
     base = naive.replace(minute=0, second=0)

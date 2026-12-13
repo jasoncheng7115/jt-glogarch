@@ -54,7 +54,7 @@ def seed(tag: str, n: int = 300) -> None:
     for i in range(n):
         ok = i % 3 != 0
         m = {"version": "1.1", "host": f"web{i % 3}", "short_message": f"login {'ok' if ok else 'failed'}",
-             "timestamp": now - random.randint(10, 3000), "_e2e": tag,
+             "timestamp": now - random.randint(10, 3000), "_e2e": tag,   # nosec B311 - spreads test messages in time, not security
              "_event_outcome": "success" if ok else "failure", "_source_ip": f"192.0.2.{i % 7 + 1}",
              "_user_name": f"u{i % 4}", "_took_ms": i % 97}
         s.sendall(json.dumps(m).encode() + b"\0")

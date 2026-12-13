@@ -20,6 +20,7 @@ Run ON the jt-glogarch host, as the service user, while the service keeps runnin
 import argparse
 import asyncio
 import os
+import tempfile
 import sqlite3
 import sys
 import traceback
@@ -34,7 +35,7 @@ def main():
     ap.add_argument("--user", default="admin")
     ap.add_argument("--title", default="")
     ap.add_argument("--lang", default="zh-TW")
-    ap.add_argument("--work", default="/tmp/jtsum")
+    ap.add_argument("--work", default="")      # default: a new private temp folder
     a = ap.parse_args()
 
     from glogarch.ai.graylog_tools import Ctx
@@ -44,6 +45,7 @@ def main():
     from glogarch.web.routes import ai as R
 
     settings = load_settings(a.config)
+    a.work = a.work or tempfile.mkdtemp(prefix="jtsum-")
     os.makedirs(a.work, exist_ok=True)
     copy = os.path.join(a.work, "jtsum.db")
     src = sqlite3.connect("file:" + settings.database_path + "?mode=ro", uri=True)

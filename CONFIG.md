@@ -608,6 +608,31 @@ searching. Each search is audited as an `ai_tool_call`.
 
 ---
 
+## cve_lookup — Vulnerability lookup for AI chat (v1.40.1, default OFF)
+
+```yaml
+cve_lookup:
+  enabled: false
+  nvd: true                          # NVD CVE API 2.0
+  kev: true                          # CISA Known Exploited Vulnerabilities catalog
+  msrc: true                         # Microsoft Security Update Guide
+  nvd_api_key: ""                    # optional: 50 instead of 5 NVD requests per 30 s
+  verify_ssl: true
+  timeout_seconds: 20                # per source request, 5-120
+  max_per_question: 6                # lookups one question may make, 1-20
+  ai_only_accounts: false            # AI chat only accounts may look up too
+```
+
+AI chat gets a `cve_lookup` tool that reads the official records of up to 5 CVE ids per call from
+`services.nvd.nist.gov`, `www.cisa.gov` (the KEV catalog, about 2 MB, downloaded at most every 6 hours and
+kept in memory) and `api.msrc.microsoft.com`. Only the CVE id is sent; the addresses are fixed. The host
+needs outbound HTTPS to them (a proxy from the environment, `HTTPS_PROXY`, is used). A source that fails is
+reported as not checked. The NVD API key is masked in the page and the API; tick "Remove the stored key" to
+clear it. Set it in System Settings → Vulnerability Lookup; Test looks up CVE-2021-44228 in each source.
+Each lookup is audited as an `ai_tool_call`.
+
+---
+
 ## web — Web UI
 
 ```yaml

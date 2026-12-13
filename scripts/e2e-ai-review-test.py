@@ -59,7 +59,7 @@ def gelf_input() -> None:
         if i.get("type", "").endswith("GELFTCPInput") and int(i.get("attributes", {}).get("port", 0)) == 32202:
             return
     gl("POST", "/api/system/inputs", {"title": "e2e gelf tcp", "type": "org.graylog2.inputs.gelf.tcp.GELFTCPInput",
-                                       "global": True, "configuration": {"bind_address": "0.0.0.0", "port": 32202,
+                                       "global": True, "configuration": {"bind_address": "0.0.0.0", "port": 32202,  # nosec B104 - GELF input inside the throwaway docker Graylog
                                                                          "decompress_size_limit": 8388608}})
     time.sleep(5)
 
@@ -112,7 +112,7 @@ def main() -> int:
         if sum(int(r[-1]) for r in n) >= 130:
             break
         time.sleep(3)
-    srv = GraylogServerConfig(name="e2e", url=GL_URL, auth_token="unused")
+    srv = GraylogServerConfig(name="e2e", url=GL_URL, auth_token="unused")   # nosec B106 - placeholder, the Reader signs in below
     st = Settings(servers=[srv], ai=dict(enabled=True, identity_expand=False))
     ctx = gt.Ctx(st, None, srv, (READER, READER_PW), username=READER)
     rng = {"range_from": "now-1h"}
