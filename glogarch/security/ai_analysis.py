@@ -337,7 +337,11 @@ async def analyze_incident(settings, db, incident_id: int, *, lang: str = "en",
         why = llm.limits_left(settings.ai, cfg, db, username)
         if why:
             raise llm.LLMError(why)
-        server = settings.get_server(inc.get("server") or None)
+        name = inc.get("server") or None
+        if name and not settings.has_server(name):
+            # get_server() would fall back to the first server: another cluster's data, read as this incident's
+            raise ValueError(f"Graylog server {name} is no longer configured")
+        server = settings.get_server(name)
         ctx = server_ctx(settings, db, server)
         ev = await collect_evidence(inc, ctx, int(settings.security.window_minutes))
         # jt-ipam's record of the address goes to an LLM outside the private network only when allowed

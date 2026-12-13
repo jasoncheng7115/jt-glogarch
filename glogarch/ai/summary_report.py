@@ -645,7 +645,15 @@ async def make_summary(settings, db, ctx, conv: dict, *, lang: str, cfg, usernam
                     data[s["id"]] = {"ok": False, "error": str(e)[:200] or type(e).__name__}
         if progress:
             progress(len(queried) + 1, total)
-    tr = transcript(messages) + "\n" + "\n".join(s.get("src") or "" for s in pics)
+    # answers that read jt-ipam stay out of what goes to an LLM outside the private network (unless allowed),
+    # their pictures too: a summary is the same data leaving by another path
+    from glogarch.ai.chat import withhold_ipam
+    from glogarch.integrations import ipam as _ipam
+    safe = messages
+    if _ipam.llm_is_external(cfg) and not getattr(getattr(settings, "ipam", None), "allow_external_llm", False):
+        safe = withhold_ipam(messages)
+    keep_src = {x["id"] for x in conversation_specs(safe)} if safe is not messages else None
+    tr = transcript(safe) + "\n" + "\n".join(s.get("src") or "" for s in pics if keep_src is None or s["id"] in keep_src)
     from glogarch.ai.chat import local_tz_label
     tz = local_tz_label()
     from glogarch.ai.chat import language_rule

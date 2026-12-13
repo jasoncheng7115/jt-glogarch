@@ -5059,6 +5059,7 @@ async function loadSettingsPage() {
     renderAdminForm();
     applyI18n();
     loadIpamSettings();
+    loadWebSearchSettings();
 }
 
 // Settings form twin of onGelfHostChange: the API URL is required for every
@@ -5873,6 +5874,68 @@ async function testIpamConfig() {
         _setResult('settings-ipam-result', !!r.ok, r.ok ? msg : `${msg} · ${r.error || ''}`);
     } else {
         _setResult('settings-ipam-result', false, `${t('test_failed')}: ${(r && r.error) || ''}`);
+    }
+}
+
+// ---- web search through mcp_searxng (1.40) ----
+async function loadWebSearchSettings() {
+    const el = document.getElementById('settings-ws-form');
+    if (!el) return;
+    const d = await fetchJSON(`${API}/web-search`);
+    if (!d || d.error) { el.innerHTML = `<div class="pk-err">${esc((d && d.error) || '')}</div>`; return; }
+    const c = d.config || {};
+    const chk = (id, on, key, hint) => `<div class="form-group"><label class="u065"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${esc(t(key))}</label>`
+        + (hint ? `<div class="text-muted fs-08 ipam-hint">${esc(t(hint))}</div>` : '') + '</div>';
+    const langs = (d.languages || ['en-US']).map(l => `<option value="${esc(l)}" ${l === c.language ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    el.innerHTML = `
+      ${chk('ws-enabled', c.enabled, 'ws_enabled', 'ws_enabled_hint')}
+      <div class="form-group"><label>${esc(t('ws_url'))}</label>
+        <input type="text" id="ws-url" value="${esc(c.url || '')}" placeholder="http://searxng-mcp.example:8021/mcp" autocomplete="off">
+        <div class="text-muted fs-08">${esc(t('ws_url_hint'))}</div></div>
+      <div class="ipam-grid">
+        <div class="form-group"><label>${esc(t('ws_timeout'))}</label><input type="number" id="ws-timeout" min="5" max="120" value="${esc(String(c.timeout_seconds ?? 45))}"></div>
+        <div class="form-group"><label>${esc(t('ws_max_results'))}</label><input type="number" id="ws-max-results" min="1" max="10" value="${esc(String(c.max_results ?? 8))}"></div>
+        <div class="form-group"><label>${esc(t('ws_per_question'))}</label><input type="number" id="ws-per-question" min="1" max="10" value="${esc(String(c.max_per_question ?? 4))}">
+          <div class="text-muted fs-08">${esc(t('ws_per_question_hint'))}</div></div>
+        <div class="form-group"><label>${esc(t('ws_language'))}</label><select id="ws-language">${langs}</select></div>
+      </div>
+      ${chk('ws-verify', c.verify_ssl !== false, 'settings_verify_ssl')}
+      <div class="ipam-uses"><div class="ipam-uses-title">${esc(t('ws_guard'))}</div>
+        <div class="text-muted fs-08 mb8">${esc(t('ws_guard_hint'))}</div>
+        <div class="form-group"><label>${esc(t('ws_blocked'))}</label><input type="text" id="ws-blocked" maxlength="4000" value="${esc((c.blocked_words || []).join(', '))}">
+          <div class="text-muted fs-08">${esc(t('ws_blocked_hint'))}</div></div>
+        ${chk('ws-ai-only', c.ai_only_accounts, 'ws_ai_only', 'ws_ai_only_hint')}
+      </div>`;
+}
+
+function _gatherWebSearchBody() {
+    const v = id => (document.getElementById(id)?.value || '').trim();
+    const c = id => !!document.getElementById(id)?.checked;
+    return {
+        enabled: c('ws-enabled'), url: v('ws-url'), verify_ssl: c('ws-verify'),
+        timeout_seconds: Number(v('ws-timeout') || 45), max_results: Number(v('ws-max-results') || 8),
+        max_per_question: Number(v('ws-per-question') || 4), language: v('ws-language') || 'en-US',
+        ai_only_accounts: c('ws-ai-only'),
+        blocked_words: v('ws-blocked').split(',').map(x => x.trim()).filter(Boolean),
+    };
+}
+
+async function saveWebSearchConfig() {
+    _setResult('settings-ws-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/web-search/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(_gatherWebSearchBody())});
+    _setResult('settings-ws-result', !r.error, r.error || t('settings_saved'));
+    if (!r.error) loadWebSearchSettings();
+}
+
+async function testWebSearchConfig() {
+    _setResult('settings-ws-result', true, t('loading') + '...');
+    const r = await fetchJSON(`${API}/web-search/test`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(_gatherWebSearchBody())});
+    if (r && r.ok) {
+        _setResult('settings-ws-result', true, t('ws_test_ok').replace('{v}', `${r.server || 'mcp'} ${r.version || ''}`.trim()));
+    } else {
+        _setResult('settings-ws-result', false, `${t('test_failed')}: ${(r && r.error) || ''}`);
     }
 }
 

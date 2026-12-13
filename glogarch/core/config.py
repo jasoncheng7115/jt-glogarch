@@ -450,6 +450,23 @@ class IpamConfig(BaseModel):
     internal_sections: list[str] = Field(default_factory=list)   # only these sections' subnets; empty = all
 
 
+class WebSearchConfig(BaseModel):
+    """Web search for AI chat through an mcp_searxng server (1.40). OFF by default: nothing leaves
+    for the internet until it is on. jt-glogarch calls the running server over MCP streamable HTTP
+    (the server keeps its own cache and rate limits, shared by every program that uses it).
+    A search text holding an internal address, an internal host name or a blocked word is never
+    sent (`integrations/websearch.outbound_problem`)."""
+    enabled: bool = False
+    url: str = ""                    # the MCP endpoint, e.g. http://searxng-mcp.example:8021/mcp
+    verify_ssl: bool = True
+    timeout_seconds: int = 45
+    max_results: int = 8             # results per search (1-10)
+    language: str = "en-US"          # default search language; the model may ask for another
+    max_per_question: int = 4        # searches one question may make
+    ai_only_accounts: bool = False   # AI-chat-only logins may search too
+    blocked_words: list[str] = Field(default_factory=list)   # never sent: company, customer, project names
+
+
 class Settings(BaseModel):
     servers: list[GraylogServerConfig] = Field(default_factory=list)
     default_server: str = ""
@@ -466,6 +483,7 @@ class Settings(BaseModel):
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     ai: AiConfig = Field(default_factory=AiConfig)
     ipam: IpamConfig = Field(default_factory=IpamConfig)
+    web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     database_path: str = "glogarch.db"
     log_level: str = "INFO"

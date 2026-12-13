@@ -1,0 +1,5 @@
+# GitHub language statistics and diffs: third-party and generated files (see SECURITY.md).
+glogarch/vendor/** linguist-vendored
+glogarch/ai/assets/mermaid.min.js linguist-vendored
+glogarch/report/assets/chart.umd.min.js linguist-vendored
+docs/** linguist-generated

@@ -37,7 +37,7 @@ def hero():
 
 def arch():
     L = lambda *a: a  # noqa: E731
-    d = D(1200, 800, L("System architecture", "系統架構", "システム構成"))
+    d = D(1200, 900, L("System architecture", "系統架構", "システム構成"))
     d.group(20, 118, 870, 440, L("jt-glogarch.service: one process, user jt-glogarch", "jt-glogarch.service：單一程序，以 jt-glogarch 使用者執行", "jt-glogarch.service：1 つのプロセス、jt-glogarch ユーザー"))
     # callers
     d.box(40, 20, 180, 60, "ext", L("Administrators", "管理者", "管理者"), L("browser, Graylog account", "瀏覽器，Graylog 帳號", "ブラウザ、Graylog アカウント"))
@@ -76,6 +76,7 @@ def arch():
     d.box(940, 530, 240, 58, "ext", L("Notification channels", "通知管道", "通知チャネル"), L("Telegram · Slack · e-mail …", "Telegram・Slack・Email…", "Telegram・Slack・メール…"))
     d.box(940, 632, 240, 58, "ext", L("Public feeds", "公開來源", "公開フィード"), L("SigmaHQ · Spamhaus · Tor · abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch"), dash=True)
     d.box(940, 734, 240, 58, "ext", L("jt-ipam", "jt-ipam", "jt-ipam"), L("hosts, networks · read-only MCP", "主機與網段・唯讀 MCP", "ホストとネットワーク・読み取り専用 MCP"), dash=True)
+    d.box(940, 836, 240, 58, "ext", L("Web search", "網路搜尋", "Web 検索"), L("mcp_searxng · SearXNG", "mcp_searxng・SearXNG", "mcp_searxng・SearXNG"), dash=True)
     # edges
     d.edge("M130,80 L130,150", "main", L("HTTPS 8990", "HTTPS 8990", "HTTPS 8990"), 136, 120, anchor="start")
     d.edge("M775,80 L775,150", "", L("Graylog token", "Graylog token", "Graylog トークン"), 781, 120, anchor="start")
@@ -93,9 +94,13 @@ def arch():
     d.edge("M870,428 L906,428 L906,558 L940,558", "", L("send", "送出", "送信"), 900, 530, anchor="end")
     d.edge("M625,458 L625,500 L924,500 L924,660 L940,660", "dash", L("download, when enabled", "下載（啟用時）", "ダウンロード（有効時）"), 760, 494, w=160)
     d.edge("M360,316 L370,316 L370,608 L932,608 L932,762 L940,762", "dash", L("whose IP, when on", "位址是誰（啟用時）", "アドレスの持ち主（有効時）"), 842, 602, w=170)
+    # leaves the group left of its label (bottom right, long in zh/ja): down from AI chat, left under row B,
+    # down between the first two helpers, across under the files' labels, down between two files
+    d.edge("M400,332 L400,366 L200,366 L200,594 L605,594 L605,864 L940,864", "dash",
+           L("search text, when on", "搜尋文字（啟用時）", "検索文（有効時）"), 780, 858, w=170)
     for x in (170, 460, 750):
         d.edge(f"M{x},558 L{x},618", "data", both=True)
-    d.text(466, 594, L("read / write", "讀取/寫入", "読み書き"), "el", anchor="start", into=d.labels)
+    d.text(164, 594, L("read / write", "讀取/寫入", "読み書き"), "el", anchor="end", into=d.labels)
     legend = [("l main", t("records and requests", "記錄與請求", "レコードと要求")), ("l data", t("control and files", "控制與檔案", "制御とファイル")),
               ("l dash", t("optional", "選用", "任意")), ("k-core", t("entry points", "進入點", "入口")), ("k-svc", t("workers (threads)", "工作執行緒", "ワーカー（スレッド）")),
               ("k-file", t("on disk", "磁碟上", "ディスク上")), ("k-ext", t("outside jt-glogarch", "jt-glogarch 以外", "jt-glogarch の外"))]

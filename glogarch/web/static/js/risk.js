@@ -92,7 +92,8 @@ function personTag(p) {
 function riskFactor(f) {
     const label = {severity: t('sec_sev_' + f.v), external: t('sec_external'),
                    asset: t('risk_f_asset').replace('{c}', t('asset_crit_' + f.v)),
-                   ai: 'AI ' + t('sec_ai_v_' + f.v), ti: t('risk_f_ti').replace('{f}', f.v)}[f.k] || f.k;
+                   ai: 'AI ' + t('sec_ai_v_' + f.v), ti: t('risk_f_ti').replace('{f}', f.v),
+                   ai_held: t('risk_f_ai_held').replace('{v}', t('sec_ai_v_' + f.v))}[f.k] || f.k;
     return `${label} ${f.x}`;
 }
 

@@ -36,11 +36,11 @@ _LANGS = ("en", "zh-TW", "ja")
 
 
 def _server(request: Request, name: str | None):
+    """The Graylog server by exact name; the default only when no name is given. A name that is no
+    longer configured is None, never the default: that would read another cluster's data as this one."""
     settings = _settings(request)
     if name:
-        srv = next((s for s in settings.servers if s.name == name), None)
-        if srv is not None:
-            return srv
+        return next((s for s in settings.servers if s.name == name), None)
     try:
         return settings.get_server()
     except ValueError:
@@ -71,6 +71,8 @@ async def ai_status(request: Request, server: str = ""):
     srv = _server(request, server)
     access = session_access(request.session, settings)
     tools = await available_tools(settings, access != ACCESS_AI)
+    if access == ACCESS_AI and not settings.web_search.ai_only_accounts:
+        tools = [t for t in tools if t.source != "web"]
     d = cfg.llm()
     durl = (d.url or (ANTHROPIC_URL if d.kind == "anthropic" else "")) if d else ""
     priv = llm.host_is_private(durl) if durl else None
@@ -97,6 +99,7 @@ async def ai_status(request: Request, server: str = ""):
         "mcp_url": str(request.base_url).rstrip("/") + "/mcp",
         # what this login may do on the page (an AI-chat-only login: no settings, export / case by switch)
         # jt-ipam tools for the AI settings (picked there; offered only while jt-ipam and its chat use are on)
+        "web_search": {"on": any(t.source == "web" for t in tools)},
         "ipam_chat": {"on": bool(settings.ipam.enabled and settings.ipam.use_chat),
                       "default": list(_IPAM.CHAT_DEFAULT), "optional": list(_IPAM.CHAT_OPTIONAL)},
         "access": {"ai_only": access == ACCESS_AI,
@@ -242,7 +245,8 @@ async def ai_account_check(request: Request):
     settings = _settings(request)
     srv = _server(request, str(body.get("server") or ""))
     if srv is None:
-        return JSONResponse({"error": "No Graylog server configured"}, status_code=400)
+        return JSONResponse({"error": f"Graylog server {body.get('server')} is no longer configured" if body.get("server")
+                             else "No Graylog server configured"}, status_code=400)
     ident = gl_identity.get(request.session, srv.name)
     auth = ident.auth if ident is not None else (
         (srv.auth_token, "token") if getattr(srv, "auth_token", "") else (srv.username, srv.password))
@@ -729,7 +733,8 @@ async def ai_chat(request: Request):
     user = _user(request)
     srv = _server(request, body.get("server"))
     if srv is None:
-        return JSONResponse({"error": "No Graylog server configured"}, status_code=400)
+        return JSONResponse({"error": f"Graylog server {body.get('server')} is no longer configured" if body.get("server")
+                             else "No Graylog server configured"}, status_code=400)
     ident = gl_identity.get(request.session, srv.name)
     if ident is None:
         # 403 + need_signin (never 401: the page's fetch helper treats 401 as a jt-glogarch logout)
@@ -815,7 +820,7 @@ async def ai_chat(request: Request):
                                   tools=res["tools"], tokens=res["tokens"], elapsed_ms=res["elapsed_ms"],
                                   truncated=bool(res.get("truncated")), calls=res.get("calls") or [],
                                   followups=res.get("followups") or [], llm=cfg.name,
-                                  chart_ideas=res.get("chart_ideas") or [])
+                                  chart_ideas=res.get("chart_ideas") or [], checks=res.get("checks") or {})
             _link_calls(settings, srv.name, res.get("calls"))
         except Exception as e:  # the answer could not be stored: say so, never stay "running"
             log.warning("AI answer could not be stored", conversation=cid, error=str(e))

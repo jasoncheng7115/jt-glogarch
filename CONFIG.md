@@ -582,6 +582,32 @@ not loaded shows only its Modelfile or Ollama's default: ask one question, then 
 
 ---
 
+## web_search — Web search for AI chat (v1.40, default OFF)
+
+```yaml
+web_search:
+  enabled: false
+  url: http://searxng-mcp:8021/mcp   # a running mcp_searxng server (MCP streamable HTTP)
+  verify_ssl: true
+  timeout_seconds: 45                # 5-120
+  max_results: 8                     # results per search, 1-10
+  language: en-US                    # en-US | zh-TW | ja-JP; the model may ask for another
+  max_per_question: 4                # searches one question may make, 1-10
+  ai_only_accounts: false            # AI chat only accounts may search too
+  blocked_words: []                  # never sent: company, customer, project names (case ignored)
+```
+
+AI chat gets a `web_search` tool that calls the [mcp_searxng](https://github.com/jasoncheng7115/jasontools-mcp/tree/main/mcp_searxng)
+server's `web_search` over MCP streamable HTTP. The server is called, not embedded: its search cache and
+per-minute / per-hour limits are shared by every program using it. Before a search is sent, its text is
+refused when it holds an address in the site's own space (private, loopback, link-local and other
+non-public ranges, plus jt-ipam subnets when that connection is on), a host name or e-mail address under
+`security.internal_domains`, or a blocked word. The tool is offered only in AI chat (not over `/mcp`, not
+in incident analysis). Set it in System Settings → Web Search; Test lists the server's tools without
+searching. Each search is audited as an `ai_tool_call`.
+
+---
+
 ## web — Web UI
 
 ```yaml

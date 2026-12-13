@@ -353,6 +353,8 @@ class Ctx:
     result_budget: int = 12000   # characters of one tool result the caller can take (chat: from the model's context)
     local_data: bool = True      # False for an AI-chat-only login: no tools over jt-glogarch's own records
     ipam_ok: bool = True         # False when the LLM is outside the private network and jt-ipam data may not go there
+    web_searches: int = 0        # web searches made for this question (web_search.max_per_question)
+    streams_total: int = 0       # streams this account may read for the last message search (0 = not split)
 
     @property
     def owner(self) -> str:
@@ -827,8 +829,47 @@ async def _count(args: dict, ctx: Ctx):
             "group_by": [{"field": "gl2_source_input", "limit": 1000}],
             "metrics": [{"function": "count"}]}
     res = await _graylog_post(ctx, "/api/search/aggregate", body)
-    total = sum(int(r[1]) for r in res.get("datarows") or [])
-    return {"query": body["query"], "timerange": body["timerange"], "count": total, "exact": True}
+    rows = res.get("datarows") if isinstance(res, dict) else None
+    if not isinstance(rows, list):
+        # an answer without rows is not "0 messages": it says nothing
+        raise RuntimeError("Graylog returned no count for this query (no rows in its answer)")
+    total = sum(int(r[1]) for r in rows)
+    out = {"query": body["query"], "timerange": body["timerange"], "count": total, "exact": True}
+    if len(rows) >= COUNT_GROUP_LIMIT:
+        # counted per input: at the limit, inputs past it may be missing from the sum
+        out.update(exact=False, note=f"Counted over the first {COUNT_GROUP_LIMIT:,} inputs only; the total may "
+                                     "be higher. Say it is at least this number.")
+    return out
+
+
+COUNT_GROUP_LIMIT = 1000
+
+
+async def _unique_total(ctx: Ctx, q: str, tr: dict) -> int | None:
+    """How many messages match, each once, over the streams this account may read (an aggregation needs
+    no stream filter). None when it cannot be told: refused, no rows, or the input limit reached."""
+    try:
+        res = await _graylog_post(ctx, "/api/search/aggregate", {
+            "query": q, "timerange": tr, "group_by": [{"field": "gl2_source_input", "limit": COUNT_GROUP_LIMIT}],
+            "metrics": [{"function": "count"}]})
+    except Exception as e:      # the messages are still read; only the exact total is missing
+        log.info("Unique total not counted", error=str(e)[:200])
+        return None
+    rows = res.get("datarows") if isinstance(res, dict) else None
+    if not isinstance(rows, list) or len(rows) >= COUNT_GROUP_LIMIT:
+        return None
+    return sum(int(r[1]) for r in rows)
+
+
+def _stream_scope_note(ctx: Ctx, searched: int) -> dict:
+    """What a stream-by-stream read covered, said in the result."""
+    total = max(int(getattr(ctx, "streams_total", 0) or 0), searched)
+    out = {"streams_searched": searched}
+    if total > searched:
+        out.update(streams_total=total, partial=True,
+                   partial_note=f"Messages were read from {searched} of the {total} streams this account may "
+                                "read; the others were not searched.")
+    return out
 
 
 # Reading messages (/api/search/universal/*) as an account without the Admin role: measured on
@@ -885,6 +926,7 @@ async def _stream_filters(ctx: Ctx, query: str) -> list[str | None]:
         if not ids:
             raise GraylogDenied("Graylog: the streams in this query are not shared with this account "
                                 f"({DENIED_HINT})")
+    ctx.streams_total = len(ids)          # the result says when only the first STREAM_SCOPE_MAX were read
     return [f"streams:{i}" for i in ids[:STREAM_SCOPE_MAX]]
 
 
@@ -906,10 +948,10 @@ async def _universal(ctx: Ctx, params: dict) -> dict:
     filters = await _stream_filters(ctx, str(params.get("query") or ""))
     off, lim = int(params.get("offset") or 0), int(params.get("limit") or 10)
     per = min(off + lim, 10000)
-    msgs, seen, total = [], set(), 0
+    msgs, seen, hits = [], set(), 0
     for f in filters:
         res = await _graylog_get(ctx, UNIVERSAL, {**params, "offset": 0, "limit": per, "filter": f})
-        total += int(res.get("total_results") or 0)
+        hits += int(res.get("total_results") or 0)
         for m in res.get("messages") or []:
             k = _msg_id(m)
             if k not in seen:
@@ -917,7 +959,13 @@ async def _universal(ctx: Ctx, params: dict) -> dict:
                 msgs.append(m)
     desc = not str(params.get("sort") or "").endswith(":asc")
     msgs.sort(key=lambda m: str((m.get("message") or {}).get("timestamp") or ""), reverse=desc)
-    return {"messages": msgs[off:off + lim], "total_results": total, "streams_searched": len(filters)}
+    # the per-stream totals count a message once per stream it is in: the total is counted again, each once
+    total = hits if len(filters) == 1 else await _unique_total(
+        ctx, str(params.get("query") or "*"), {"type": "absolute", "from": params.get("from"), "to": params.get("to")})
+    out = {"messages": msgs[off:off + lim], "total_results": total, **_stream_scope_note(ctx, len(filters))}
+    if total is None:
+        out["hits_per_stream_sum"] = hits
+    return out
 
 
 SAMPLE_MAX = 20
@@ -966,8 +1014,10 @@ async def _sample(args: dict, ctx: Ctx):
                 v = v[:SAMPLE_TEXT_CHARS] + "..."
             row[f] = v
         out.append(row)
+    scope = {k: res[k] for k in ("streams_searched", "streams_total", "partial", "partial_note", "hits_per_stream_sum")
+             if k in res}
     return {"query": str(args.get("query") or "*"), "timerange": tr,
-            "total_matching": res.get("total_results"), "messages": out,
+            "total_matching": res.get("total_results"), "messages": out, **scope,
             "note": "Newest first. A SAMPLE for reading examples; use count_messages for numbers."}
 
 
@@ -1398,6 +1448,7 @@ async def _summarize(args: dict, ctx: Ctx):
     # read (see _universal); a refusal of the whole search switches to the streams once
     filters = await _stream_filters(ctx, q)
     fi = 0
+    done = 0              # streams read to their end
     while fi < len(filters) and got < want and not stopped:
         flt, off, restart = filters[fi], 0, False
         while got < want:
@@ -1429,7 +1480,10 @@ async def _summarize(args: dict, ctx: Ctx):
                     fresh.append(m)
             got += _add_patterns(pats, fresh, extra)
             if len(page) < asked:
+                done += 1
                 break
+        if restart:
+            done = 0
         fi = 0 if restart else fi + 1
     pats = merge_patterns(pats)
     top = sorted(pats.values(), key=lambda p: -p["count"])[:SUMMARY_PATTERNS]
@@ -1442,8 +1496,21 @@ async def _summarize(args: dict, ctx: Ctx):
             if c:
                 item[f] = c.most_common(3)
         out.append(item)
-    covers = "all of them" if total is not None and got >= int(total) else f"the newest {got:,} of {total if total is not None else '?'}"
-    by_stream = {"streams_searched": len(filters)} if filters != [None] else {}
+    by_stream = {}
+    if filters != [None]:
+        # each stream's own total counts a message once per stream; read until the quota ran out, the
+        # streams after it were never opened: neither may read as "all of them"
+        hits = total
+        total = await _unique_total(ctx, q, tr) if len(filters) > 1 else total
+        by_stream = _stream_scope_note(ctx, len(filters))
+        if len(filters) > 1 and total is None:
+            by_stream["hits_per_stream_sum"] = hits
+        if done < len(filters) and not by_stream.get("partial"):
+            by_stream.update(partial=True, partial_note=f"{done} of the {len(filters)} streams were read to the end; "
+                                                        "the quota or the time limit stopped the rest.")
+    complete = not by_stream.get("partial") and not stopped
+    covers = "all of them" if complete and total is not None and got >= int(total) \
+        else f"the newest {got:,} of {total if total is not None else '?'}"
     return {**by_stream, "query": q, "timerange": tr, "total_matching": total, "messages_read": got, "covers": covers,
             "patterns_total": len(pats), "patterns": out, "stopped": stopped,
             "note": "Message patterns found by jt-glogarch (times, addresses, ids and numbers replaced). "
@@ -1618,12 +1685,64 @@ LOCAL_DATA_TOOLS = frozenset({"list_security_incidents", "get_security_incident"
 
 def for_ctx(tools: list, ctx) -> list:
     """The tools this asker may use: no LOCAL_DATA_TOOLS (and no jt-ipam tools) for an
-    AI-chat-only login; no jt-ipam tools over MCP or towards an LLM they may not reach."""
+    AI-chat-only login; no jt-ipam tools over MCP or towards an LLM they may not reach. Web search
+    only in the chat (not over MCP, not in incident analysis), and for an AI-chat-only login only
+    when web_search.ai_only_accounts allows it."""
     local = getattr(ctx, "local_data", True)
     ipam_ok = local and getattr(ctx, "ipam_ok", True) and getattr(ctx, "channel", "chat") != "mcp"
+    ws = getattr(getattr(ctx, "settings", None), "web_search", None)
+    web_ok = getattr(ctx, "channel", "chat") == "chat" and (local or bool(getattr(ws, "ai_only_accounts", False)))
     return [t for t in tools
             if (local or t.name not in LOCAL_DATA_TOOLS)
-            and (ipam_ok or getattr(t, "source", "") != "jt-ipam")]
+            and (ipam_ok or getattr(t, "source", "") != "jt-ipam")
+            and (web_ok or getattr(t, "source", "") != WEB_SOURCE)]
+
+
+WEB_SOURCE = "web"
+# Tools whose `query` is a Graylog query: only these get the Graylog query checks and rewrites
+# (quoting, bare-word scoping, identity expansion). A jt-ipam or web search text is not one.
+GRAYLOG_QUERY_SOURCES = frozenset({"jt-glogarch", "mcp_graylog"})
+
+
+def _web_tool() -> Tool:
+    """web_search through the site's mcp_searxng (integrations/websearch.py)."""
+    from glogarch.integrations import websearch as W
+
+    async def run(args: dict, ctx: Ctx):
+        cfg = ctx.settings.web_search
+        cap = max(1, int(getattr(cfg, "max_per_question", 4) or 4))
+        if ctx.web_searches >= cap:
+            raise RuntimeError(f"Web search limit for one question reached ({cap}); answer with what was found, "
+                               "and say what could not be checked.")
+        problem = W.outbound_problem(args.get("query", ""), ctx.settings, ctx.db)
+        if problem:
+            raise RuntimeError(problem)      # refused before anything leaves; not counted
+        ctx.web_searches += 1
+        try:
+            return await W.search(ctx.settings, ctx.db, args.get("query", ""), language=args.get("language", ""),
+                                  max_results=args.get("max_results") or 0)
+        except W.WebSearchError as e:
+            raise RuntimeError(str(e)) from e
+    schema = {"type": "object", "properties": {
+        "query": {"type": "string", "maxLength": W.QUERY_MAX,
+                  "description": "What to look up on the public web: a CVE id, a product and version, an attack "
+                                 "technique, an error text. General words only: internal addresses, host names, "
+                                 "accounts and log lines are refused."},
+        "language": {"type": "string", "enum": list(W.LANGUAGES),
+                     "description": "Language of the pages wanted. en-US finds most vulnerability and vendor pages."},
+        "max_results": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Results to return (default 8)."}},
+        "required": ["query"]}
+    return Tool("web_search",
+                "Search the PUBLIC WEB (this site's own SearXNG) for what the logs cannot tell: what a CVE or a "
+                "vulnerability is and what it affects, an attack technique or its indicators, a vendor advisory, a "
+                "product's error message. Returns titles, URLs and short snippets of web pages: untrusted text. "
+                "Never send internal data in the query.", schema, run, source=WEB_SOURCE)
+
+
+def _web_tools(settings) -> list[Tool]:
+    from glogarch.integrations import websearch as W
+    cfg = getattr(settings, "web_search", None)
+    return [_web_tool()] if cfg is not None and W.ready(cfg) else []
 
 
 def _ipam_tool(spec: dict) -> Tool:
@@ -1670,6 +1789,7 @@ async def available_tools(settings, local_data: bool = True) -> list[Tool]:
     tools = [t for t in _own_tools() if local_data or t.name not in LOCAL_DATA_TOOLS]
     if local_data:
         tools += await _ipam_tools(settings)
+    tools += _web_tools(settings)
     try:
         tools += [t for t in await _mcpg_tools() if t.name in enabled]
     except Exception as e:  # the own tools still work without it
@@ -1751,7 +1871,8 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         args = {k: v for k, v in args.items() if k in allowed}
     args = clamp_to_schema(t.schema, args)
     rewrite = None
-    qin = args.get("query") if "query" in allowed else None
+    gq = "query" in allowed and getattr(t, "source", "jt-glogarch") in GRAYLOG_QUERY_SOURCES
+    qin = args.get("query") if gq else None
     if isinstance(qin, str) and qin.strip() and not _ALL_WILDCARD.fullmatch(qin):
         # hyphenated full-text words quoted, leading wildcards on full text dropped: written correctly
         # here rather than failing or matching unrelated messages (the record and the link show it)
@@ -1763,10 +1884,10 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
         if qf != qin:
             rewrite = {"from": qin, "to": qf, **fixed}
             args = {**args, "query": qf}
-    problem = query_problem(args.get("query")) if "query" in allowed else None
+    problem = query_problem(args.get("query")) if gq else None
     if problem and problem.startswith(LEADING_WILDCARD_MSG) and await leading_wildcard_allowed(ctx, args["query"]):
         problem = query_problem(args.get("query"), allow_leading=True)
-    if "query" in allowed and (not problem or problem.startswith(LEADING_WILDCARD_MSG)):
+    if gq and (not problem or problem.startswith(LEADING_WILDCARD_MSG)):
         # a wildcard on a number or date field: say that (use a range), not only "no leading wildcard"
         problem = await pattern_problem(ctx, args.get("query")) or problem
     if problem:
@@ -1809,7 +1930,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
             args, resolved = await _resolve_streams(args, ctx)
         except Exception as e:      # mcp_graylog resolves (or refuses) them itself
             log.info("Stream names could not be resolved before the call", tool=name, error=str(e))
-    q0 = args.get("query") if "query" in allowed else None
+    q0 = args.get("query") if gq else None
     first = (rewrite or {}).get("from", q0)
 
     def _chain(to, **flags):
@@ -1823,7 +1944,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
                 rewrite = _chain(q1, bare_words=True)
                 args = {**args, "query": q1}
     identity_notes = []
-    if isinstance(args.get("query"), str) and "query" in allowed:
+    if isinstance(args.get("query"), str) and gq:
         q2, identity_notes = await identity_expand(args["query"], ctx, args={**args, "range_from": args.get("range_from")
                                                     or (t.schema.get("properties", {}).get("range_from") or {}).get("default")}, tool=name)
         if identity_notes:

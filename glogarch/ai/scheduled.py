@@ -29,7 +29,16 @@ _T = {
     "pdf": {"en": "Summary PDF e-mailed to {n} recipient(s).", "zh-TW": "摘要 PDF 已寄給 {n} 位收件者。",
             "ja": "要約 PDF を {n} 件の宛先に送信しました。"},
     "more": {"en": "(continued in the conversation)", "zh-TW": "（完整內容請開啟對話）", "ja": "（続きは会話で確認してください）"},
+    "problem": {"en": "Scheduled question not completed", "zh-TW": "定期問答未完成", "ja": "定期質問が完了しませんでした"},
+    "unchecked": {"en": "The answer was not sent as a result because it could not be checked against Graylog:",
+                  "zh-TW": "這次的回答無法用 Graylog 的查詢結果核對，所以沒有當成結果送出：",
+                  "ja": "回答を Graylog の検索結果で確認できなかったため、結果として送信していません："},
+    "stopped": {"en": "The run stopped before asking the model:", "zh-TW": "執行在詢問模型前就停止了：",
+                "ja": "モデルに質問する前に実行を停止しました："},
 }
+# a run stopped for one of these needs an administrator, so it is reported even when the schedule's
+# own notification is off
+CONFIG_PROBLEMS = ("is no longer configured", "No LLM server is configured")
 
 
 class ScheduleError(ValueError):
@@ -130,6 +139,12 @@ async def run(settings, db, sid: int, source: str = "scheduled") -> dict:
     except Exception as e:
         out["error"] = sanitize(str(e))[:400] or type(e).__name__
         log.warning("Scheduled question failed", schedule=sched.get("name"), error=out["error"])
+        if sched.get("notify") or any(p in out["error"] for p in CONFIG_PROBLEMS):
+            try:
+                out["notified"] = await _notify_problem(settings, sched, out.get("conversation_id"), "stopped",
+                                                        [out["error"]])
+            except Exception as ne:
+                log.warning("Scheduled question problem not notified", schedule=sched.get("name"), error=str(ne))
     finally:
         _RUNNING.discard(sid)
         try:
@@ -150,7 +165,11 @@ async def _run(settings, db, sched: dict, source: str, out: dict) -> None:
     srv = next((s for s in settings.servers if s.name == sched["server"]), None)
     if srv is None:
         raise RuntimeError(f"Graylog server {sched['server']} is no longer configured")
-    cfg = settings.ai.llm(sched.get("llm") or None)
+    want = sched.get("llm") or ""
+    if want and not any(x.name == want for x in settings.ai.llm_servers):
+        # never the default instead: it may be another server, even one outside the private network
+        raise RuntimeError(f"LLM server {want} is no longer configured")
+    cfg = settings.ai.llm(want or None)
     if cfg is None:
         raise RuntimeError("No LLM server is configured")
     user = sched.get("username") or ""
@@ -176,7 +195,17 @@ async def _run(settings, db, sched: dict, source: str, out: dict) -> None:
         c["server"] = srv.name
     db.ai_add_message(cid, "assistant", res["answer"], model=res["model"], tools=res["tools"], tokens=res["tokens"],
                       elapsed_ms=res["elapsed_ms"], truncated=bool(res.get("truncated")), calls=res.get("calls") or [],
-                      followups=res.get("followups") or [], llm=cfg.name, chart_ideas=res.get("chart_ideas") or [])
+                      followups=res.get("followups") or [], llm=cfg.name, chart_ideas=res.get("chart_ideas") or [],
+                      checks=res.get("checks") or {})
+    problems = unchecked(res)
+    if problems:
+        # kept in the conversation for a person to read; no PDF, no e-mail, no "result" notification
+        out["status"] = "failed"
+        out["error"] = "; ".join(problems)[:400]
+        out["notified"] = await _notify_problem(settings, sched, cid, "unchecked", problems)
+        log.warning("Scheduled question answer not checked", schedule=sched["name"], conversation=cid,
+                    problems=out["error"])
+        return
     recipients = [r for r in (sched.get("recipients") or "").split(",") if r]
     pdf_path = pdf_name = None
     if sched.get("pdf"):
@@ -192,6 +221,37 @@ async def _run(settings, db, sched: dict, source: str, out: dict) -> None:
     out["status"] = "ok"
     log.info("Scheduled question finished", schedule=sched["name"], conversation=cid, pdf=pdf_name,
              mailed=out["mailed"], notified=out["notified"])
+
+
+def unchecked(res: dict) -> list[str]:
+    """Why an answer cannot go out as a scheduled result: cut off, finished with an error, written without
+    querying Graylog, or every query failed. A scheduled question asks about the logs, so an answer with no
+    query result behind it is not a result. [] = fine."""
+    out = []
+    if res.get("truncated"):
+        out.append("The answer was cut off")
+    if res.get("error"):
+        out.append(f"The answer ended with an error: {str(res['error'])[:200]}")
+    calls = [c for c in (res.get("calls") or []) if isinstance(c, dict)]
+    if not calls:
+        out.append("The answer was written without querying Graylog")
+    elif not any(c.get("ok") for c in calls):
+        out.append("Every Graylog query of the answer failed")
+    return out
+
+
+async def _notify_problem(settings, sched: dict, cid, kind: str, reasons: list[str]) -> int:
+    from glogarch.notify.sender import _link, deliver_to_channels
+    nl = getattr(settings.notify, "language", "en") or "en"
+    L = {k: v.get(nl, v["en"]) for k, v in _T.items()}
+    lines = [L[kind]] + [f"- {r}" for r in reasons]
+    link = _link(f"/ai-chat?c={cid}") if cid else ""
+    if link:
+        lines.append(f"{L['open']}: {link}")
+    ts = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    results = await deliver_to_channels(settings.notify, f"⚠️ {L['problem']}: {sched.get('name', '')}", "\n".join(lines),
+                                        ts, rich=True)
+    return sum(1 for r in results if r.get("success"))
 
 
 async def _summary_pdf(settings, db, ctx, cid: int, user: str, lang: str, cfg, name: str):

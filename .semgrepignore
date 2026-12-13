@@ -1,0 +1,10 @@
+# Source scanning scope for Semgrep (same list as sonar-project.properties; see SECURITY.md).
+# Third-party code, listed in the SBOM:
+glogarch/vendor/
+glogarch/ai/assets/mermaid.min.js
+glogarch/report/assets/chart.umd.min.js
+# Generated GitHub Pages and the tools that build them:
+docs/
+scripts/pages/
+# Throwaway Graylog stack for end-to-end tests (docker compose, never on a customer host):
+scripts/datanode-stack/

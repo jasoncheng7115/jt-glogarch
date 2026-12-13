@@ -538,6 +538,31 @@ LLM 伺服器、逾時與 token 額度（1.36 起使用預設的 LLM 伺服器�
 
 ---
 
+## web_search — 智慧問答網路搜尋（v1.40，預設關閉）
+
+```yaml
+web_search:
+  enabled: false
+  url: http://searxng-mcp:8021/mcp   # 執行中的 mcp_searxng 伺服器（MCP streamable HTTP）
+  verify_ssl: true
+  timeout_seconds: 45                # 5-120
+  max_results: 8                     # 每次搜尋筆數，1-10
+  language: en-US                    # en-US | zh-TW | ja-JP；模型可以指定其他語言
+  max_per_question: 4                # 一個問題可搜尋次數，1-10
+  ai_only_accounts: false            # 只能用智慧問答的帳號也可以搜尋
+  blocked_words: []                  # 一律不送出：公司、客戶、專案名稱（不分大小寫）
+```
+
+智慧問答多了 `web_search` 工具，透過 MCP streamable HTTP 呼叫
+[mcp_searxng](https://github.com/jasoncheng7115/jasontools-mcp/tree/main/mcp_searxng) 伺服器的 `web_search`。
+伺服器是直接呼叫，不內嵌：它的搜尋快取與每分鐘、每小時次數上限由所有使用它的程式共用。搜尋文字送出前會檢查，
+含本站位址（私有、loopback、link-local 等非公開網段，開啟 jt-ipam 連線時也包含 jt-ipam 網段）、
+`security.internal_domains` 下的主機名稱或電子郵件，或含封鎖字詞時一律拒絕。這個工具只在智慧問答提供
+（`/mcp` 與事件分析都沒有）。在「系統設定 → 網路搜尋」設定；「測試」只列出伺服器的工具，不會搜尋。
+每次搜尋都以 `ai_tool_call` 記入稽核。
+
+---
+
 ## web — Web UI
 
 ```yaml

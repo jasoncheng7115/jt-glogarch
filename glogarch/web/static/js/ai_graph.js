@@ -121,6 +121,32 @@ function _elbow(x1, y1, x2, y2, mx) {
     return `M${x1},${y1} H${mx - h1 * r} Q${mx},${y1} ${mx},${y1 + s * r} V${y2 - s * r} Q${mx},${y2} ${mx + h2 * r},${y2} H${x2}`;
 }
 
+// several horizontal and vertical runs through the given corners, each corner rounded
+function _ortho(pts) {
+    const q = pts.filter((pt, k) => k === 0 || pt[0] !== pts[k - 1][0] || pt[1] !== pts[k - 1][1]);
+    let d = `M${q[0][0]},${q[0][1]}`;
+    for (let k = 1; k < q.length - 1; k++) {
+        const [ax, ay] = q[k - 1], [bx, by] = q[k], [cx, cy] = q[k + 1];
+        const r = Math.max(0, Math.min(10, (Math.abs(bx - ax) + Math.abs(by - ay)) / 2, (Math.abs(cx - bx) + Math.abs(cy - by)) / 2));
+        const ux = Math.sign(bx - ax), uy = Math.sign(by - ay), vx = Math.sign(cx - bx), vy = Math.sign(cy - by);
+        d += ` L${bx - ux * r},${by - uy * r} Q${bx},${by} ${bx + vx * r},${by + vy * r}`;
+    }
+    const z = q[q.length - 1];
+    return d + ` L${z[0]},${z[1]}`;
+}
+
+// a free height for a line crossing the columns between its two ends: the one nearest `want` that no card of
+// those columns covers (cards are 32 px high; 4 px kept clear), above or below them all when the gaps are full
+function _freeY(cards, want) {
+    const clear = y => cards.every(c => Math.abs(y - c) > 20);
+    if (clear(want)) return want;
+    for (let d = 2; d < 4000; d += 2) {
+        if (clear(want - d)) return want - d;
+        if (clear(want + d)) return want + d;
+    }
+    return want;
+}
+
 function aiGraphsDraw(root) {
     (root || document).querySelectorAll('section.ai-graph[data-graph]').forEach(sec => {
         const item = _aiGraphs[sec.dataset.graph];
@@ -147,6 +173,18 @@ function _drawGraph(sec, g, call) {
     const world = _svgEl('g', {class: 'ai-g-world'});
     svg.appendChild(world);
     const maxC = Math.max(1, ...(g.edges || []).map(e => e.count || 1));
+    // several connections into one address arrive a few pixels apart (in order of their source's height) and
+    // their numbers sit one after the other along the line: in one point the last drawn hid the others
+    const arrive = new Map();
+    if (!proc) {
+        const into = {};
+        (g.edges || []).forEach(e => { if (L.pos[e.from] && L.pos[e.to] && L.pos[e.to].x > L.pos[e.from].x) (into[e.to] = into[e.to] || []).push(e); });
+        Object.values(into).forEach(list => {
+            list.sort((u, v) => P(u.from).y - P(v.from).y);
+            const n = list.length, step = n > 1 ? Math.min(8, 24 / (n - 1)) : 0;
+            list.forEach((e, k) => arrive.set(e, {dy: (k - (n - 1) / 2) * step, k, n}));
+        });
+    }
     // edges first, nodes on top
     (g.edges || []).forEach(e => {
         const a = proc ? e[0] : e.from, b = proc ? e[1] : e.to;
@@ -155,7 +193,8 @@ function _drawGraph(sec, g, call) {
         const x1 = p.x + nodeW, y1 = p.y;
         // a connection back to an earlier column goes into the target's right side
         const back = q.x <= p.x;
-        const x2 = back ? q.x + nodeW + 4 : q.x - 4, y2 = q.y;
+        const at = arrive.get(e) || {dy: 0, k: 0, n: 1};
+        const x2 = back ? q.x + nodeW + 4 : q.x - 4, y2 = q.y + at.dy;
         // the split sits near the children in a tree (one trunk, like a file tree), half way otherwise
         // network: each source's vertical run a few pixels apart, so lines from different sources do not merge
         const ln = (L.lanes || {})[a];
@@ -164,7 +203,19 @@ function _drawGraph(sec, g, call) {
         const mx = back ? Math.max(x1, x2) + 18 + Math.abs(lane) : (proc ? Math.max(x1 + 14, x2 - 24) : (x1 + x2) / 2 + lane);
         const bad = !proc && e.blocked && e.blocked >= (e.count || 0) / 2;
         const w = proc ? 1.4 : (1 + 3.5 * Math.log(1 + (e.count || 1)) / Math.log(1 + maxC)).toFixed(2);
-        const path = _svgEl('path', {d: _elbow(x1, y1, x2, y2, mx), class: 'ai-g-edge' + (bad ? ' ai-g-edge-bad' : '') + (proc ? ' ai-g-edge-proc' : ''),
+        // a connection that skips a column: a turn at the middle would run behind that column's cards, so it
+        // turns in the gap after its source, crosses the columns between at a height no card covers, and turns
+        // again in the gap before its target
+        const ca = L.pos[a].x, cb = L.pos[b].x;
+        let d = _elbow(x1, y1, x2, y2, mx);
+        if (!proc && !back && cb - ca >= 2) {
+            const between = g.nodes.filter(n => L.pos[n.id] && L.pos[n.id].x > ca && L.pos[n.id].x < cb).map(n => P(n.id).y);
+            const gapW = L.colW - nodeW;
+            const m1 = x1 + gapW / 2 + lane, m2 = x2 - gapW / 2 + 4 + lane;
+            const cy = _freeY(between, (y1 + y2) / 2 + lane);
+            d = _ortho([[x1, y1], [m1, y1], [m1, cy], [m2, cy], [m2, y2], [x2, y2]]);
+        }
+        const path = _svgEl('path', {d, class: 'ai-g-edge' + (bad ? ' ai-g-edge-bad' : '') + (proc ? ' ai-g-edge-proc' : ''),
             'stroke-width': w, 'marker-end': `url(#ai-arrow${bad ? '-bad' : ''}-${sec.dataset.graph})`, 'data-a': a, 'data-b': b});
         if (!proc) {
             const ports = (e.ports || []).map(x => `${x[0]} (${formatNumber(x[1])})`).join(', ')
@@ -174,7 +225,8 @@ function _drawGraph(sec, g, call) {
         world.appendChild(path);
         if (!proc && (e.step || ((e.ports || []).length && (g.edges || []).length <= 30))) {
             // near the target end, where the fanned-out lines are apart
-            const lx = e.step ? x2 - 16 : x2 - 24, ly = e.step ? y2 : y2 - 4;
+            const shift = at.n > 1 ? (at.k % 3) * 22 : 0;
+            const lx = (e.step ? x2 - 16 : x2 - 24) - shift, ly = e.step ? y2 : y2 - 4;
             if (e.step) {
                 world.appendChild(_svgEl('circle', {cx: lx, cy: ly, r: 9, class: 'ai-g-step'}));
                 world.appendChild(_svgEl('text', {x: lx, y: ly + 3.5, 'text-anchor': 'middle', class: 'ai-g-step-t'}, String(e.step)));

@@ -1,0 +1,10 @@
+# Snyk policy: source scanning scope (same list as sonar-project.properties; see SECURITY.md).
+version: v1.25.0
+exclude:
+  global:
+    - glogarch/vendor/**
+    - glogarch/ai/assets/mermaid.min.js
+    - glogarch/report/assets/chart.umd.min.js
+    - docs/**
+    - scripts/pages/**
+    - scripts/datanode-stack/**

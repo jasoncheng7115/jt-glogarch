@@ -67,6 +67,11 @@ include = ["glogarch*"]
 [tool.setuptools.package-data]
 glogarch = ["web/templates/*.html", "web/static/**/*", "report/templates/*.j2", "report/assets/*", "ai/assets/*", "jt_library/*", "vendor/*.json"]
 
+[tool.bandit]
+# Source scanning scope (same list as sonar-project.properties; see SECURITY.md). Bandit reads it
+# with `bandit -c pyproject.toml -r .`; Python directories only (the other entries are JavaScript).
+exclude_dirs = ["glogarch/vendor", "docs", "scripts/pages", "scripts/datanode-stack"]
+
 [tool.ruff]
 target-version = "py310"
 line-length = 100

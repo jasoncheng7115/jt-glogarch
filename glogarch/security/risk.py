@@ -26,6 +26,17 @@ CRITICALITY = ("low", "medium", "high", "critical")
 CRIT_MULT = {"low": 1.0, "medium": 1.5, "high": 2.0, "critical": 3.0}
 EXTERNAL_MULT = 1.5
 VERDICT_MULT = {"malicious": 1.5, "suspicious": 1.0, "unclear": 1.0, "benign": 0.3}
+
+
+def ai_trusted(a: dict) -> bool:
+    """May an AI verdict LOWER a score: high confidence and every evidence query answered. Rows written
+    before 1.40 carry no evidence_complete and count as not trusted (only raising is safe to keep)."""
+    if str(a.get("confidence") or "").lower() != "high":
+        return False
+    done = a.get("evidence_complete")
+    if done is None and isinstance(a.get("evidence"), dict):
+        done = not a["evidence"].get("errors")
+    return done is True
 ASSET_KINDS = ("ip", "cidr", "host", "account")
 _NAME = re.compile(r"^[^\s<>\"']{1,255}$")
 
@@ -106,8 +117,13 @@ def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int
             from glogarch.security.threat_intel import FEEDS, TI_MULT
             pts *= TI_MULT
             factors.append({"k": "ti", "v": ", ".join(FEEDS[f]["name"] for f in listed), "x": TI_MULT})
-        v = (verdicts.get(inc["id"]) or {}).get("verdict")
-        if v in VERDICT_MULT and VERDICT_MULT[v] != 1.0:
+        a = verdicts.get(inc["id"]) or {}
+        v = a.get("verdict")
+        if v in VERDICT_MULT and VERDICT_MULT[v] < 1.0 and not ai_trusted(a):
+            # a "benign" read with low confidence, or from evidence whose queries failed, must not push an
+            # incident down the list: the score stays as it was and the page says why
+            factors.append({"k": "ai_held", "v": v, "x": 1.0})
+        elif v in VERDICT_MULT and VERDICT_MULT[v] != 1.0:
             pts *= VERDICT_MULT[v]
             factors.append({"k": "ai", "v": v, "x": VERDICT_MULT[v]})
         row = out.setdefault(ent, {"entity": ent, "entity_field": inc.get("entity_field", ""), "score": 0.0,

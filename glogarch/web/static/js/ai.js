@@ -515,6 +515,7 @@ function aiConvMarkdown(c) {
             m.elapsed_ms ? `${(m.elapsed_ms / 1000).toFixed(1)} s` : ''].filter(Boolean).join(' · ');
         lines.push(`## ${t('ai_md_answer')} · ${meta}`, '', _aiDemote(m.content || ''), '');
         if (m.truncated) lines.push(`> ${t('ai_truncated')}`, '');
+        if (_aiChecksText(m)) lines.push(`> ${_aiChecksText(m)}`, '');
         if ((m.calls || []).length) {
             lines.push(`### ${t('ai_calls_title')}`, '',
                 `| # | ${t('ai_md_tool')} | ${t('ai_md_query')} | ${t('ai_md_range')} | ${t('ai_md_result')} |`,
@@ -718,12 +719,36 @@ function _aiCalls(i, m) {
             ${sn.length ? `<div class="ai-call-word">${icon('filter', 12)}<span>${esc(t('ai_call_streams').replace('{s}', sn.join(', ')))}</span></div>` : ''}
             ${other ? `<div class="ai-call-args">${other}</div>` : ''}
             ${_aiCallIdentity(x)}
+            ${_aiCallWeb(x)}
             ${word ? _aiCallWord(x, word) : ''}
             ${x.link_note === 'streams_by_name' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_streams'))}</span></div>` : ''}
             ${x.link_note === 'query_cut' ? `<div class="ai-call-word text-muted">${icon('info', 12)}<span>${esc(t('ai_call_no_link_cut'))}</span></div>` : ''}
         </li>`;
     }).join('');
     return `<div class="ai-calls hidden" id="ai-calls-${i}"><div class="ai-calls-note">${icon('info', 14)}<span>${esc(t('ai_calls_note'))}</span></div><ol class="ai-call-list">${rows}</ol></div>`;
+}
+
+// whether the answer's figures were found in what Graylog returned (chat.figure_check, kept with the answer)
+function _aiChecksText(m) {
+    const f = ((m && m.checks) || {}).figures;
+    if (!f || !f.kind) return '';
+    if (f.kind === 'unmatched') return t('ai_check_unmatched').replace('{f}', (f.figures || []).join(', '));
+    return t('ai_check_' + f.kind);
+}
+
+function _aiChecks(m) {
+    const s = _aiChecksText(m);
+    return s ? `<div class="ai-truncated ai-unchecked">${icon('warning', 14)}<span>${esc(s)}</span></div>` : '';
+}
+
+// a web search: what was looked up and the pages it returned (opened in a new tab, no referrer)
+function _aiCallWeb(x) {
+    const w = x && x.web;
+    if (!w) return '';
+    const pages = (w.pages || []).filter(p => p && /^https?:\/\//.test(p.url || ''));
+    const head = `<div class="ai-call-webq">${icon('globe', 12)}<span>${esc(t('ai_call_web').replace('{q}', w.search || '').replace('{n}', formatNumber(pages.length)))}</span></div>`;
+    if (!pages.length) return head + (w.empty ? `<div class="ai-call-webq">${icon('info', 12)}<span>${esc(t('ai_call_web_empty'))}</span></div>` : '');
+    return head + `<ul class="ai-call-web">${pages.map(p => `<li><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(p.title || p.url)}</a><span class="ai-call-web-host">${esc((p.url.split('/')[2] || ''))}</span></li>`).join('')}</ul>`;
 }
 
 // a person's name searched under all their names on this site (identity/, done by jt-glogarch, not the model)
@@ -866,7 +891,7 @@ function aiRenderThread() {
         ? `<div class="ai-msg ai-msg-user"><div class="ai-bubble ai-user">${esc(m.content).replace(/\n/g, '<br>')}</div>
             <div class="ai-foot">${stopped(i) ? `<span class="ai-q-stopped">${icon('close', 12)}${esc(t('ai_q_stopped'))}</span>` : ''}${_aiActions(i, m)}${_aiTime(m.created_at)}</div></div>`
         : `<div class="ai-msg ai-msg-bot" data-mid="${esc(String(m.id || ''))}"><div class="ai-bubble ai-bot">${aiMarkdown(m.content)}${m.truncated
-            ? `<div class="ai-truncated">${icon('warning', 14)}<span>${esc(t('ai_truncated'))}</span></div>` : ''}</div>
+            ? `<div class="ai-truncated">${icon('warning', 14)}<span>${esc(t('ai_truncated'))}</span></div>` : ''}${_aiChecks(m)}</div>
             <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${typeof aiGraphsHtml === 'function' ? aiGraphsHtml(m, i) : ''}${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) + _aiChartIdeas(m) : ''}</div>`).join('')
         + (_aiUnanswered() ? `<div class="ai-unanswered">${icon('warning', 16)}<span>${esc(t(stopped(msgs.length - 1) ? 'ai_unanswered_stopped' : 'ai_unanswered'))}</span>
             <button type="button" class="btn-primary btn-sm" data-act="aiAnswerAgain">${icon('refresh', 14)} ${esc(t('ai_answer_now'))}</button></div>` : '');
@@ -1177,10 +1202,11 @@ function _aiToolElapsed() {
 
 // a tool by a name people read, the tool's own name and where it gets its data in the tooltip
 // (so the reader can tell Graylog API calls from our own tools)
-const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "network_graph", "process_tree", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking"]);
+const AI_OWN_TOOLS = new Set(["aggregate", "count_messages", "find_fields", "top_values", "sample_messages", "summarize_messages", "network_graph", "process_tree", "read_result", "archive_status", "list_security_incidents", "get_security_incident", "list_security_cases", "get_security_case", "security_risk_ranking", "web_search"]);
 function aiToolName(name) {
     const k = 'ai_tn_' + name, label = t(k) !== k ? t(k) : name;
-    const src = t(name.startsWith('ipam_') ? 'ai_tool_src_ipam' : (AI_OWN_TOOLS.has(name) ? 'ai_tool_src_own' : 'ai_tool_src_mcpg'));
+    const src = t(name.startsWith('ipam_') ? 'ai_tool_src_ipam' : name === 'web_search' ? 'ai_tool_src_web'
+        : (AI_OWN_TOOLS.has(name) ? 'ai_tool_src_own' : 'ai_tool_src_mcpg'));
     return `<span class="ai-tool-name" title="${esc(name + ' · ' + src)}">${esc(label)}</span>`;
 }
 
@@ -1333,7 +1359,7 @@ async function _aiReadStream(resp) {
                     _ai.conv.messages.push({id: obj.message_id, role: 'assistant', content: obj.answer, model: obj.model,
                         tokens: obj.tokens, elapsed_ms: obj.elapsed_ms, tools: obj.tools, calls: obj.calls || [],
                         followups: obj.followups || [], chart_ideas: obj.chart_ideas || [], llm: obj.llm,
-                        truncated: obj.truncated, created_at: new Date().toISOString()});
+                        truncated: obj.truncated, checks: obj.checks || {}, created_at: new Date().toISOString()});
                 }
                 if (obj.stopped) {
                     aiMsg(t('ai_stopped'), 'ok');
@@ -1344,7 +1370,8 @@ async function _aiReadStream(resp) {
                 }
                 else if (obj.error && !obj.answer) aiMsg(t('ai_failed') + jobNote(obj.error), 'err');
                 else if (obj.error) aiMsg(jobNote(obj.error), 'err');
-                else if ((obj.notes || []).length) aiMsg(obj.notes.filter(n => n !== 'context_over_window').map(n => t('ai_note_' + n)).join(' '), 'ok');
+                else if ((obj.notes || []).filter(n => n !== 'context_over_window' && !n.startsWith('figures_')).length)
+                    aiMsg(obj.notes.filter(n => n !== 'context_over_window' && !n.startsWith('figures_')).map(n => t('ai_note_' + n)).join(' '), 'ok');
                 if (obj.context_over) {
                     // the request was longer than the LLM server's real window: what was cut is not known
                     const o = obj.context_over;

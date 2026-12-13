@@ -475,7 +475,8 @@ CREATE TABLE IF NOT EXISTS ai_messages (
     followups       TEXT NOT NULL DEFAULT '[]',
     chart_ideas     TEXT NOT NULL DEFAULT '[]',
     llm             TEXT NOT NULL DEFAULT '',
-    stopped_at      TEXT NOT NULL DEFAULT ''
+    stopped_at      TEXT NOT NULL DEFAULT '',
+    checks          TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages (conversation_id, id);
 -- Tokens spent per UTC day, for the daily / monthly budget.
@@ -723,6 +724,10 @@ class ArchiveDB:
             # ai_messages.stopped_at: the user stopped this question before it was answered
             if existing_am and "stopped_at" not in existing_am:
                 conn.execute("ALTER TABLE ai_messages ADD COLUMN stopped_at TEXT NOT NULL DEFAULT ''")
+            # ai_messages.checks: where the answer's data came from (jt-ipam) and whether its figures were
+            # found in the tool results (1.40)
+            if existing_am and "checks" not in existing_am:
+                conn.execute("ALTER TABLE ai_messages ADD COLUMN checks TEXT NOT NULL DEFAULT '{}'")
         except Exception as e:
             log.warning("Schema migration failed (ai_messages)", error=str(e))
         # ai_conversations.pinned_at: pinned to the top of the list (1.36, at most 5)
@@ -2707,12 +2712,21 @@ class ArchiveDB:
             return {}
         marks = ",".join("?" * len(ids))
         rows = self.conn.execute(
-            f"""SELECT incident_id, verdict, confidence, created_at FROM sec_ai_analyses
+            f"""SELECT incident_id, verdict, confidence, created_at, evidence FROM sec_ai_analyses
                 WHERE id IN (SELECT MAX(id) FROM sec_ai_analyses
                              WHERE incident_id IN ({marks}) AND verdict IS NOT NULL
                              GROUP BY incident_id)""", ids).fetchall()  # nosec B608 - placeholders only, bound values
+
+        def complete(raw) -> bool:
+            # every fixed evidence query answered (risk.ai_trusted): no evidence or unreadable = not complete
+            try:
+                ev = json.loads(raw) if raw else None
+            except (TypeError, ValueError):
+                return False
+            return isinstance(ev, dict) and not ev.get("errors")
         return {r["incident_id"]: {"verdict": r["verdict"], "confidence": r["confidence"],
-                                   "created_at": r["created_at"]} for r in rows}
+                                   "created_at": r["created_at"], "evidence_complete": complete(r["evidence"])}
+                for r in rows}
 
     def security_entity_history(self, server: str, detector: str, entity: str, exclude_id: int) -> dict:
         rows = self.conn.execute(
@@ -2744,20 +2758,21 @@ class ArchiveDB:
                        tools: list | None = None, tokens: int = 0, elapsed_ms: int = 0,
                        truncated: bool = False, calls: list | None = None,
                        followups: list | None = None, llm: str = "",
-                       chart_ideas: list | None = None) -> int:
+                       chart_ideas: list | None = None, checks: dict | None = None) -> int:
         import json as _json
         now = _dt_to_str(datetime.utcnow())
         with self._lock:
             try:
                 cur = self.conn.execute(
                     "INSERT INTO ai_messages (conversation_id, role, content, model, tools, tokens, "
-                    "elapsed_ms, created_at, truncated, calls, followups, llm, chart_ideas) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "elapsed_ms, created_at, truncated, calls, followups, llm, chart_ideas, checks) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (conversation_id, role, content, model, _json.dumps(tools or []), int(tokens),
                      int(elapsed_ms), now, 1 if truncated else 0,
                      _json.dumps(calls or [], ensure_ascii=False, default=str),
                      _json.dumps([str(q) for q in (followups or [])], ensure_ascii=False), str(llm or ""),
-                     _json.dumps([str(q) for q in (chart_ideas or [])], ensure_ascii=False)))
+                     _json.dumps([str(q) for q in (chart_ideas or [])], ensure_ascii=False),
+                     _json.dumps(checks or {}, ensure_ascii=False, default=str)))
                 self.conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?",
                                   (now, conversation_id))
                 self.conn.commit()
@@ -2776,12 +2791,20 @@ class ArchiveDB:
         d = dict(r)
         msgs = self.conn.execute(
             "SELECT id, role, content, model, tools, tokens, elapsed_ms, created_at, truncated, calls, "
-            "followups, chart_ideas, llm, stopped_at FROM ai_messages WHERE conversation_id = ? ORDER BY id",
+            "followups, chart_ideas, llm, stopped_at, checks FROM ai_messages WHERE conversation_id = ? ORDER BY id",
             (conversation_id,)).fetchall()
+
+        def obj(raw):
+            try:
+                v = _json.loads(raw or "{}")
+            except ValueError:
+                return {}
+            return v if isinstance(v, dict) else {}
         d["messages"] = [{**dict(m), "tools": _json.loads(m["tools"] or "[]"),
                           "calls": _json.loads(m["calls"] or "[]"),
                           "followups": _json.loads(m["followups"] or "[]"),
-                          "chart_ideas": _json.loads(m["chart_ideas"] or "[]")} for m in msgs]
+                          "chart_ideas": _json.loads(m["chart_ideas"] or "[]"),
+                          "checks": obj(m["checks"])} for m in msgs]
         return d
 
     def ai_mark_stopped(self, message_id: int) -> None:
