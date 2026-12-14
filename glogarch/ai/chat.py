@@ -327,6 +327,15 @@ def identity_note(question: str, ctx) -> str:
     return "\n".join(lines)
 
 
+def known_benign_note(ctx) -> str:
+    """The site's own public addresses and accepted detections (security/known_benign.py), so the
+    model does not report them as threats. Not for an AI-chat-only login (jt-glogarch's own records)."""
+    if not getattr(ctx, "local_data", True) or getattr(ctx, "db", None) is None or ctx.server is None:
+        return ""
+    from glogarch.security.known_benign import chat_note
+    return chat_note(ctx.settings, ctx.db, ctx.server.name)
+
+
 def system_prompt(server: str, lang: str, now: datetime | None = None, theme: str = "light", limits: str = "") -> str:
     now = now or datetime.now(timezone.utc)
     theme = theme if theme in THEME_COLOURS else "light"
@@ -497,6 +506,9 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
     people = identity_note(question, ctx)
     if people:
         sysmsg += "\n\n" + people
+    benign = known_benign_note(ctx)
+    if benign:
+        sysmsg += "\n\n" + benign
     if any(t.name == "cve_lookup" for t in tools):
         sysmsg += "\n\n" + CVE_RULES
     if any(t.name == "web_search" for t in tools):
@@ -770,7 +782,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         answer = traditional(answer)
     followups, chart_ideas = taiwan_terms(followups, lang), taiwan_terms(chart_ideas, lang)
     earlier_text = [str(m.get("content") or "") for m in history if m.get("role") in ("user", "assistant")]
-    fig = figure_check(answer, question, calls_made, tool_texts + earlier_text) if answer else None
+    # the known-benign note is a source too: "51820" or the site's own address come from it
+    fig = figure_check(answer, question, calls_made, tool_texts + earlier_text + ([benign] if benign else [])) if answer else None
     if fig:
         notes.append("figures_" + fig["kind"])
     checks = {"sources": ["ipam"] if any(str(u).startswith("ipam_") for u in used) else []}

@@ -1,4 +1,4 @@
-# jt-glogarch v1.40.1
+# jt-glogarch v1.41.0
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.40.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.41.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -234,7 +234,7 @@ jt-glogarch が作成し、あなた自身の Graylog セッションで作成�
 
 ### 脅威インテリジェンス（v1.28.0 以降、既定では無効）
 
-既知の悪意あるアドレスの公開リスト（Spamhaus DROP、Tor の出口ノード、abuse.ch Feodo Tracker）を毎日ダウンロードします。
+既知の悪意あるアドレスの公開リスト（Spamhaus DROP の IPv4 と IPv6、Tor の出口ノード、abuse.ch Feodo Tracker。v1.41 からは CINS Army、blocklist.de、Emerging Threats の侵害ホスト、IPsum、C2IntelFeeds もページで選べます）を毎日ダウンロードします。
 送信元がリストにあるインシデントには印が付き、リスクスコアが上がり、AI 分析にも説明されます。
 
 ### Sigma ルール（v1.27.0 以降）
@@ -257,7 +257,10 @@ AI の判定、抑制ルール、そして何より分析が実際に実行さ�
 ### 抑制ルール（v1.31.0 以降）
 
 ある検出を特定の対象（またはネットワーク）について既知で許容済みとして登録します。理由と有効期限が必要です。検出は
-実行を続け、一致回数を抑制ルールに記録しますが、インシデントの作成や通知は行いません。
+実行を続け、一致回数を抑制ルールに記録しますが、インシデントの作成や通知は行いません。v1.41 からは条件（Graylog のクエリ、
+例：特定のアドレスとポート）を付けられ、一致するレコードだけを除外し、残りは通常どおり検出します。この既知の正常リストは、
+セキュリティ設定の自組織のパブリックアドレスとともに、AI チャット、定期質問、AI インシデント分析にも渡され、承認済みの通信が
+脅威として報告されないようにします。
 
 ### フィールド対応（v1.35.0 以降）
 

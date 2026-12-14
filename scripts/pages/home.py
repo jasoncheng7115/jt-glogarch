@@ -560,9 +560,9 @@ def notify_integrate():
            "外部 AI 工具可用 Graylog token 透過 <code>/mcp</code> 使用同一組唯讀工具，有頻率限制並記入稽核。",
            "外部の AI ツールは Graylog トークンで <code>/mcp</code> から同じ読み取り専用ツールを使えます（レート制限・監査あり）。")),
          ("⊕", ("Public feeds (optional)", "公開情資（選用）", "公開フィード（任意）"),
-          ("Spamhaus DROP, Tor exit nodes and abuse.ch Feodo for threat intelligence, and the SigmaHQ rule library. All off until you enable them.",
-           "威脅情資使用 Spamhaus DROP、Tor 出口節點、abuse.ch Feodo，另有 SigmaHQ 規則庫；全部預設關閉，需自行啟用。",
-           "脅威インテリジェンスに Spamhaus DROP、Tor 出口ノード、abuse.ch Feodo、さらに SigmaHQ ルールライブラリ。すべて有効にするまでオフです。"))]
+          ("Spamhaus DROP, Tor exit nodes, abuse.ch Feodo, CINS Army, blocklist.de, Emerging Threats, IPsum and C2IntelFeeds for threat intelligence, and the SigmaHQ rule library. All off until you enable them.",
+           "威脅情資使用 Spamhaus DROP、Tor 出口節點、abuse.ch Feodo、CINS Army、blocklist.de、Emerging Threats、IPsum、C2IntelFeeds，另有 SigmaHQ 規則庫；全部預設關閉，需自行啟用。",
+           "脅威インテリジェンスに Spamhaus DROP、Tor 出口ノード、abuse.ch Feodo、CINS Army、blocklist.de、Emerging Threats、IPsum、C2IntelFeeds、さらに SigmaHQ ルールライブラリ。すべて有効にするまでオフです。"))]
     integ = section("integrate", t("Works with what you already run", "和現有系統一起運作", "今ある仕組みと一緒に動く"),
                     t("Everything it talks to is listed here; nothing else is contacted.", "會連線的對象都列在這裡，不會連到其他地方。",
                       "接続先はここに挙げたものだけで、それ以外には接続しません。"),

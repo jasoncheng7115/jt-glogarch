@@ -2,6 +2,19 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.0] - 2026-12-14
+
+### Added
+- **Known-benign list: suppressions with a condition**: a suppression can now carry a condition, a Graylog query such as `source_ip:203.0.113.10 AND source_port:51820`. Only the events of the detection that match it are taken out: each run counts what is left of a finding without them, drops the finding when nothing (or less than the detection's minimum) is left, and otherwise keeps it with the remaining count and a Graylog link that shows only the remaining events. With a condition the entity may be `*`, so one entry covers a known flow whatever the IDS signature. The suppression dialog offers terms taken from the incident itself (its top source, destination and reporter values, in this site's field names) to click into the condition; the list shows each condition. A conditional suppression never closes the incident it was made from, and a failed count leaves the finding as it was. Detections that do not count events (log source went silent, new login source, unusual volume) take no condition.
+- **The site's own public addresses** (Security settings): addresses or networks of the site's own internet lines and VPN endpoints. Incidents do not count them as external.
+- **The AI is told what is known and accepted**: AI chat and scheduled questions get the site's own addresses and the suppressions in force (detection, entity, condition, reason) before the first query, with the rule to name matching activity as known and accepted instead of reporting it as a threat, while still reporting everything else from the same addresses. An AI incident analysis gets the entries that apply to that incident and how many events they already took out. A scheduled question's notification whose answer names only addresses on the list says so at the top and is still sent. AI chat only accounts do not get the list.
+- **More threat-intelligence lists**: CINS Army (addresses its sensors saw attacking), blocklist.de (addresses reported for attacks in the last 48 hours) and Emerging Threats compromised hosts, IPsum level 4 (addresses listed by at least 4 of the 30+ public lists it combines) and C2IntelFeeds (possible Cobalt Strike servers of the last 30 days) can be selected on the threat-intelligence card; they are not selected by default. IPsum combines lists that carry their own terms, and the C2IntelFeeds repository states no licence: check that their use fits your site before selecting them. Spamhaus DROP is now downloaded in its JSON form for IPv4 and IPv6 (Spamhaus will retire the text file), so a site that uses DROP also matches its IPv6 networks.
+
+### Fixed
+- **An incident older than Graylog's retention says so**: its Graylog link opened an empty search, because Graylog had already deleted those events. The incident list now reads the oldest message Graylog still holds (from its index ranges, cached for 10 minutes) and marks such incidents "Past Graylog retention", with whether the jt-glogarch archive holds that time and a link to the archive list.
+- **AI answers render nested lists and code inside list items**: a numbered list whose items held sub-lists, a fenced code block or a continuation line came out flat with the backticks shown as text. The renderer now keeps the nesting, starts a list at its own number, shows code blocks inside items and draws horizontal rules.
+- **The figure check no longer lists dates and percentages**: a short date such as `12-07 02:00` left `12`, `07` and `02` behind, and `99.8%` left `99`, all listed as figures not found in the results. Dates, times and percentages are now read as what they are.
+
 ## [1.40.1] - 2026-12-13
 
 ### Added

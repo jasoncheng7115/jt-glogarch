@@ -74,7 +74,7 @@ def arch():
     d.box(940, 326, 240, 58, "ext", L("OpenSearch or Data Node", "OpenSearch 或 Data Node", "OpenSearch または Data Node"), L("scan per shard · _bulk", "逐分片掃描・_bulk", "シャードごとの走査・_bulk"))
     d.box(940, 428, 240, 58, "ext", L("LLM servers", "LLM 伺服器", "LLM サーバー"), L("OpenAI-compatible · Claude API", "OpenAI 相容・Claude API", "OpenAI 互換・Claude API"))
     d.box(940, 530, 240, 58, "ext", L("Notification channels", "通知管道", "通知チャネル"), L("Telegram · Slack · e-mail …", "Telegram・Slack・Email…", "Telegram・Slack・メール…"))
-    d.box(940, 632, 240, 58, "ext", L("Public feeds", "公開來源", "公開フィード"), L("SigmaHQ · Spamhaus · Tor · abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch", "SigmaHQ・Spamhaus・Tor・abuse.ch"), dash=True)
+    d.box(940, 632, 240, 58, "ext", L("Public feeds", "公開來源", "公開フィード"), L("SigmaHQ · 8 address lists", "SigmaHQ・8 份位址清單", "SigmaHQ・アドレスリスト 8 種"), dash=True)
     d.box(940, 734, 240, 58, "ext", L("jt-ipam", "jt-ipam", "jt-ipam"), L("hosts, networks · read-only MCP", "主機與網段・唯讀 MCP", "ホストとネットワーク・読み取り専用 MCP"), dash=True)
     d.box(940, 836, 240, 58, "ext", L("Web search, CVE records", "網路搜尋、CVE 紀錄", "Web 検索・CVE 記録"), L("mcp_searxng · NVD · KEV · MSRC", "mcp_searxng・NVD・KEV・MSRC", "mcp_searxng・NVD・KEV・MSRC"), dash=True)
     # edges

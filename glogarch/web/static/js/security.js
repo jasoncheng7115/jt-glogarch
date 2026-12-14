@@ -184,6 +184,17 @@ async function secLoad(page) {
     secRenderPager();
 }
 
+// Graylog no longer holds this incident's events (its retention deleted them): the link finds nothing.
+// Says so, and where the archive has that time.
+function secGone(i) {
+    const g = i.graylog_gone;
+    if (!g) return '';
+    const tip = t('sec_gone_tip').replace('{t}', secUtc(g.oldest));
+    const arch = g.covers ? t('sec_gone_archived') : (g.archived ? t('sec_gone_archived_part') : t('sec_gone_not_archived'));
+    return `<div class="sec-gone fs-08" title="${esc(tip)}"><span class="sec-tag sec-tag-warn">${esc(t('sec_gone'))}</span>
+        ${g.archived ? `<a href="/archives">${esc(arch)}</a>` : `<span class="text-muted">${esc(arch)}</span>`}</div>`;
+}
+
 function secRow(i) {
     const ext = i.external === 1 ? ` <span class="sec-tag">${esc(t('sec_external'))}</span>`
         : (i.external === 0 ? ` <span class="sec-tag sec-tag-int">${esc(t('sec_internal'))}</span>` : '');
@@ -194,7 +205,8 @@ function secRow(i) {
         `<button type="button" class="btn-sm btn-secondary sec-ic" data-act="${act}" data-args="${esc(JSON.stringify(args))}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon(ic, 15)}${extra}</button>`;
     const acts = [];
     if (/^https?:\/\//.test(i.graylog_url || '')) {
-        acts.push(`<a class="btn-sm btn-secondary sec-ic" href="${esc(i.graylog_url)}" target="_blank" rel="noopener noreferrer" title="${esc(t('sec_open_graylog'))}" aria-label="${esc(t('sec_open_graylog'))}">${icon('search', 15)}</a>`);
+        const gtip = i.graylog_gone ? `${t('sec_open_graylog')} — ${t('sec_gone_tip').replace('{t}', secUtc(i.graylog_gone.oldest))}` : t('sec_open_graylog');
+        acts.push(`<a class="btn-sm btn-secondary sec-ic${i.graylog_gone ? ' sec-ic-gone' : ''}" href="${esc(i.graylog_url)}" target="_blank" rel="noopener noreferrer" title="${esc(gtip)}" aria-label="${esc(gtip)}">${icon('search', 15)}</a>`);
     } else acts.push('<span class="sec-ic-gap"></span>');
     const ai = _sec.data && _sec.data.ai;
     if (ai && ai.analysis_enabled) {
@@ -218,7 +230,7 @@ function secRow(i) {
         <td class="sec-entity"><code>${esc(i.entity)}</code>${ext}${isNew}${assetTag(i.asset)}${typeof ipamTag === 'function' ? ipamTag((i.metrics || {}).ipam) : ''}${typeof personTag === 'function' ? personTag((i.metrics || {}).person) : ''}${tiTags(i.threat_intel)}<div class="text-muted fs-08">${esc(i.entity_field)}</div>${(i.cases || []).map(c => `<button type="button" class="case-badge" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}">${icon('log', 12)} #${esc(String(c.id))} ${esc(t('case_st_' + c.status))}</button>`).join('')}</td>
         <td>${secStats(i.metrics)}<div class="text-muted fs-08">${esc(t('sec_peak').replace('{n}', formatNumber(i.peak_count)))} · ${esc(t('sec_runs').replace('{n}', formatNumber(i.runs)))}</div></td>
         <td>${secDT(i.first_seen)}</td>
-        <td>${secDT(i.last_seen)}</td>
+        <td>${secDT(i.last_seen)}${secGone(i)}</td>
         <td class="sec-status"><span class="sec-st sec-st-${esc(i.status)}">${esc(t('sec_st_' + i.status))}</span>${by}</td>
         <td class="sec-actions"><div class="sec-acts"><span class="sec-ics">${acts.join('')}</span><span class="sec-tbs sec-tbs-${words.length}">${words.join('')}</span></div></td>
     </tr>`;
@@ -474,6 +486,8 @@ function secRenderSettings() {
                 ${fld(t('sec_s_exclude'), `<input type="text" id="sec-s-exclude" value="${esc(s.exclude_query)}" placeholder="${esc(t('sec_exclude_ph'))}">`, 'sec-set-wide')}
                 ${fld(t('sec_s_internal_domains'), `<input type="text" id="sec-s-intdom" maxlength="1000" value="${esc((s.internal_domains || []).join(', '))}" placeholder="corp.example, corp.local">
                     <div class="sec-set-note">${esc(t('sec_s_internal_domains_note'))}</div>`, 'sec-set-wide')}
+                ${fld(t('sec_s_own_addresses'), `<input type="text" id="sec-s-own" maxlength="4000" value="${esc((s.own_addresses || []).join(', '))}" placeholder="203.0.113.10, 198.51.100.0/24">
+                    <div class="sec-set-note">${esc(t('sec_s_own_addresses_note'))}</div>`, 'sec-set-wide')}
             </div>`)}
         ${group(t('sec_grp_ai'), t(aiOn ? 'sec_s_ai_note' : 'sec_s_ai_off'), `${sw('sec-s-ai-auto', s.ai_auto, t('sec_s_ai_auto'))}
             <div class="sec-set-grid">
@@ -575,6 +589,7 @@ async function secSaveSettings() {
         retention_days: n('sec-s-retention'),
         exclude_query: v('sec-s-exclude'),
         internal_domains: String(v('sec-s-intdom') || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^\.+|\.+$/g, '')).filter(Boolean),
+        own_addresses: String(v('sec-s-own') || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean),
         ai_auto: document.getElementById('sec-s-ai-auto').checked,
         ai_auto_min_severity: v('sec-s-ai-min'),
         ai_auto_max_per_run: n('sec-s-ai-max'),

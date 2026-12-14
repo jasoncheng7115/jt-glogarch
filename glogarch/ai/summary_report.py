@@ -332,8 +332,11 @@ async def _ask(cfg, messages: list[dict], phase=None) -> llm.Reply:
 
 # --- checking the text against the sources --------------------------------------
 
-_DATEISH = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?Z?|\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}/\d{1,2}")
-_NUM = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w])|(?<![\w.,])\d{2,}(?:\.\d+)?(?![\w%])")
+# dates and times, also a short month-day ("12-07 02:00"): their parts are not figures
+_DATEISH = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?Z?|\d{1,2}:\d{2}(?::\d{2})?"
+                      r"|\d{1,2}/\d{1,2}|(?<![\w-])(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?![\w-])")
+# a percentage is a ratio the model works out, not a figure to find: "99.8%" must not leave "99" behind
+_NUM = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w%])(?!\.\d)|(?<![\w.,])\d{2,}(?:\.\d+)?(?![\w%])(?!\.\d)")
 # an address may end a sentence ("... at 198.51.100.200."): a full stop not followed by a digit ends it too
 _ADDR = re.compile(r"(?<![\w.:])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)|(?<![\w:])[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")
 

@@ -55,6 +55,58 @@ def _graylog_search_url(settings, server_name: str, query: str, first: str, last
     return f"{base}/search?{q}"
 
 
+_KEPT_FROM: dict[str, tuple[float, str | None]] = {}
+_KEPT_TTL = 600          # seconds an answer is kept
+_KEPT_FAIL_TTL = 120     # a failed read is tried again sooner
+
+
+def _oldest_kept(settings, server: str) -> str | None:
+    """The oldest message time Graylog still holds for `server` (`_dt_to_str` form), from its index
+    ranges (no search; Graylog's own event index sets and the not yet calculated ranges left out).
+    None when unknown: then nothing is claimed. Cached per server."""
+    import time as _time
+    hit = _KEPT_FROM.get(server)
+    if hit and _time.monotonic() - hit[0] < (_KEPT_TTL if hit[1] else _KEPT_FAIL_TTL):
+        return hit[1]
+    oldest = None
+    try:
+        import httpx
+        from glogarch.core.database import _dt_to_str
+        from glogarch.graylog.maintenance import is_graylog_internal_prefix
+        srv = settings.get_server(server or None)
+        auth = ((srv.auth_token, "token") if srv.auth_token
+                else (srv.username, srv.password) if srv.username and srv.password else None)
+        r = httpx.get(srv.url.rstrip("/") + "/api/system/indices/ranges", auth=auth, verify=srv.verify_ssl,
+                      headers={"Accept": "application/json", "X-Requested-By": "glogarch"}, timeout=5.0)
+        r.raise_for_status()
+        begins = []
+        for rg in r.json().get("ranges") or []:
+            name, b = str(rg.get("index_name") or ""), str(rg.get("begin") or "")
+            if not b or b.startswith("1970-") or is_graylog_internal_prefix(name.rsplit("_", 1)[0]):
+                continue
+            begins.append(datetime.fromisoformat(b.replace("Z", "+00:00")))
+        if begins:
+            oldest = _dt_to_str(min(begins))
+    except Exception as e:
+        log.warning("Graylog index ranges not read", server=server, error=str(e)[:200])
+    _KEPT_FROM[server] = (_time.monotonic(), oldest)
+    return oldest
+
+
+def _mark_gone(request: Request, rows: list[dict]) -> None:
+    """`graylog_gone` on incidents whose last event is older than anything Graylog still holds: its
+    link finds nothing. Says where the archive holds that time instead (archives_for)."""
+    settings, db = _settings(request), _db(request)
+    from glogarch.security.case_evidence import archives_for
+    for r in rows:
+        last = r.get("last_seen")
+        oldest = _oldest_kept(settings, r.get("server", "")) if last else None
+        if not oldest or str(last) >= oldest:
+            continue
+        a = archives_for(db, r.get("server", ""), {"from": r.get("first_seen"), "to": last}, limit=1)
+        r["graylog_gone"] = {"oldest": oldest, "archived": bool(a.get("count")), "covers": bool(a.get("covers"))}
+
+
 def _with_link(request: Request, inc: dict) -> dict:
     inc["graylog_url"] = _graylog_search_url(_settings(request), inc.get("server", ""),
                                              inc.get("query", ""), inc.get("first_seen"),
@@ -63,6 +115,12 @@ def _with_link(request: Request, inc: dict) -> dict:
     inc["attack"] = techniques_for(inc.get("detector", ""), inc.get("entity", ""), m.get("sigma_tags"))
     if str(inc.get("detector", "")).startswith("sigma:"):
         inc["detector_title"] = "Sigma: " + str(m.get("sigma_title") or inc["detector"])
+    if isinstance(m.get("context"), dict) and m["context"]:
+        # the context keys are GIM names; a condition must name this site's fields (1.41)
+        from glogarch.security.fieldmap import FieldMap
+        fm = FieldMap.from_config(getattr(_settings(request).security, "field_map", None))
+        ids = inc.get("detector") == "ids_alert_passed"
+        inc["context_fields"] = {k: fm.field(k, ids) for k in m["context"]}
     return inc
 
 
@@ -109,6 +167,10 @@ def list_incidents(request: Request, status: str = "", severity: str = "", detec
         r["ai"] = verdicts.get(r["id"])
         r["cases"] = cases.get(r["id"], [])
         r["ai_running"] = r["id"] in _analysing
+    try:
+        _mark_gone(request, rows)
+    except Exception as e:      # a hint only
+        log.warning("Retention hint skipped", error=str(e)[:200])
     return {"incidents": [_with_link(request, r) for r in rows], "total": total}
 
 
@@ -1376,6 +1438,11 @@ async def save_settings(request: Request):
         if d and re.fullmatch(r"[a-z0-9][a-z0-9.\-]{0,252}", d) and d not in doms:
             doms.append(d)
     new.internal_domains = doms[:50]
+    from glogarch.security.known_benign import normalize_own
+    try:
+        new.own_addresses = normalize_own(new.own_addresses)
+    except ValueError as e:
+        return JSONResponse({"error": f"Own addresses: {e}"}, status_code=400)
     new.digest_cron = (new.digest_cron or "").strip() or old.digest_cron
     from glogarch.security.digest import digest_cron_problem
     if digest_cron_problem(new.digest_cron):
@@ -1505,7 +1572,9 @@ def list_suppressions(request: Request):
 
 @router.post("/security/suppressions")
 async def add_suppression(request: Request):
-    from glogarch.security.suppress import DAYS_MAX, MAX_REASON, SuppressionError, normalize_entity
+    from glogarch.security.suppress import (
+        DAYS_MAX, MAX_REASON, NO_CONDITION, SuppressionError, normalize_condition, normalize_entity,
+    )
     body = await request.json() or {}
     db = _db(request)
     settings = _settings(request)
@@ -1517,8 +1586,14 @@ async def add_suppression(request: Request):
         return JSONResponse({"error": "Unknown server"}, status_code=400)
     try:
         entity = normalize_entity(str(body.get("entity") or ""))
+        condition = normalize_condition(body.get("condition"))
     except SuppressionError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    if entity == "*" and not condition:
+        return JSONResponse({"error": "Every entity (*) needs a condition"}, status_code=400)
+    if condition and detector in NO_CONDITION:
+        return JSONResponse({"error": "This detection does not count events; it cannot take a condition"},
+                            status_code=400)
     reason = str(body.get("reason") or "").strip()
     if not reason:
         return JSONResponse({"error": "A reason is required"}, status_code=400)
@@ -1533,13 +1608,15 @@ async def add_suppression(request: Request):
     user = request.session.get("username", "")
     expires = datetime.utcnow() + timedelta(days=days) if days else None
     sid, created = db.add_suppression(server=server, detector=detector, entity=entity, reason=reason,
-                                      username=user, expires_at=expires)
+                                      username=user, expires_at=expires, condition=condition)
     _audit(request, "security_suppression_added",
            f"id={sid} server={server or '*'} detector={detector} entity={entity} days={days or 'never'} "
-           f"reason={reason[:120]}")
+           f"condition={condition[:200] or '-'} reason={reason[:120]}")
     closed = None
     iid = body.get("incident_id")
-    if body.get("close_incident") is True and isinstance(iid, int) and not isinstance(iid, bool):
+    # a condition covers only part of an incident's events: the next run decides what is left
+    if (body.get("close_incident") is True and not condition and isinstance(iid, int)
+            and not isinstance(iid, bool)):
         # only an incident this suppression covers (its server, detection and entity):
         # the id comes from the page and could name any incident
         from glogarch.security.suppress import Suppressor

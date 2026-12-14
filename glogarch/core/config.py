@@ -303,6 +303,9 @@ class SecurityConfig(BaseModel):
     retention_days: int = 180
     exclude_query: str = ""          # Lucene, applied to every detector
     internal_domains: list[str] = Field(default_factory=list)   # host names under these (and single-label names) are internal (1.39)
+    # The site's own public addresses or networks (1.41): not external in incidents, and named to the AI
+    # (chat, scheduled questions, incident analysis) as this site's own, like the known-benign suppressions.
+    own_addresses: list[str] = Field(default_factory=list)
     # Per detector: {"enabled": bool, "min_count": int, "exclude": str}
     detectors: dict[str, dict] = Field(default_factory=dict)
     # Where this site's logs keep what the built-in detectors read (added 1.35,

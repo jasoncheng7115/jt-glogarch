@@ -24,7 +24,7 @@ from glogarch.security.context import add_context
 from glogarch.security.engine import run_detectors
 from glogarch.security.fieldmap import FieldMap
 from glogarch.security.graylog_fetch import make_fetch, make_pair_fetch
-from glogarch.security.suppress import apply_suppressions
+from glogarch.security.suppress import apply_conditions, split_suppressions
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security")
@@ -100,6 +100,16 @@ def _tag_people(db, server_name: str, findings: list[dict]) -> None:
             "fields": sorted({i["field"] for i in ids})[:10]}
 
 
+def _min_count_for(cfg, sigma_rules):
+    """detector id -> the minimum a finding needs (the site's setting, else the detection's default;
+    a Sigma rule's threshold)."""
+    from glogarch.security.detectors import DETECTORS
+    mins = {d.id: int((cfg.detectors.get(d.id) or {}).get("min_count") or d.min_count) for d in DETECTORS}
+    for r in sigma_rules or []:
+        mins[f"sigma:{r['id']}"] = max(1, int(r.get("threshold") or 1))
+    return lambda det: mins.get(det, 1)
+
+
 def _ipam_nets(settings, db):
     """The site's own space: jt-ipam's subnets (internal even when public) when that use is on, and
     security.internal_domains for host names. None when neither is set."""
@@ -111,9 +121,11 @@ def _ipam_nets(settings, db):
     except Exception as e:   # a broken cache must not stop the analysis
         log.warning("jt-ipam networks not read", error=str(e))
     doms = list(getattr(settings.security, "internal_domains", None) or [])
-    if nets is None and not doms:
+    from glogarch.security.known_benign import own_networks
+    own = own_networks(settings)     # the site's own public addresses (1.41) are not external
+    if nets is None and not doms and not own:
         return None
-    return InternalSpace(nets or [], doms)
+    return InternalSpace([*(nets or []), *own], doms)
 
 
 async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
@@ -174,7 +186,17 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
         db.record_volumes(server.name, [(f, k, n * rate) for f, k, n in res.volumes], now.replace(minute=0, second=0))
     suppressed = 0
     try:
-        findings, hits = apply_suppressions(findings, server.name, db.list_suppressions(), now)
+        findings, hits, pending = split_suppressions(findings, server.name, db.list_suppressions(), now)
+        if pending:
+            # conditional suppressions (1.41): one count per finding of what is left without the
+            # known-benign events; a failed count keeps the finding as it was
+            async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
+                findings, more, n = await apply_conditions(
+                    make_fetch(client), findings, pending, t_from.replace(tzinfo=timezone.utc),
+                    now.replace(tzinfo=timezone.utc), _min_count_for(cfg, rules), res.errors)
+            res.queries += n
+            for rid, k in more.items():
+                hits[rid] = hits.get(rid, 0) + k
         db.record_suppression_hits(hits, now)
         suppressed = sum(hits.values())
     except Exception as e:   # a broken suppression list must not stop the analysis

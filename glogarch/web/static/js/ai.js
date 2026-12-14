@@ -55,17 +55,36 @@ function _aiCells(row) {
     return out.map(c => c.trim());
 }
 
+// a list item line: indent, marker, the text after it
+const _AI_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const _aiIndent = l => l.match(/^\s*/)[0].replace(/\t/g, '    ').length;
+// drop up to n columns of leading spaces (a tab counts 4)
+function _aiDedent(l, n) {
+    let k = 0, w = 0;
+    while (k < l.length && w < n && (l[k] === ' ' || l[k] === '\t')) { w += l[k] === '\t' ? 4 : 1; k++; }
+    return l.slice(k);
+}
+
 function aiMarkdown(src) {
-    const lines = esc(src || '').split('\n');
+    return _aiBlocks(esc(src || '').split('\n'), 0);
+}
+
+// Block parser. Models write lists the way people do: numbered steps with indented bullets and code
+// blocks under them, blank lines between the steps. Each item's indented lines are parsed again as its own
+// blocks, so a nested list stays nested, a numbered list keeps its numbers (ol start) across blank lines
+// and a ``` block inside an item is a code block, not text.
+function _aiBlocks(lines, depth) {
     const out = [];
     let i = 0;
     while (i < lines.length) {
         const ln = lines[i];
-        if (/^```/.test(ln)) {
-            const lang = (ln.slice(3).trim().match(/^[A-Za-z0-9_+-]{1,20}/) || [''])[0].toLowerCase();
+        const fence = ln.match(/^(\s*)```/);
+        if (fence) {
+            const ind = fence[1].length;
+            const lang = (ln.trim().slice(3).trim().match(/^[A-Za-z0-9_+-]{1,20}/) || [''])[0].toLowerCase();
             const buf = [];
             i++;
-            while (i < lines.length && !/^```/.test(lines[i])) { buf.push(lines[i]); i++; }
+            while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(_aiDedent(lines[i], ind)); i++; }
             i++;
             out.push(`<pre class="ai-code"${lang ? ` data-lang="${lang}"` : ''}><code>${buf.join('\n')}</code></pre>`);
             continue;
@@ -91,29 +110,87 @@ function aiMarkdown(src) {
                 + `<tbody>${rows.map(r => `<tr>${r.map((c, k) => `<td${cls(k)}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
             continue;
         }
-        const h = ln.match(/^(#{1,3})\s+(.*)$/);
-        if (h) { out.push(`<h${h[1].length + 2} class="ai-h">${_aiInline(h[2])}</h${h[1].length + 2}>`); i++; continue; }
-        if (/^\s*([-*]|\d+\.)\s+/.test(ln)) {
-            const ordered = /^\s*\d+\./.test(ln);
-            const items = [];
-            while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
-                items.push(_aiInline(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, '')));
-                i++;
-            }
-            const tag = ordered ? 'ol' : 'ul';
-            out.push(`<${tag}>${items.map(x => `<li>${x}</li>`).join('')}</${tag}>`);
+        const h = ln.match(/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
+        if (h) {
+            const lv = Math.min(6, h[1].length + 2);
+            out.push(`<h${lv} class="ai-h">${_aiInline(h[2])}</h${lv}>`);
+            i++;
             continue;
         }
+        if (_AI_ITEM.test(ln) && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(ln)) {
+            const r = _aiList(lines, i, depth);
+            out.push(r.html);
+            i = r.next;
+            continue;
+        }
+        if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(ln)) { out.push('<hr class="ai-hr">'); i++; continue; }
         if (!ln.trim()) { i++; continue; }
         const para = [];
-        while (i < lines.length && lines[i].trim() && !/^```|^#{1,3}\s|^\s*([-*]|\d+\.)\s+|^\s*\|/.test(lines[i])) {
-            para.push(_aiInline(lines[i]));
+        while (i < lines.length && lines[i].trim() && !/^\s*```|^\s{0,3}#{1,6}\s|^\s*\||^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(lines[i]) && !_AI_ITEM.test(lines[i])) {
+            para.push(_aiInline(lines[i].trim()));
             i++;
         }
         if (para.length) out.push(`<p>${para.join('<br>')}</p>`);
         else { out.push(`<p>${_aiInline(ln)}</p>`); i++; }
     }
     return out.join('');
+}
+
+// One list from lines[i]: items with the same indent and the same kind (numbered or not). An item owns
+// every following line indented deeper than its marker, blank lines between them, and a plain line right
+// after its text (a wrapped sentence). Nesting deeper than 8 levels is flattened (a runaway answer).
+function _aiList(lines, i, depth) {
+    const first = lines[i].match(_AI_ITEM);
+    const ind = _aiIndent(lines[i]);
+    const ordered = /\d/.test(first[2]);
+    const items = [];
+    while (i < lines.length) {
+        const m = lines[i].match(_AI_ITEM);
+        if (!m || _aiIndent(lines[i]) !== ind || /\d/.test(m[2]) !== ordered) break;
+        const cind = ind + m[2].length + 1;
+        const body = [m[3]];
+        i++;
+        let inFence = false;
+        while (i < lines.length) {
+            const l = lines[i];
+            if (inFence) {
+                body.push(_aiDedent(l, cind));
+                if (/^\s*```/.test(l)) inFence = false;
+                i++;
+                continue;
+            }
+            if (!l.trim()) {
+                // a blank line stays in the item only when the item goes on after it
+                let j = i + 1;
+                while (j < lines.length && !lines[j].trim()) j++;
+                if (j < lines.length && _aiIndent(lines[j]) > ind) { body.push(''); i++; continue; }
+                break;
+            }
+            const deeper = _aiIndent(l) > ind;
+            const lazy = !deeper && body[body.length - 1].trim() !== '' && !_AI_ITEM.test(l)
+                && !/^\s*```|^\s{0,3}#{1,6}\s|^\s*\|/.test(l);
+            if (!deeper && !lazy) break;
+            if (/^\s*```/.test(l)) inFence = true;
+            body.push(deeper ? _aiDedent(l, Math.min(cind, _aiIndent(l))) : l.trim());
+            i++;
+        }
+        items.push(body);
+        // blank lines between two items of this list do not end it
+        let j = i;
+        while (j < lines.length && !lines[j].trim()) j++;
+        const nx = j < lines.length && lines[j].match(_AI_ITEM);
+        if (nx && _aiIndent(lines[j]) === ind && /\d/.test(nx[2]) === ordered) i = j;
+        else break;
+    }
+    const html = items.map(b => {
+        let x = depth < 8 ? _aiBlocks(b, depth + 1) : `<p>${b.filter(s => s.trim()).map(s => _aiInline(s.trim())).join('<br>')}</p>`;
+        // the item's own first sentence is not a separate paragraph
+        x = x.replace(/^<p>([\s\S]*?)<\/p>/, '$1');
+        return `<li>${x}</li>`;
+    }).join('');
+    const n = parseInt(first[2], 10);
+    const tag = ordered ? 'ol' : 'ul';
+    return { html: `<${tag}${ordered && n !== 1 ? ` start="${n}"` : ''}>${html}</${tag}>`, next: i };
 }
 
 // ---- Page -------------------------------------------------------------------------

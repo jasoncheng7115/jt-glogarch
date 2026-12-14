@@ -444,6 +444,7 @@ CREATE TABLE IF NOT EXISTS sec_suppressions (
     expires_at  TEXT,
     hits        INTEGER NOT NULL DEFAULT 0,
     last_hit_at TEXT,
+    condition   TEXT NOT NULL DEFAULT '',   -- 1.41: only the events matching this Graylog query
     UNIQUE (server, detector, entity)
 );
 
@@ -704,6 +705,13 @@ class ArchiveDB:
                 conn.execute("ALTER TABLE sec_sigma_rules ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
         except Exception as e:
             log.warning("Schema migration failed (sec_sigma_rules.origin)", error=str(e))
+        # sec_suppressions.condition (1.41): a Graylog query fragment; '' = the whole finding (as before)
+        try:
+            existing_sup = {row[1] for row in conn.execute("PRAGMA table_info(sec_suppressions)").fetchall()}
+            if existing_sup and "condition" not in existing_sup:
+                conn.execute("ALTER TABLE sec_suppressions ADD COLUMN condition TEXT NOT NULL DEFAULT ''")
+        except Exception as e:
+            log.warning("Schema migration failed (sec_suppressions.condition)", error=str(e))
         # ai_messages.truncated: the answer still stopped at the length limit
         try:
             existing_am = {row[1] for row in conn.execute("PRAGMA table_info(ai_messages)").fetchall()}
@@ -2159,9 +2167,9 @@ class ArchiveDB:
             "SELECT * FROM sec_suppressions ORDER BY id DESC")]
 
     def add_suppression(self, *, server: str, detector: str, entity: str, reason: str,
-                        username: str, expires_at: datetime | None) -> tuple[int, bool]:
+                        username: str, expires_at: datetime | None, condition: str = "") -> tuple[int, bool]:
         """(id, created). The same server/detection/entity again replaces the
-        reason and expiry and keeps the counters."""
+        reason, expiry and condition, and keeps the counters."""
         now = _dt_to_str(datetime.utcnow())
         exp = _dt_to_str(expires_at) if expires_at else None
         with self._lock:
@@ -2170,12 +2178,14 @@ class ArchiveDB:
                                         "AND entity = ?", (server, detector, entity)).fetchone()
                 if row:
                     self.conn.execute("UPDATE sec_suppressions SET reason = ?, expires_at = ?, created_by = ?, "
-                                      "created_at = ? WHERE id = ?", (reason, exp, username, now, row[0]))
+                                      "created_at = ?, condition = ? WHERE id = ?",
+                                      (reason, exp, username, now, condition, row[0]))
                     self.conn.commit()
                     return row[0], False
                 cur = self.conn.execute(
                     "INSERT INTO sec_suppressions (server, detector, entity, reason, created_by, created_at, "
-                    "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (server, detector, entity, reason, username, now, exp))
+                    "expires_at, condition) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (server, detector, entity, reason, username, now, exp, condition))
                 self.conn.commit()
                 return cur.lastrowid, True
             except Exception:

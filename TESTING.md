@@ -1825,6 +1825,14 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] By hand at ~1436 px, light and dark: sidebar, dashboard, archives (date picker open and set), security incidents (tags), op-audit both tabs (tiles), reports (loading row, Verify button); an AI summary PDF from a conversation with an HTML dashboard (blocks, none cut), and a timeline of events, of counts and of from-to rows.
 - [ ] Pages: `python3 scripts/pages/build.py` prints no LINT; the label/line overlap check is clean in all three languages.
 
+### Known-benign list, retention hint, threat-intel feeds (v1.41.0)
+
+- [ ] `tests/test_known_benign.py`: a condition is checked before it is stored (match-all, unbalanced, leading wildcard, control characters, length); conditional rules wait for a count while unconditional ones drop; what a condition leaves decides the finding (nothing left = dropped, some left = kept with that count, its query narrowed and `metrics.known_benign`, a failed count keeps the finding unchanged); at most `MAX_CONDITION_CHECKS` counts per run; an old database gets `sec_suppressions.condition` and keeps its rows; own addresses are canonical, too-wide ones refused, and are not external in incidents; the chat note lists own addresses and rules in force (not another server's, not expired; not for AI chat only logins); an incident analysis gets `incident.known_benign`; a scheduled answer naming only known addresses is labelled and still sent; the API refuses `*` without a condition and a condition on a detection that does not count events, and never closes an incident through a conditional rule; the runner applies the conditions and counts the hits.
+- [ ] `tests/test_incident_retention_hint.py`: Graylog's oldest kept message comes from its index ranges (event index sets and uncalculated ranges left out, cached, unknown = no hint); an incident whose last event is older is marked `graylog_gone` with what the archive holds; Graylog down = the list as before.
+- [ ] `tests/test_threat_intel.py`: Spamhaus DROP as JSON lines for IPv4 and IPv6 in one feed (both files must arrive), the new feeds offered but not selected by default, every feed has its description in three languages.
+- [ ] By hand on .36: suppress an IDS incident with a condition picked from its own suggestions (`source_ip` + port), Run now, check the incident disappears or shows the remaining count; the Graylog link of an incident older than Graylog's retention shows the hint; tick a new threat-intel list, Download now, check its count.
+- [ ] Real model on .36: with own addresses set, ask AI chat about the IDS alerts of the last day; the answer names the own traffic as known, not as an infection.
+
 ## Upgrade Compatibility Test (mandatory)
 
     REPO=/path/to/git-clone bash scripts/upgrade-compat-test.sh [version ...]

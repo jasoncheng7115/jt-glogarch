@@ -2363,6 +2363,8 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .sec-fm-none { margin-top: 6px; font-size: 0.85em; color: var(--warning); }
 .sec-fm-err { color: var(--danger); font-size: 0.9em; margin-top: 6px; }
 .sec-tag.sec-tag-warn { color: var(--warning); border-color: var(--warning); }
+.sec-gone { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.sec-ic.sec-ic-gone { opacity: .55; }
 .sec-fm .sec-save-row { gap: 8px; flex-wrap: wrap; }
 .sec-fm-import { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .sec-fm-import input[type="file"] { display: none; }
@@ -2673,6 +2675,11 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-supp > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .sec-supp .sup-reason { max-width: 360px; overflow-wrap: anywhere; }
 .sec-supp tr.sup-expired td { opacity: .6; }
+.sec-supp .sup-cond { margin-top: 2px; max-width: 360px; overflow-wrap: anywhere; }
+.sup-sugg { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.sup-sugg .btn-sm { padding: 2px 6px; max-width: 100%; }
+.sup-sugg code { white-space: normal; overflow-wrap: anywhere; font-size: .78rem; }
+#sup-cond { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; width: 100%; }
 
 /* Weekly security summary preview (1.32) */
 .sec-dg-preview { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85em; margin-top: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); }
@@ -2768,6 +2775,9 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .ai-bot > :last-child { margin-bottom: 0; }
 .ai-bot ul, .ai-bot ol { margin: 0 0 10px 22px; }
 .ai-bot li { margin: 2px 0; }
+.ai-bot hr.ai-hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.ai-bot li > ul, .ai-bot li > ol { margin-bottom: 2px; }
+.ai-bot li > pre.ai-code { margin: 6px 0; }
 .ai-bot .table-wrap { margin: 6px 0 12px; }
 .ai-bot .ai-table { margin: 0; box-shadow: none; }
 .ai-bot .ai-table th, .ai-bot .ai-table td { padding: 6px 12px; }

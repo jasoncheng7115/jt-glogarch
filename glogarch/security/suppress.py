@@ -12,10 +12,20 @@ Matching: the detection id exactly, or `*` for every detection; the entity
 exactly, or a network (CIDR) that contains an address entity; the server
 exactly, or blank for every server. Networks wider than MIN_PREFIX are refused:
 one entry must not be able to silence half the internet.
+
+Conditions (1.41): a suppression may carry a Graylog query fragment (`condition`). It then
+covers only the events of the finding that match it: one more count of the finding's own
+query with `AND NOT (condition)` tells what is left. Nothing left (below the detection's
+minimum) = the finding is dropped as before; something left = the finding stays with that
+count, its query narrowed to what is left, and `metrics.known_benign` saying how many events
+the site's known-benign list took out. A conditional suppression may name every entity
+(`*`): "this port and this address, whatever the signature". A failed count keeps the finding
+as it was: an error never hides an incident.
 """
 from __future__ import annotations
 
 import ipaddress
+import re
 from datetime import datetime
 
 from glogarch.utils.logging import get_logger
@@ -25,7 +35,12 @@ log = get_logger("security.suppress")
 MIN_PREFIX = {4: 16, 6: 32}
 MAX_ENTITY = 512
 MAX_REASON = 500
+MAX_CONDITION = 1000
 DAYS_MAX = 3650
+MAX_CONDITION_CHECKS = 50       # extra counts per run (one per finding a condition applies to)
+# detections whose finding is not a count of events matching its query (silence, a new
+# login source, a volume compared with its history): a condition cannot be applied to them
+NO_CONDITION = ("source_silent", "account_new_source", "volume_anomaly")
 
 
 class SuppressionError(ValueError):
@@ -87,19 +102,62 @@ def normalize_entity(value: str) -> str:
     return str(net)
 
 
+_LEADING_WILDCARD = re.compile(r"(?:^|[\s(:])[*?][^\s)]")
+_MATCH_ALL = re.compile(r"^[\s()]*(?:\*|\*:\*)?[\s()]*$")
+
+
+def normalize_condition(value) -> str:
+    """The stored form of a condition: stripped; "" = none. Raises SuppressionError for what
+    Graylog would refuse or what would take out every event (an empty or match-all query)."""
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    if len(v) > MAX_CONDITION:
+        raise SuppressionError(f"The condition is longer than {MAX_CONDITION} characters")
+    if any(ord(c) < 32 for c in v):
+        raise SuppressionError("The condition contains a control character")
+    if _MATCH_ALL.match(v):
+        raise SuppressionError("The condition matches every event; remove it or name the events")
+    depth, quoted, esc = 0, False, False
+    for c in v:
+        if esc:
+            esc = False
+        elif c == "\\":
+            esc = True
+        elif c == '"':
+            quoted = not quoted
+        elif not quoted and c == "(":
+            depth += 1
+        elif not quoted and c == ")":
+            depth -= 1
+            if depth < 0:
+                break
+    if quoted or depth != 0 or esc:
+        raise SuppressionError("The condition has unbalanced quotes or parentheses")
+    if _LEADING_WILDCARD.search(re.sub(r'"(?:[^"\\]|\\.)*"', '""', v)):
+        raise SuppressionError("Graylog refuses a term that starts with * or ? in the condition")
+    return v
+
+
 def _active(rule: dict, now_s: str) -> bool:
     exp = rule.get("expires_at")
     return not exp or exp > now_s
 
 
 class Suppressor:
+    """`match` = the unconditional rule that drops a finding; `conditions` = the conditional
+    rules that apply to it, as [(id, condition)]."""
     def __init__(self, rules: list[dict], now_s: str):
         self.exact: dict[tuple[str, str, str], int] = {}
         self.nets: list[tuple[str, str, ipaddress._BaseNetwork, int]] = []
+        self.cond: list[dict] = []
         for r in rules:
             if not _active(r, now_s):
                 continue
             ent = r["entity"]
+            if (r.get("condition") or "").strip():
+                self.cond.append(r)
+                continue
             net = _network(ent)
             if net is False or (net is not None and net.version == 6 and net.overlaps(_MAPPED)
                                 and not net.subnet_of(_MAPPED)):
@@ -133,19 +191,99 @@ class Suppressor:
                     return rid
         return None
 
+    def conditions(self, server: str, detector: str, entity: str) -> list[tuple[int, str]]:
+        out = []
+        for r in self.cond:
+            if r["server"] not in (server, "") or r["detector"] not in (detector, "*"):
+                continue
+            if r["entity"] == "*" or _entity_covers(r["entity"], entity):
+                out.append((r["id"], r["condition"].strip()))
+        return out
+
+
+def _entity_covers(rule_entity: str, entity: str) -> bool:
+    """A rule's entity (a value, or a network) covers a finding's entity."""
+    key = entity_key(entity)
+    net = _network(rule_entity)
+    if net is None:
+        return entity_key(rule_entity) == key
+    if net is False:
+        return False
+    if net.version == 6 and net.subnet_of(_MAPPED):
+        net = ipaddress.ip_network(f"{net.network_address.ipv4_mapped}/{net.prefixlen - 96}")
+    if net.prefixlen < MIN_PREFIX[net.version]:
+        return False
+    try:
+        ip = ipaddress.ip_address(key)
+    except ValueError:
+        return False
+    return ip.version == net.version and ip in net
+
+
+def split_suppressions(findings: list[dict], server: str, rules: list[dict], now: datetime
+                       ) -> tuple[list[dict], dict[int, int], list[tuple[int, list[tuple[int, str]]]]]:
+    """(findings that stay, {suppression id: findings dropped}, [(index in the kept list,
+    [(id, condition)])] for the kept findings that conditional suppressions apply to)."""
+    from glogarch.core.database import _dt_to_str
+    if not rules:
+        return findings, {}, []
+    sup = Suppressor(rules, _dt_to_str(now))
+    kept, hits, pending = [], {}, []
+    for f in findings:
+        rid = sup.match(server, f["detector"], str(f["entity"]))
+        if rid is not None:
+            hits[rid] = hits.get(rid, 0) + 1
+            continue
+        kept.append(f)
+        if f["detector"] not in NO_CONDITION:
+            conds = sup.conditions(server, f["detector"], str(f["entity"]))
+            if conds:
+                pending.append((len(kept) - 1, conds))
+    return kept, hits, pending
+
 
 def apply_suppressions(findings: list[dict], server: str, rules: list[dict],
                        now: datetime) -> tuple[list[dict], dict[int, int]]:
-    """(findings that stay, {suppression id: findings dropped})."""
-    from glogarch.core.database import _dt_to_str
-    if not rules:
-        return findings, {}
-    sup = Suppressor(rules, _dt_to_str(now))
-    kept, hits = [], {}
-    for f in findings:
-        rid = sup.match(server, f["detector"], str(f["entity"]))
-        if rid is None:
-            kept.append(f)
-        else:
-            hits[rid] = hits.get(rid, 0) + 1
+    """(findings that stay, {suppression id: findings dropped}); conditional suppressions are
+    left to apply_conditions (they need a Graylog count)."""
+    kept, hits, _ = split_suppressions(findings, server, rules, now)
     return kept, hits
+
+
+async def apply_conditions(fetch, kept: list[dict], pending, time_from, time_to, min_count,
+                           errors: list[str]) -> tuple[list[dict], dict[int, int], int]:
+    """Counts what is left of each finding once its conditional suppressions take their events out
+    (`fetch` as in engine.run_detectors; `min_count(detector)` = the detection's minimum).
+    Returns (findings that stay, {suppression id: findings it acted on}, Graylog queries made)."""
+    from glogarch.security.engine import build_query
+    drop: set[int] = set()
+    hits: dict[int, int] = {}
+    queries = 0
+    for n, (i, conds) in enumerate(pending):
+        if n >= MAX_CONDITION_CHECKS:
+            errors.append(f"known-benign conditions: only the first {MAX_CONDITION_CHECKS} findings were checked")
+            break
+        f = kept[i]
+        m = f.get("metrics") or {}
+        if "count" not in m:
+            continue
+        narrowed = build_query(f["query"], *[c for _, c in conds])
+        try:
+            queries += 1
+            rows = await fetch(narrowed, f["entity_field"], (("count", None),), time_from, time_to, 10)
+        except Exception as e:      # the finding stays as it was
+            errors.append(f"known-benign condition {f['detector']}/{f['entity']}: {str(e)[:200]}")
+            continue
+        left = sum(int(r.get("count") or 0) for r in rows)
+        total = int(m.get("count") or 0)
+        if left >= total:
+            continue                 # the conditions took nothing out
+        for rid, _ in conds:
+            hits[rid] = hits.get(rid, 0) + 1
+        if left < max(1, int(min_count(f["detector"]) or 1)):
+            drop.add(i)
+            continue
+        f["metrics"] = {**m, "count": left,
+                        "known_benign": {"excluded": total - left, "rules": [rid for rid, _ in conds]}}
+        f["query"] = narrowed
+    return [f for i, f in enumerate(kept) if i not in drop], hits, queries

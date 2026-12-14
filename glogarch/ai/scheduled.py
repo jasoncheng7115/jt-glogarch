@@ -29,6 +29,10 @@ _T = {
     "pdf": {"en": "Summary PDF e-mailed to {n} recipient(s).", "zh-TW": "摘要 PDF 已寄給 {n} 位收件者。",
             "ja": "要約 PDF を {n} 件の宛先に送信しました。"},
     "more": {"en": "(continued in the conversation)", "zh-TW": "（完整內容請開啟對話）", "ja": "（続きは会話で確認してください）"},
+    "known": {"en": "ℹ️ Every address this answer names is on the known-benign list (the site's own addresses or "
+                    "accepted suppressions).",
+              "zh-TW": "ℹ️ 這次回答提到的位址都在已知正常清單內（自家位址或已接受的抑制規則）。",
+              "ja": "ℹ️ この回答に出てくるアドレスはすべて既知の正常リスト（自組織のアドレスまたは承認済みの抑制ルール）にあります。"},
     "problem": {"en": "Scheduled question not completed", "zh-TW": "定期問答未完成", "ja": "定期質問が完了しませんでした"},
     "unchecked": {"en": "The answer was not sent as a result because it could not be checked against Graylog:",
                   "zh-TW": "這次的回答無法用 Graylog 的查詢結果核對，所以沒有當成結果送出：",
@@ -217,7 +221,7 @@ async def _run(settings, db, sched: dict, source: str, out: dict) -> None:
             await asyncio.to_thread(_email_pdf, settings, recipients, f"{sched['name']} ({stamp})", data, pdf_name, lang)
             out["mailed"] = len(recipients)
     if sched.get("notify"):
-        out["notified"] = await _notify(settings, sched, cid, res["answer"], out["mailed"])
+        out["notified"] = await _notify(settings, sched, cid, res["answer"], out["mailed"], db=db, server=srv.name)
     out["status"] = "ok"
     log.info("Scheduled question finished", schedule=sched["name"], conversation=cid, pdf=pdf_name,
              mailed=out["mailed"], notified=out["notified"])
@@ -279,12 +283,28 @@ async def _summary_pdf(settings, db, ctx, cid: int, user: str, lang: str, cfg, n
     return _reports_dir(settings) / fname, fname
 
 
-async def _notify(settings, sched: dict, cid: int, answer: str, mailed: int) -> int:
+def _answer_known(settings, db, server: str, answer: str) -> bool:
+    """Every address the answer names is the site's own or on an accepted suppression (1.41): the
+    notification says so at the top, and is still sent."""
+    if db is None:
+        return False
+    try:
+        from glogarch.ai.summary_report import _addrs
+        from glogarch.security.known_benign import answer_is_known
+        return answer_is_known(settings, db, server, _addrs(answer or ""))
+    except Exception as e:
+        log.warning("Known-benign check of a scheduled answer skipped", error=str(e)[:200])
+        return False
+
+
+async def _notify(settings, sched: dict, cid: int, answer: str, mailed: int, *, db=None, server: str = "") -> int:
     from glogarch.notify.sender import _link, deliver_to_channels
     nl = getattr(settings.notify, "language", "en") or "en"
     L = {k: v.get(nl, v["en"]) for k, v in _T.items()}
     text, cut = excerpt(answer)
     lines = [text]
+    if _answer_known(settings, db, server, answer):
+        lines.insert(0, L["known"])
     if cut:
         lines.append(L["more"])
     if mailed:
