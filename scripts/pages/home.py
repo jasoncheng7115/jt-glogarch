@@ -496,7 +496,7 @@ PACKS = [("Apache HTTP Server", "Apache HTTP Server", "Apache HTTP Server"), ("B
          ("PCAP packet analysis", "PCAP 封包分析", "PCAP パケット分析"), ("Proxmox VE", "Proxmox VE", "Proxmox VE"),
          ("QNAP NAS", "QNAP NAS", "QNAP NAS"), ("SQL Server", "SQL Server", "SQL Server"), ("Synology NAS", "Synology NAS", "Synology NAS"),
          ("UCS domain controller", "UCS 網域控制站", "UCS ドメインコントローラー"), ("UniFi", "UniFi", "UniFi"),
-         ("Wazuh", "Wazuh", "Wazuh"),
+         ("VMware vCenter", "VMware vCenter", "VMware vCenter"), ("Wazuh", "Wazuh", "Wazuh"),
          ("Windows Active Directory", "Windows Active Directory", "Windows Active Directory"),
          ("Windows logon events", "Windows 登入事件", "Windows ログオンイベント")]
 

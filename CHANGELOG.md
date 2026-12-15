@@ -2,6 +2,11 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.3] - 2026-12-15
+
+### Added
+- **VMware vCenter content pack (rev 2) in the Jason Tools library**. Revision 1 only searched for phrases and alerted on every successful login. Revision 2 parses what a vCenter Server Appliance forwards over syslog: the vpxd event stream (including events split into several parts), the SSO audit log and vCenter's own services. Logins and logouts with source address and client, wrong user names or passwords, SSO logins, SSH sessions on ESXi hosts, VM power, reconfiguration, creation, removal, migration and console tickets, ESXi host connection and maintenance mode, alarms, permission and role changes, SSO account and group changes and VAMI authorization. Six-tab dashboard; alerts for repeated login failures, permission or role changes, lost ESXi host connections and SSO account or group changes. Formats follow the vSphere documentation and public vCenter syslog samples; the pack has not yet been checked against a live vCenter, and its guide says so.
+
 ## [1.41.2] - 2026-12-15
 
 ### Added

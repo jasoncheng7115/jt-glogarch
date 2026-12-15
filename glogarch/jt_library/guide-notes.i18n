@@ -1,701 +1,748 @@
 {
- "389eff60-13d3-5c05-8922-7d0450d8755b": {
-  "summary": {
-   "en": "Apache web access dashboard.",
-   "zh-TW": "Apache 網站存取看板",
-   "ja": "Apache Web アクセスのダッシュボードです。"
+  "5dab21c6-3571-5eda-910f-135e7234cd98": {
+    "summary": {
+      "en": "Parses BIND 9 (named) records into fields: queries, upstream resolution failures, denied queries, zone transfers and dynamic updates, rate limiting, zone loads and transfers, rndc commands. A dashboard with five tabs and four alerts.",
+      "zh-TW": "把 BIND 9（named）的記錄拆成欄位：查詢、上游解析失敗、查詢/區域傳送/動態更新被拒、速率限制、區域載入與傳送、rndc 指令。看板 5 個分頁，附 4 條告警。",
+      "ja": "BIND 9（named）のレコードをフィールドに分解します。クエリ、上流での名前解決の失敗、拒否されたクエリ・ゾーン転送・動的更新、レート制限、ゾーンの読み込みと転送、rndc コマンド。5 タブのダッシュボードと 4 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: named logs to the local syslog and rsyslog forwards the named records in RFC 5424 format",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：named 寫入本機 syslog，由 rsyslog 以 RFC 5424 格式轉送 named 的記錄",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：named がローカルの syslog に書き込み、rsyslog が named のレコードを RFC 5424 形式で転送します"
+    },
+    "verify": "parsed_by:bind-dns",
+    "notes": {
+      "en": [
+        "named: add `querylog yes;` to options, and a logging block with `channel to_syslog { syslog daemon; severity info; };` sending the categories default, queries, security, xfer-out, xfer-in, update, update-security, rate-limit, lame-servers and resolver to it. Then run `named-checkconf && rndc reconfig`. Denied queries and zone transfers are logged under security, denied updates under update-security; rate limiting is logged only when `rate-limit { … };` is configured.",
+        "rsyslog: create `/etc/rsyslog.d/90-graylog-bind.conf` with `if $programname == \"named\" then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") if $msg contains \" query: \" then stop }`, then `rsyslogd -N1 && systemctl restart rsyslog`. The stop keeps the query records out of the local `/var/log/syslog`. Measured on Debian 12 with BIND 9.18.",
+        "Query records are large in volume: one UCS domain controller wrote about 930,000 a day (measured). Without querylog, denied queries, rate limiting, resolution failures and zone transfers are still logged.",
+        "On a UCS domain controller the bind configuration is generated from UCR templates: edit the template, not `/etc/bind/named.conf` (see the notes of the UCS domain controller pack).",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "named：在 options 加 `querylog yes;`，再加 logging 區塊：`channel to_syslog { syslog daemon; severity info; };`，並把 default、queries、security、xfer-out、xfer-in、update、update-security、rate-limit、lame-servers、resolver 這些 category 送到它。完成後執行 `named-checkconf && rndc reconfig`。查詢與區域傳送被拒記在 security，動態更新被拒記在 update-security；速率限制要設了 `rate-limit { … };` 才會記錄。",
+        "rsyslog：新增 `/etc/rsyslog.d/90-graylog-bind.conf`，內容 `if $programname == \"named\" then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") if $msg contains \" query: \" then stop }`，再執行 `rsyslogd -N1 && systemctl restart rsyslog`。stop 讓查詢記錄不再寫入本機 `/var/log/syslog`。已在 Debian 12 的 BIND 9.18 實測。",
+        "查詢記錄量很大：實測一台 UCS 網域控制站一天約 93 萬筆。不開 querylog 時，查詢被拒、速率限制、解析失敗與區域傳送照樣會記錄。",
+        "UCS 網域控制站的 bind 設定由 UCR 範本產生：要改範本，不要改 `/etc/bind/named.conf`（見「UCS 網域控制站」套件的說明）。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "named：options に `querylog yes;` を追加し、logging ブロックで `channel to_syslog { syslog daemon; severity info; };` を定義して、default、queries、security、xfer-out、xfer-in、update、update-security、rate-limit、lame-servers、resolver の各 category をそこへ送ります。その後 `named-checkconf && rndc reconfig` を実行します。拒否されたクエリとゾーン転送は security、拒否された動的更新は update-security に記録されます。レート制限は `rate-limit { … };` を設定した場合だけ記録されます。",
+        "rsyslog：`/etc/rsyslog.d/90-graylog-bind.conf` を作成し、`if $programname == \"named\" then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") if $msg contains \" query: \" then stop }` と書いてから `rsyslogd -N1 && systemctl restart rsyslog` を実行します。stop によりクエリのレコードはローカルの `/var/log/syslog` に書き込まれません。Debian 12 の BIND 9.18 で確認済みです。",
+        "クエリのレコードは量が多く、UCS ドメインコントローラー 1 台で 1 日約 93 万件でした（実測）。querylog を有効にしなくても、拒否されたクエリ、レート制限、名前解決の失敗、ゾーン転送は記録されます。",
+        "UCS ドメインコントローラーの bind 設定は UCR テンプレートから生成されます。`/etc/bind/named.conf` ではなくテンプレートを編集してください（「UCS ドメインコントローラー」パックの説明を参照）。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    }
   },
-  "collect": {
-   "en": "GELF",
-   "zh-TW": "GELF",
-   "ja": "GELF"
+  "3b503e57-987e-4fbe-9ccf-86788833dbad": {
+    "summary": {
+      "en": "Traffic dashboard using Graylog's NetFlow fields. No pipelines are involved.",
+      "zh-TW": "使用 Graylog NetFlow 欄位的流量看板，不需要管線。",
+      "ja": "Graylog の NetFlow フィールドを使うトラフィックダッシュボードです。パイプラインは使いません。"
+    },
+    "collect": {
+      "en": "Graylog's NetFlow UDP input",
+      "zh-TW": "Graylog 的 NetFlow UDP Input",
+      "ja": "Graylog の NetFlow UDP Input"
+    },
+    "verify": "_exists_:nf_version",
+    "notes": {
+      "en": [
+        "If nothing arrives, check which interfaces the device exports. OPNsense listening only on an idle WAN sends nothing."
+      ],
+      "zh-TW": [
+        "如果收不到資料，請確認設備匯出的是哪些介面。OPNsense 只監聽沒有流量的 WAN 時不會送出任何資料。"
+      ],
+      "ja": [
+        "データが届かない場合は、機器がエクスポートするインターフェースを確認してください。OPNsense が通信のない WAN だけを監視していると何も送信されません。"
+      ]
+    }
   },
-  "upgrade": {
-   "en": [
-    "Revision 2 changes only the dashboard's owner field to admin (revision 1 carried the account name of the person who built it). Widgets and searches are the same; there is no need to upgrade an installed revision 1."
-   ],
-   "zh-TW": [
-    "第 2 版只把看板的擁有者欄位改為 admin（第 1 版帶著建立者的帳號名稱）。widget 與查詢都相同，已安裝第 1 版的不必升級。"
-   ],
-   "ja": [
-    "リビジョン 2 ではダッシュボードの所有者フィールドを admin に変更しただけです（リビジョン 1 には作成者のアカウント名が入っていました）。ウィジェットと検索は同じで、リビジョン 1 をインストール済みであればアップグレードは不要です。"
-   ]
+  "5f35bba9-8003-5b30-9d17-f4a6761e5edc": {
+    "summary": {
+      "en": "Parses Univention Corporate Server domain controller records into fields: OpenLDAP (slapd) connections, binds, searches and errors, Kerberos connections, the UCS admin diary (who created, changed or removed users, groups and DNS records), directory change records and Univention service errors. A dashboard with four tabs and three alerts.",
+      "zh-TW": "把 Univention Corporate Server 網域控制站的記錄拆成欄位：OpenLDAP（slapd）的連線、繫結、搜尋與錯誤，Kerberos 連線，UCS 管理記錄（Admin Diary）（誰新增、修改、刪除了使用者、群組、DNS 記錄），目錄異動記錄，Univention 服務錯誤。看板 4 個分頁，附 3 條告警。",
+      "ja": "Univention Corporate Server のドメインコントローラーのレコードをフィールドに分解します。OpenLDAP（slapd）の接続、バインド、検索、エラー、Kerberos の接続、UCS 管理日誌（誰がユーザー、グループ、DNS レコードを作成・変更・削除したか）、ディレクトリ変更レコード、Univention サービスのエラー。4 タブのダッシュボードと 3 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: the domain controller's rsyslog forwards the records of slapd, kadmind, krb5kdc, kpasswdd, ADMINDIARY, directory_logger, univention-* (and named for the BIND DNS pack) in RFC 5424 format",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：由網域控制站的 rsyslog 以 RFC 5424 格式轉送 slapd、kadmind、krb5kdc、kpasswdd、ADMINDIARY、directory_logger、univention-*（以及給「BIND DNS」套件的 named）的記錄",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：ドメインコントローラーの rsyslog が slapd、kadmind、krb5kdc、kpasswdd、ADMINDIARY、directory_logger、univention-*（「BIND DNS」パック用の named も）のレコードを RFC 5424 形式で転送します"
+    },
+    "verify": "parsed_by:ucs",
+    "notes": {
+      "en": [
+        "Do not edit `/etc/rsyslog.conf`: on UCS it is generated from a UCR template and ucr commit or an upgrade overwrites it. Create `/etc/rsyslog.d/90-graylog-ucs.conf` with `if ($programname == \"slapd\" or $programname == \"kadmind\" or $programname == \"krb5kdc\" or $programname == \"kpasswdd\" or $programname == \"ADMINDIARY\" or $programname == \"directory_logger\" or $programname startswith \"univention-\" or $programname == \"named\") then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") }`, then `rsyslogd -N1 && systemctl restart rsyslog`. Add sshd and sudo to the condition for the Linux login pack. RFC 5424 keeps long program names whole (the traditional format cuts them to 32 characters). Measured with rsyslog 8.2302.",
+        "LDAP log level: slapd must log at stats (256) for connections, binds, searches and results: `ucr set ldap/debug/level=256`, then `systemctl restart slapd`. The UCS 5.2 domain controller this pack was checked against runs at 256 and writes about 540,000 slapd records a day. The value is a bit mask; Univention notes that very high levels can make slapd time out at start.",
+        "DNS queries on UCS: the bind configuration is generated from UCR templates. `ucr get dns/backend` tells the template: samba4 is `/etc/univention/templates/files/etc/bind/named.conf.samba4`, ldap is `named.conf.proxy`. Back up the template, add `querylog yes;` to options, and in logging add `channel querylog { syslog daemon; severity info; };` and `category queries { querylog; };`. Then `ucr commit /etc/bind/named.conf.samba4` (or .proxy), `named-checkconf` and `systemctl restart bind9`. Do not send the queries to default_syslog: UCS defines it with severity dynamic, which follows dns/debug/level. This is the setting of the UCS 5.2 domain controller the pack was checked against, about 930,000 queries a day. Check `rndc status` afterwards: one report on the Univention forum had rndc fail with the ldap backend.",
+        "The admin diary (ADMINDIARY) needs Admin Diary installed (packages univention-admin-diary-backend and univention-admin-diary-client); it passes its events through rsyslog, so the forwarding above sends them too. Directory change records (directory_logger) need the Directory Logger (package univention-directory-logger). Check with `dpkg -l | grep -E \"admin-diary|directory-logger\"`; without them those dashboard tabs stay empty.",
+        "slapd result lines carry no source address or account, so the bind failure alert groups by host. To find who it was, match the connection number (vendor_ldap_conn) of the failed result to the ACCEPT (source address) and BIND (account) records of the same connection.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "不要改 `/etc/rsyslog.conf`：UCS 上它由 UCR 範本產生，ucr commit 或升級會覆蓋。新增 `/etc/rsyslog.d/90-graylog-ucs.conf`，內容 `if ($programname == \"slapd\" or $programname == \"kadmind\" or $programname == \"krb5kdc\" or $programname == \"kpasswdd\" or $programname == \"ADMINDIARY\" or $programname == \"directory_logger\" or $programname startswith \"univention-\" or $programname == \"named\") then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") }`，再執行 `rsyslogd -N1 && systemctl restart rsyslog`。要給「Linux 登入」套件時，在條件裡加上 sshd、sudo。RFC 5424 不會把長程式名截斷（傳統格式截成 32 字元）。已用 rsyslog 8.2302 實測。",
+        "LDAP 記錄等級：slapd 要開到 stats（256）才會記下連線、繫結、搜尋與結果：`ucr set ldap/debug/level=256`，再 `systemctl restart slapd`。對照的 UCS 5.2 網域控制站就是 256，一天約 54 萬筆 slapd 記錄。值是位元遮罩，Univention 說明等級過高可能讓 slapd 啟動逾時。",
+        "UCS 的 DNS 查詢記錄：bind 設定由 UCR 範本產生。`ucr get dns/backend` 決定範本：samba4 是 `/etc/univention/templates/files/etc/bind/named.conf.samba4`，ldap 是 `named.conf.proxy`。先備份範本，在 options 加 `querylog yes;`，在 logging 加 `channel querylog { syslog daemon; severity info; };` 與 `category queries { querylog; };`，再 `ucr commit /etc/bind/named.conf.samba4`（或 .proxy）、`named-checkconf`、`systemctl restart bind9`。不要把查詢送到 default_syslog：UCS 把它設成 severity dynamic，會跟著 dns/debug/level 變。這就是對照的 UCS 5.2 網域控制站實際的設定，一天約 93 萬筆查詢。完成後確認 `rndc status` 正常：Univention 論壇有一則 ldap 後端改完 rndc 連不上的回報。",
+        "管理記錄（ADMINDIARY）要安裝 Admin Diary（套件 univention-admin-diary-backend、univention-admin-diary-client）；它經 rsyslog 傳遞事件，上面的轉送會一併送出。目錄異動記錄（directory_logger）要安裝 Directory Logger（套件 univention-directory-logger）。用 `dpkg -l | grep -E \"admin-diary|directory-logger\"` 檢查；沒有安裝時，看板的那些分頁會是空的。",
+        "slapd 的結果行沒有來源位址與帳號，所以繫結失敗告警依主機分組。要找是誰，用失敗結果的連線編號（vendor_ldap_conn）對到同一連線的 ACCEPT（來源位址）與 BIND（帳戶）記錄。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "`/etc/rsyslog.conf` は編集しないでください。UCS では UCR テンプレートから生成され、ucr commit やアップグレードで上書きされます。`/etc/rsyslog.d/90-graylog-ucs.conf` を作成し、`if ($programname == \"slapd\" or $programname == \"kadmind\" or $programname == \"krb5kdc\" or $programname == \"kpasswdd\" or $programname == \"ADMINDIARY\" or $programname == \"directory_logger\" or $programname startswith \"univention-\" or $programname == \"named\") then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") }` と書いてから `rsyslogd -N1 && systemctl restart rsyslog` を実行します。「Linux ログイン」パック用には条件に sshd と sudo を追加します。RFC 5424 では長いプログラム名が切り詰められません（従来形式では 32 文字に切られます）。rsyslog 8.2302 で確認済みです。",
+        "LDAP のログレベル：接続、バインド、検索、結果を記録するには slapd を stats（256）にする必要があります。`ucr set ldap/debug/level=256` の後、`systemctl restart slapd` を実行します。照合した UCS 5.2 のドメインコントローラーは 256 で、1 日約 54 万件の slapd レコードを出力しています。値はビットマスクで、Univention によると高すぎるレベルでは slapd の起動がタイムアウトすることがあります。",
+        "UCS の DNS クエリ：bind の設定は UCR テンプレートから生成されます。`ucr get dns/backend` でテンプレートが決まります。samba4 は `/etc/univention/templates/files/etc/bind/named.conf.samba4`、ldap は `named.conf.proxy` です。テンプレートをバックアップし、options に `querylog yes;`、logging に `channel querylog { syslog daemon; severity info; };` と `category queries { querylog; };` を追加してから、`ucr commit /etc/bind/named.conf.samba4`（または .proxy）、`named-checkconf`、`systemctl restart bind9` を実行します。クエリを default_syslog に送らないでください。UCS では severity dynamic と定義されており、dns/debug/level に従って変わります。これは照合した UCS 5.2 のドメインコントローラーの実際の設定で、1 日約 93 万件のクエリがあります。その後 `rndc status` を確認してください。Univention のフォーラムに ldap バックエンドで rndc が接続できなくなったという報告があります。",
+        "管理日誌（ADMINDIARY）には Admin Diary（パッケージ univention-admin-diary-backend と univention-admin-diary-client）が必要です。イベントは rsyslog を経由するため、上記の転送で一緒に送られます。ディレクトリ変更レコード（directory_logger）には Directory Logger（パッケージ univention-directory-logger）が必要です。`dpkg -l | grep -E \"admin-diary|directory-logger\"` で確認してください。インストールしていない場合、ダッシュボードの該当タブは空になります。",
+        "slapd の結果行には送信元アドレスもアカウントもないため、バインド失敗のアラートはホストごとにまとめます。誰かを調べるには、失敗した結果の接続番号（vendor_ldap_conn）を、同じ接続の ACCEPT（送信元アドレス）と BIND（アカウント）のレコードと照合してください。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    }
+  },
+  "389eff60-13d3-5c05-8922-7d0450d8755b": {
+    "summary": {
+      "en": "Apache web access dashboard.",
+      "zh-TW": "Apache 網站存取看板",
+      "ja": "Apache Web アクセスのダッシュボードです。"
+    },
+    "collect": {
+      "en": "GELF",
+      "zh-TW": "GELF",
+      "ja": "GELF"
+    },
+    "upgrade": {
+      "en": [
+        "Revision 2 changes only the dashboard's owner field to admin (revision 1 carried the account name of the person who built it). Widgets and searches are the same; there is no need to upgrade an installed revision 1."
+      ],
+      "zh-TW": [
+        "第 2 版只把看板的擁有者欄位改為 admin（第 1 版帶著建立者的帳號名稱）。widget 與查詢都相同，已安裝第 1 版的不必升級。"
+      ],
+      "ja": [
+        "リビジョン 2 ではダッシュボードの所有者フィールドを admin に変更しただけです（リビジョン 1 には作成者のアカウント名が入っていました）。ウィジェットと検索は同じで、リビジョン 1 をインストール済みであればアップグレードは不要です。"
+      ]
+    }
+  },
+  "b795dbac-6e2c-53db-8131-6b0debd42696": {
+    "summary": {
+      "en": "FortiADC load balancing and DNS dashboard.",
+      "zh-TW": "FortiADC 負載平衡與 DNS 看板",
+      "ja": "FortiADC の負荷分散と DNS のダッシュボードです。"
+    },
+    "collect": {
+      "en": "Raw or Syslog over UDP",
+      "zh-TW": "Raw/Syslog UDP",
+      "ja": "Raw/Syslog UDP"
+    },
+    "notes": {
+      "en": [
+        "Built from an older dashboard and not yet checked against this product's real logs here. If your field names differ, some widgets stay empty.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "這套看板由舊版看板整理而成，尚未用這項產品的真實記錄驗證。如果您的欄位名稱不同，部分 widget 會沒有資料。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "以前のダッシュボードから作成したもので、この製品の実際のログではまだ検証していません。フィールド名が異なる場合、一部のウィジェットは空のままになります。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
+  },
+  "96e2c84c-e15e-56f5-9633-e46f7f29e70a": {
+    "summary": {
+      "en": "FortiWAN traffic dashboard.",
+      "zh-TW": "FortiWAN 流量看板",
+      "ja": "FortiWAN のトラフィックダッシュボードです。"
+    },
+    "collect": {
+      "en": "Raw UDP",
+      "zh-TW": "Raw UDP",
+      "ja": "Raw UDP"
+    },
+    "notes": {
+      "en": [
+        "Built from an older dashboard and not yet checked against this product's real logs here. If your field names differ, some widgets stay empty.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
+        "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
+      ],
+      "zh-TW": [
+        "這套看板由舊版看板整理而成，尚未用這項產品的真實記錄驗證。如果您的欄位名稱不同，部分 widget 會沒有資料。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
+        "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
+      ],
+      "ja": [
+        "以前のダッシュボードから作成したもので、この製品の実際のログではまだ検証していません。フィールド名が異なる場合、一部のウィジェットは空のままになります。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
+        "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
+  },
+  "82f6923a-a9d2-5e37-97ea-68042a0ea18a": {
+    "summary": {
+      "en": "Hyper-V and failover cluster events: cluster resource failures (1069) and roles that fail to come online (1205), VM power and storage events, and errors and warnings of VMMS, Worker, the virtual switch and the hypervisor, with a 4-tab dashboard and two alerts.",
+      "zh-TW": "Hyper-V 與容錯移轉叢集事件：叢集資源失敗（1069）與角色上線失敗（1205）、VM 開關機與儲存事件，以及 VMMS、Worker、虛擬交換器、Hypervisor 的錯誤與警告，看板 4 個分頁並附 2 條告警。",
+      "ja": "Hyper-V とフェールオーバークラスターのイベント：クラスターリソースの失敗（1069）とオンラインにできないロール（1205）、VM の電源とストレージのイベント、VMMS、Worker、仮想スイッチ、ハイパーバイザーのエラーと警告。4 タブのダッシュボードと 2 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "GELF (Windows event logs): NXLog im_msvistalog to a GELF input, like the Windows logon and Windows Active Directory packs; include the channels System, Microsoft-Windows-Hyper-V-* (Admin, Operational) and Microsoft-Windows-FailoverClustering/Operational",
+      "zh-TW": "GELF（Windows 事件記錄）：NXLog im_msvistalog 送到 GELF Input，與「Windows 登入事件」「Windows Active Directory」套件相同；查詢的頻道需包含 System、Microsoft-Windows-Hyper-V-*（Admin、Operational）與 Microsoft-Windows-FailoverClustering/Operational",
+      "ja": "GELF（Windows イベントログ）：NXLog im_msvistalog から GELF Input へ送ります。「Windows 登入事件」「Windows Active Directory」パックと同じ方法です。チャネル System、Microsoft-Windows-Hyper-V-*（Admin、Operational）、Microsoft-Windows-FailoverClustering/Operational を含めてください"
+    },
+    "verify": "parsed_by:hyper-v",
+    "notes": {
+      "en": [
+        "Field names are the ones NXLog sends (EventID, SourceName, Severity, ResourceName, ResourceGroup, AccountName). The pipeline only claims the Hyper-V and failover cluster events and writes vendor_hyperv_component; it does not split any text.",
+        "The VM power and storage widgets keep the event IDs of the dashboard this pack came from (32774, 32769, 16000, 16400, 12300, 16060, 18160) and search every event source; the other widgets group by event source and event ID.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "欄位名稱是 NXLog 送出的名稱（EventID、SourceName、Severity、ResourceName、ResourceGroup、AccountName）。管線只認領 Hyper-V 與容錯移轉叢集的事件並寫入 vendor_hyperv_component，不拆任何文字。",
+        "VM 開關機與儲存的 widget 沿用原看板的事件 ID（32774、32769、16000、16400、12300、16060、18160），查詢所有事件來源；其他 widget 依事件來源與事件 ID 統計。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "フィールド名は NXLog が送る名前です（EventID、SourceName、Severity、ResourceName、ResourceGroup、AccountName）。パイプラインは Hyper-V とフェールオーバークラスターのイベントを取得して vendor_hyperv_component を書き込むだけで、テキストは分解しません。",
+        "VM の電源とストレージのウィジェットは、元のダッシュボードのイベント ID（32774、32769、16000、16400、12300、16060、18160）を使い、すべてのイベントソースを検索します。他のウィジェットはイベントソースとイベント ID で集計します。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 2 adds a small pipeline that claims Hyper-V and failover cluster events, rebuilds the dashboard into four tabs (the cluster and VM widgets of revision 1 are kept, the two duplicate copies removed) and adds two alerts. Uninstall revision 1 first."
+      ],
+      "zh-TW": [
+        "第 2 版加上一個小管線認領 Hyper-V 與容錯移轉叢集的事件，看板重整為 4 個分頁（保留第 1 版的叢集與 VM widget，移除兩個重複的副本），並加上 2 條告警。請先解除安裝第 1 版。"
+      ],
+      "ja": [
+        "リビジョン 2 では Hyper-V とフェールオーバークラスターのイベントを取得する小さなパイプラインを追加し、ダッシュボードを 4 タブに整理し（リビジョン 1 のクラスターと VM のウィジェットは残し、重複した 2 つのコピーを削除）、2 つのアラートを追加しました。先にリビジョン 1 をアンインストールしてください。"
+      ]
+    }
+  },
+  "bda93f40-2569-5f76-b65f-1c6657d8db16": {
+    "summary": {
+      "en": "Parses IIS W3C access logs: method, URL and query, status and substatus, Win32 status, time taken, client address, authenticated user, User-Agent, referrer and an optional X-Forwarded-For, with a 5-tab dashboard and two alerts.",
+      "zh-TW": "解析 IIS W3C 存取記錄：方法、網址與查詢字串、狀態碼與子狀態碼、Win32 狀態碼、處理時間、用戶端 IP、已驗證帳號、User-Agent、參照網址與選用的 X-Forwarded-For，看板 5 個分頁並附 2 條告警。",
+      "ja": "IIS の W3C アクセスログを解析します：メソッド、URL とクエリ、ステータスとサブステータス、Win32 ステータス、処理時間、クライアントアドレス、認証済みユーザー、User-Agent、参照元、任意の X-Forwarded-For。5 タブのダッシュボードと 2 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "NXLog reads the W3C files (C:\\inetpub\\logs\\LogFiles\\W3SVC*\\u_ex*.log, dropping lines that start with #) and sends them to a Syslog UDP input (for example 30514) or a GELF input; Graylog Sidecar with Filebeat to a Beats input also works",
+      "zh-TW": "NXLog 讀 W3C 記錄檔（C:\\inetpub\\logs\\LogFiles\\W3SVC*\\u_ex*.log，略過 # 開頭的行）後送到 Syslog UDP Input（例如 30514）或 GELF Input；也可用 Graylog Sidecar + Filebeat 送到 Beats Input",
+      "ja": "NXLog で W3C ファイル（C:\\inetpub\\logs\\LogFiles\\W3SVC*\\u_ex*.log、# で始まる行は除外）を読み、Syslog UDP Input（例えば 30514）または GELF Input に送ります。Graylog Sidecar と Filebeat で Beats Input に送ることもできます"
+    },
+    "verify": "parsed_by:iis",
+    "notes": {
+      "en": [
+        "The pack expects IIS's default W3C fields in their default order (date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken), optionally followed by one custom field X-Forwarded-For. A site whose field selection or order was changed is not parsed.",
+        "The record time is the W3C line's own time (IIS writes UTC), so records forwarded late still land at the right time.",
+        "Tested with standard W3C lines in the default format; not yet checked against a live IIS server here. The alert thresholds are starting points; adjust them to your traffic.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "套件依 IIS 預設的 W3C 欄位與順序（date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken），後面可以多一個自訂欄位 X-Forwarded-For。改過欄位選擇或順序的網站不會被解析。",
+        "記錄時間以 W3C 記錄行本身的時間為準（IIS 寫的是 UTC），晚送到的記錄也會落在正確的時間。",
+        "已用預設格式的標準 W3C 記錄行測試，尚未接上實際的 IIS 伺服器驗證。告警門檻只是起始值，請依網站流量調整。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "このパックは IIS 既定の W3C フィールドと既定の順序（date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken）を前提とし、その後にカスタムフィールド X-Forwarded-For を 1 つ追加できます。フィールドの選択や順序を変更したサイトは解析されません。",
+        "レコードの時刻は W3C の行自身の時刻です（IIS は UTC で書き込みます）。遅れて転送されたレコードも正しい時刻に表示されます。",
+        "既定形式の標準的な W3C の行でテストしましたが、実際の IIS サーバーではまだ確認していません。アラートのしきい値は初期値です。トラフィックに合わせて調整してください。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 rewrites the pack. Revision 3 cut the line at fixed positions (a different syslog header shifted every field), claimed every record no other pack had claimed, and its dashboard carried leftover titles and two copies of one tab. Revision 4 parses the W3C line wherever it arrives from, uses GIM HTTP fields and connects the pipeline to the default stream. Uninstall revision 3 first; field names changed (http_method instead of iis_method, and so on)."
+      ],
+      "zh-TW": [
+        "第 4 版重寫整個套件。第 3 版以固定位置切開記錄（syslog 標頭不同時每個欄位都會錯位）、認領所有沒人認領的記錄，看板有殘留的標題與重複的分頁。第 4 版不論記錄從哪裡送來都解析 W3C 記錄行，欄位改用 GIM 的 HTTP 欄位，管線接在預設串流。請先解除安裝第 3 版；欄位名稱已改（例如 iis_method 改為 http_method）。"
+      ],
+      "ja": [
+        "リビジョン 4 ではパック全体を書き直しました。リビジョン 3 は固定位置で行を区切り（syslog ヘッダーが異なるとすべてのフィールドがずれます）、他のパックが取得していないすべてのレコードを取得し、ダッシュボードには古いタイトルと重複したタブが残っていました。リビジョン 4 はどこから届いても W3C の行を解析し、GIM の HTTP フィールドを使い、パイプラインを既定のストリームに接続します。先にリビジョン 3 をアンインストールしてください。フィールド名は変わりました（例えば iis_method は http_method）。"
+      ]
+    }
+  },
+  "6df1684c-1f7e-501b-b551-0281dfe5fb86": {
+    "summary": {
+      "en": "Parses Linux logins: SSH successes and failures (including sshd-session of OpenSSH 9.8 and later), unknown accounts, connections that end before logging in, PAM failures, sudo commands and failures, su, console logins and sessions, with a 5-tab dashboard and three alerts.",
+      "zh-TW": "解析 Linux 登入：SSH 成功與失敗（含 OpenSSH 9.8 起的 sshd-session）、不存在的帳號、未登入就斷線、PAM 驗證失敗、sudo 指令與失敗、su、主控台登入與工作階段，看板 5 個分頁並附 3 條告警。",
+      "ja": "Linux のログインを解析します：SSH の成功と失敗（OpenSSH 9.8 以降の sshd-session を含む）、存在しないアカウント、ログイン前に終了した接続、PAM の失敗、sudo のコマンドと失敗、su、コンソールログイン、セッション。5 タブのダッシュボードと 3 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: forward the auth and authpriv facilities with rsyslog (for example authpriv.*;auth.* @<GRAYLOG_IP>:30514)",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：以 rsyslog 轉送 auth 與 authpriv（例如 authpriv.*;auth.* @<GRAYLOG_IP>:30514）",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：rsyslog で auth と authpriv を転送します（例えば authpriv.*;auth.* @<GRAYLOG_IP>:30514）"
+    },
+    "verify": "parsed_by:linux-login",
+    "notes": {
+      "en": [
+        "The pack claims the programs sshd, sshd-session, sudo, su, login and systemd-logind. pam_unix lines of other programs (CRON writes one every run) are not claimed.",
+        "Hosts handled by another pack keep their own parsing: mail hosts listed in the mail pack, Proxmox VE hosts and UCS domain controllers are claimed by their packs first.",
+        "The alert for password logins as root fires on every such login. If your hosts allow it on purpose, disable that alert.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "套件認領程式 sshd、sshd-session、sudo、su、login、systemd-logind。其他程式的 pam_unix 記錄（CRON 每次執行都會寫）不認領。",
+        "其他套件處理的主機維持各自的解析：郵件套件清單內的主機、Proxmox VE 主機、UCS 網域控制站由各自的套件先認領。",
+        "「以密碼登入 root」告警在每次這類登入時都會觸發。如果您的主機本來就允許，請停用這條告警。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "このパックはプログラム sshd、sshd-session、sudo、su、login、systemd-logind の行を取得します。他のプログラムの pam_unix の行（CRON は実行のたびに書き込みます）は取得しません。",
+        "他のパックが処理するホストはそれぞれの解析のままです。メールパックに列挙されたホスト、Proxmox VE ホスト、UCS ドメインコントローラーはそれぞれのパックが先に取得します。",
+        "「パスワードで root にログイン」のアラートは、そのようなログインのたびに発生します。ホストで意図的に許可している場合は、このアラートを無効にしてください。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 rewrites the parsing, the dashboard and the alerts, and no longer creates the stream Linux 登入與 SSH. Field names follow GIM (user_name, source_ip, event_action, event_outcome, vendor_ssh_*, vendor_sudo_*). Uninstall the earlier revision first (its stream goes with it); searches or alerts built on the old fields need the new names."
+      ],
+      "zh-TW": [
+        "第 4 版重寫解析規則、看板與告警，也不再建立串流「Linux 登入與 SSH」。欄位名稱改依 GIM（user_name、source_ip、event_action、event_outcome、vendor_ssh_*、vendor_sudo_*）。請先解除安裝前一版（它的串流會一起移除）；用舊欄位建的搜尋或告警要改用新名稱。"
+      ],
+      "ja": [
+        "リビジョン 4 では解析ルール、ダッシュボード、アラートを書き直し、ストリーム「Linux 登入與 SSH」は作成しません。フィールド名は GIM に従います（user_name、source_ip、event_action、event_outcome、vendor_ssh_*、vendor_sudo_*）。先に以前のリビジョンをアンインストールしてください（そのストリームも削除されます）。旧フィールドで作成した検索やアラートは新しい名前に変更する必要があります。"
+      ]
+    }
+  },
+  "35964d7b-d2c0-55df-a421-11140867956a": {
+    "summary": {
+      "en": "Windows DNS Server query dashboard.",
+      "zh-TW": "Windows DNS 伺服器查詢看板",
+      "ja": "Windows DNS サーバーのクエリダッシュボードです。"
+    },
+    "collect": {
+      "en": "GELF (Windows event logs)",
+      "zh-TW": "GELF（Windows 事件記錄）",
+      "ja": "GELF（Windows イベントログ）"
+    }
+  },
+  "124f5e20-7e27-5217-88ac-1d21769b876f": {
+    "summary": {
+      "en": "Parses nginx access and error logs: method, URL, status, bytes, referrer, User-Agent and client address; with the pack's suggested log format also the site name, X-Forwarded-For, response time and upstream. A 5-tab dashboard and two alerts.",
+      "zh-TW": "解析 nginx 存取與錯誤記錄：方法、網址、狀態碼、傳送量、參照網址、User-Agent、用戶端 IP；使用套件建議的記錄格式時另有網站名稱、X-Forwarded-For、回應時間與上游。看板 5 個分頁並附 2 條告警。",
+      "ja": "nginx のアクセスログとエラーログを解析します：メソッド、URL、ステータス、転送量、参照元、User-Agent、クライアントアドレス。パック推奨のログ形式ではサイト名、X-Forwarded-For、応答時間、アップストリームも取得します。5 タブのダッシュボードと 2 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: in nginx set access_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx,severity=info graylog; and error_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx warn;",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：nginx 設定 access_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx,severity=info graylog; 與 error_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx warn;",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：nginx で access_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx,severity=info graylog; と error_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx warn; を設定します"
+    },
+    "verify": "parsed_by:nginx",
+    "notes": {
+      "en": [
+        "The suggested format, in the http block: log_format graylog '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" xff=\"$http_x_forwarded_for\" vhost=$host rt=$request_time uaddr=$upstream_addr urt=$upstream_response_time ustatus=$upstream_status'; The standard combined format works too, without the site name, response time and upstream. Measured with nginx 1.28.",
+        "When rsyslog reads the log files instead (imfile), set Tag to nginx (or nginx-access / nginx-error). nginx on a firewall host is parsed by the firewall pack, which claims it first.",
+        "The alert thresholds (50 server errors, 200 client errors per source in 5 minutes) are starting points; adjust them to your traffic.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "建議的格式（放在 http 區塊）：log_format graylog '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" xff=\"$http_x_forwarded_for\" vhost=$host rt=$request_time uaddr=$upstream_addr urt=$upstream_response_time ustatus=$upstream_status'; 標準的 combined 格式也可以，只是沒有網站名稱、回應時間與上游。以 nginx 1.28 實測。",
+        "改由 rsyslog 讀記錄檔（imfile）時，Tag 設成 nginx（或 nginx-access、nginx-error）。防火牆主機上的 nginx 由防火牆套件解析，因為它先認領。",
+        "告警門檻（5 分鐘內 50 次 5xx、同一來源 200 次 4xx）只是起始值，請依網站流量調整。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "推奨形式（http ブロックに記述）：log_format graylog '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" xff=\"$http_x_forwarded_for\" vhost=$host rt=$request_time uaddr=$upstream_addr urt=$upstream_response_time ustatus=$upstream_status'; 標準の combined 形式も使えますが、サイト名、応答時間、アップストリームは取得できません。nginx 1.28 で確認済みです。",
+        "rsyslog でログファイルを読む場合（imfile）は Tag を nginx（または nginx-access、nginx-error）にしてください。ファイアウォールホスト上の nginx は、先に取得するファイアウォールパックが解析します。",
+        "アラートのしきい値（5 分間に 5xx が 50 回、同じ送信元から 4xx が 200 回）は初期値です。トラフィックに合わせて調整してください。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 rewrites the pack. Revision 3 parsed only one custom Windows nginx format and claimed every record no other pack had claimed; most of its dashboard searched fields no rule produced. Revision 4 parses the standard formats sent by nginx itself, uses GIM HTTP fields (http_method, http_url, http_response_code, …) and connects the pipeline to the default stream. Uninstall revision 3 first."
+      ],
+      "zh-TW": [
+        "第 4 版重寫整個套件。第 3 版只解析一種 Windows 版 nginx 的自訂格式，並認領所有沒人認領的記錄；看板大多查的欄位沒有規則會產生。第 4 版解析 nginx 自己送出的標準格式，欄位改用 GIM 的 HTTP 欄位（http_method、http_url、http_response_code…），管線接在預設串流。請先解除安裝第 3 版。"
+      ],
+      "ja": [
+        "リビジョン 4 ではパック全体を書き直しました。リビジョン 3 は Windows 版 nginx の独自形式 1 種類だけを解析し、他のパックが取得していないすべてのレコードを取得していました。ダッシュボードの多くは、どのルールも生成しないフィールドを検索していました。リビジョン 4 は nginx 自身が送る標準形式を解析し、GIM の HTTP フィールド（http_method、http_url、http_response_code…）を使い、パイプラインを既定のストリームに接続します。先にリビジョン 3 をアンインストールしてください。"
+      ]
+    }
+  },
+  "566a1176-09c9-5786-bdab-923fd33130c6": {
+    "summary": {
+      "en": "Dashboard for analysing imported PCAP files.",
+      "zh-TW": "PCAP 封包檔匯入分析看板",
+      "ja": "インポートした PCAP ファイルの分析ダッシュボードです。"
+    },
+    "collect": {
+      "en": "GELF",
+      "zh-TW": "GELF",
+      "ja": "GELF"
+    }
+  },
+  "930fe3f6-4d14-54fc-8198-386f26083ded": {
+    "summary": {
+      "en": "Proxmox VE pipelines and host dashboard.",
+      "zh-TW": "Proxmox VE 管線與主機看板",
+      "ja": "Proxmox VE のパイプラインとホストのダッシュボードです。"
+    },
+    "collect": {
+      "en": "Syslog over UDP",
+      "zh-TW": "Syslog UDP",
+      "ja": "Syslog UDP"
+    },
+    "notes": {
+      "en": [
+        "PVE 9 has no rsyslog after a fresh install: on every node run `apt install rsyslog`, create `/etc/rsyslog.d/90-graylog.conf` with `*.* action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\")` (replace GRAYLOG_IP), then `rsyslogd -N1 && systemctl restart rsyslog`. This RFC 5424 format carries the time zone; with the traditional format set the Time Zone of the Graylog Syslog input, otherwise the times are off by the zone difference.",
+        "PVE records are recognised by program name (pvedaemon, pvescheduler, pveproxy, qmeventd, pvestatd and others). The rule pve_identify_by_source also takes hosts whose name starts with host- or pc-pve or contains -pve; edit it to match your node names if they differ.",
+        "The VM name column (VMNAME) is looked up from the VMID in a lookup table named getpvevmlist, which the pack does not include. Without it VMNAME stays empty and everything else works. To fill it, create a lookup table with exactly that name (for example a CSV file adapter with the columns VMID and name).",
+        "If the Linux SSH and sudo login pack is installed on the same Graylog, it claims the PVE login failures (pvedaemon \"authentication failure\") first: they are parsed by that pack (user, sourceip) and the authentication-failure widgets of this dashboard stay empty. Other PVE records are not affected.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
+        "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
+      ],
+      "zh-TW": [
+        "PVE 9 全新安裝沒有 rsyslog：每台節點執行 `apt install rsyslog`，建立 `/etc/rsyslog.d/90-graylog.conf`，內容為 `*.* action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\")`（GRAYLOG_IP 換成 Graylog 的位址），再執行 `rsyslogd -N1 && systemctl restart rsyslog`。這個 RFC 5424 格式帶有時區；改用傳統格式時，請設定 Graylog Syslog input 的 Time Zone，否則時間會差一個時區。",
+        "PVE 記錄以程序名稱辨識（pvedaemon、pvescheduler、pveproxy、qmeventd、pvestatd 等）。規則 pve_identify_by_source 另外把主機名以 host-、pc-pve 開頭或含 -pve 的主機視為 PVE；節點命名不同時，請依自己的主機名修改這條規則。",
+        "VM 名稱欄位（VMNAME）是用 VMID 查 lookup table `getpvevmlist` 得來，套件不含這個表。沒有它時 VMNAME 是空的，其他功能照常。需要顯示 VM 名稱時，請以完全相同的名稱自建 lookup table（例如用 CSV 檔案 adapter，欄位為 VMID 與名稱）。",
+        "同一台 Graylog 若也裝了「Linux 登入與 SSH」套件，PVE 的登入失敗記錄（pvedaemon 的 authentication failure）會先被該套件認領並解析（user、sourceip），本看板的「認證失敗」相關 widget 會是空的。其他 PVE 記錄不受影響。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
+        "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
+      ],
+      "ja": [
+        "PVE 9 は新規インストール直後に rsyslog がありません。各ノードで `apt install rsyslog` を実行し、`/etc/rsyslog.d/90-graylog.conf` に `*.* action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\")`（GRAYLOG_IP は Graylog のアドレス）を書き、`rsyslogd -N1 && systemctl restart rsyslog` を実行します。この RFC 5424 形式はタイムゾーンを含みます。従来の形式を使う場合は Graylog の Syslog input の Time Zone を設定してください。設定しないと時刻がタイムゾーンの差だけずれます。",
+        "PVE のレコードはプログラム名（pvedaemon、pvescheduler、pveproxy、qmeventd、pvestatd など）で識別します。ルール pve_identify_by_source は、ホスト名が host- または pc-pve で始まるか -pve を含むホストも PVE とみなします。ノード名が異なる場合は、このルールを自分のホスト名に合わせて変更してください。",
+        "VM 名（VMNAME）は VMID から Lookup table getpvevmlist で取得します。このテーブルはパックに含まれません。ない場合 VMNAME は空のままで、他の機能には影響しません。表示したい場合は同じ名前で Lookup table を作成してください（例：VMID と名前の列を持つ CSV ファイルアダプター）。",
+        "同じ Graylog に「Linux の SSH と sudo のログイン」パックも入っている場合、PVE のログイン失敗（pvedaemon の authentication failure）はそちらのパックが先に取得して解析し（user、sourceip）、このダッシュボードの認証失敗ウィジェットは空になります。他の PVE レコードには影響しません。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
+        "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again.",
+        "Revision 4 renames the dashboard to \"Proxmox VE 主機看板\" (it was \"! Proxmox VE 主機看版 v2 (VMNAME 強化)\"), corrects two titles and removes leftover titles of deleted widgets. The parsing rules are the same as in revision 3. If the old dashboard is still there after uninstalling the previous revision, delete it by hand.",
+        "Revision 5 also recognises PVE records sent in RFC 5424 format (rsyslog template RSYSLOG_SyslogProtocol23Format), where Graylog keeps the program name in application_name; revision 4 and earlier left those records unparsed and the dashboard empty.",
+        "Revision 6 parses authentication failures (pvedaemon, pveproxy and Proxmox Backup Server: source IP, user, program), so the three authentication-failure breakdowns on the dashboard have data; it also recognises corosync, watchdog-mux and Proxmox Backup Server records, and the backup widgets read the pack's own pve_app field instead of application, which a plain Syslog input does not create."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。",
+        "第 4 版把看板改名為「Proxmox VE 主機看板」（原為「! Proxmox VE 主機看版 v2 (VMNAME 強化)」），修正兩個標題錯字，並移除已刪除 widget 留下的標題。解析規則與第 3 版相同。解除安裝舊版後，舊名稱的看板如果還在，請手動刪除。",
+        "第 5 版也能辨識以 RFC 5424 格式（rsyslog 範本 RSYSLOG_SyslogProtocol23Format）送來的 PVE 記錄。這種格式下 Graylog 把程式名稱放在 application_name，第 4 版以前不會解析這些記錄，看板會是空的。",
+        "第 6 版會解析認證失敗（pvedaemon、pveproxy、Proxmox Backup Server 的來源 IP、帳號與程式），看板上三個「認證失敗」分組才會有資料；另外也辨識 corosync、watchdog-mux 與 Proxmox Backup Server 的記錄。備份相關的 widget 改查套件自己的 pve_app 欄位，不再依賴一般 Syslog input 不會產生的 application 欄位。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。",
+        "リビジョン 4 ではダッシュボード名を「Proxmox VE 主機看板」に変更し（以前は「! Proxmox VE 主機看版 v2 (VMNAME 強化)」）、2 つのタイトルの誤字を修正し、削除済みウィジェットのタイトルを取り除きました。解析ルールはリビジョン 3 と同じです。前のリビジョンをアンインストールした後も旧名のダッシュボードが残っている場合は、手動で削除してください。",
+        "リビジョン 5 では RFC 5424 形式（rsyslog テンプレート RSYSLOG_SyslogProtocol23Format）で送られた PVE レコードも識別します。この形式では Graylog がプログラム名を application_name に入れるため、リビジョン 4 以前はこれらを解析せず、ダッシュボードが空になっていました。",
+        "リビジョン 6 では認証失敗（pvedaemon、pveproxy、Proxmox Backup Server の送信元 IP、アカウント、プログラム）を解析するため、ダッシュボードの 3 つの「認証失敗」の内訳にデータが表示されます。また corosync、watchdog-mux、Proxmox Backup Server のレコードも識別します。バックアップ関連のウィジェットは、通常の Syslog input では作られない application ではなく、パック自身の pve_app フィールドを参照します。"
+      ]
+    }
+  },
+  "2541a16a-cd49-54be-8234-697d9737abc3": {
+    "summary": {
+      "en": "QNAP NAS operation log dashboard.",
+      "zh-TW": "QNAP NAS 操作記錄看板",
+      "ja": "QNAP NAS の操作ログのダッシュボードです。"
+    },
+    "collect": {
+      "en": "Raw UDP",
+      "zh-TW": "Raw UDP",
+      "ja": "Raw UDP"
+    },
+    "notes": {
+      "en": [
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
+        "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
+      ],
+      "zh-TW": [
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
+        "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
+      ],
+      "ja": [
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
+        "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
+  },
+  "608138be-384d-51c1-a794-6926ded61ff6": {
+    "summary": {
+      "en": "SQL Server audit and login dashboards with a failed-login alert.",
+      "zh-TW": "SQL Server 稽核與登入看板、登入失敗告警",
+      "ja": "SQL Server の監査とログインのダッシュボード、およびログイン失敗アラートです。"
+    },
+    "collect": {
+      "en": "GELF (Windows event logs)",
+      "zh-TW": "GELF（Windows 事件記錄）",
+      "ja": "GELF（Windows イベントログ）"
+    },
+    "notes": {
+      "en": [
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
+        "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
+      ],
+      "zh-TW": [
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
+        "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
+      ],
+      "ja": [
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
+        "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
+  },
+  "81ef56af-f8b5-50fd-a95b-6d5d76d1f803": {
+    "summary": {
+      "en": "Synology NAS file operation and connection dashboard.",
+      "zh-TW": "Synology NAS 檔案操作與連線看板",
+      "ja": "Synology NAS のファイル操作と接続のダッシュボードです。"
+    },
+    "collect": {
+      "en": "Syslog over UDP",
+      "zh-TW": "Syslog UDP",
+      "ja": "Syslog UDP"
+    },
+    "notes": {
+      "en": [
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
+        "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
+      ],
+      "zh-TW": [
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
+        "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
+      ],
+      "ja": [
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
+        "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
+  },
+  "5744e4c0-be78-599c-9b42-8333b5efc862": {
+    "summary": {
+      "en": "Parses the syslog of UniFi devices (access points and others): clients joining, leaving and getting an address, association results, 802.11/WPA events, client experience anomalies, DNS timeouts and SSH logins to the devices, with a 4-tab dashboard and one alert.",
+      "zh-TW": "解析 UniFi 裝置（AP 等）的 syslog：用戶端加入、離開與取得 IP、連線結果、802.11/WPA 事件、用戶端體驗異常、DNS 逾時、登入裝置的 SSH，看板 4 個分頁並附 1 條告警。",
+      "ja": "UniFi 機器（アクセスポイントなど）の syslog を解析します：クライアントの参加・離脱・アドレス取得、接続結果、802.11/WPA イベント、クライアント体験の異常、DNS タイムアウト、機器への SSH ログイン。4 タブのダッシュボードと 1 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: UniFi Network → Settings → System → Remote Logging (Syslog), server = Graylog, port = the input's port",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：UniFi Network → Settings → System → Remote Logging（Syslog），伺服器填 Graylog、埠填 Input 的埠",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：UniFi Network → Settings → System → Remote Logging（Syslog）で、サーバーに Graylog、ポートに Input のポートを指定します"
+    },
+    "verify": "parsed_by:unifi",
+    "notes": {
+      "en": [
+        "Built from the real logs of a UAP-AC-Lite (firmware 6.8.2). Other models whose lines start with the same prefix (the device MAC, model and firmware version) are parsed too, as is the other order model, MAC, v-firmware seen on U6 models (not checked against real U6 logs here); lines without such a prefix are left to other packs.",
+        "Most SSH lines from an access point are connections that end before logging in (monitoring probes or scanners); they are counted separately from real login attempts.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "依一台 UAP-AC-Lite（韌體 6.8.2）的真實記錄建置。其他型號只要記錄開頭是相同的前置碼（裝置 MAC、型號與韌體版本）也會解析，U6 系列常見的「型號、MAC、v 韌體版本」順序也支援（沒有 U6 的實際記錄可對照）；沒有這類前置碼的記錄留給其他套件。",
+        "AP 的 SSH 記錄大多是連上後沒有登入就結束（監控程式探測或掃描），與真正的登入嘗試分開統計。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "UAP-AC-Lite（ファームウェア 6.8.2）の実際のログから作成しました。行の先頭が同じプレフィックス（機器の MAC、モデル、ファームウェアバージョン）であれば他のモデルも解析します。U6 シリーズで見られる「モデル、MAC、v ファームウェアバージョン」の順序にも対応しています（U6 の実際のログでは確認していません）。このようなプレフィックスがない行は他のパックに任せます。",
+        "アクセスポイントの SSH の行の多くは、ログインせずに終了した接続（監視ツールのプローブやスキャン）です。実際のログイン試行とは別に集計します。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 rewrites the pack. Revision 3 claimed lines containing the word unifi: the devices' own lines do not contain it, while ordinary Linux lines from a host named like unifi were taken. Revision 4 claims lines by the UniFi device prefix, adds the dashboard and the alert, and no longer creates the stream UniFi. Uninstall revision 3 first (its stream goes with it); field names changed (vendor_unifi_* instead of unifi_*)."
+      ],
+      "zh-TW": [
+        "第 4 版重寫整個套件。第 3 版認領含有 unifi 字樣的記錄：裝置自己的記錄沒有這個字，主機名像 unifi 的一般 Linux 記錄反而被收走。第 4 版依 UniFi 裝置的前置碼認領，加上看板與告警，也不再建立串流「UniFi」。請先解除安裝第 3 版（它的串流會一起移除）；欄位名稱改為 vendor_unifi_*（原為 unifi_*）。"
+      ],
+      "ja": [
+        "リビジョン 4 ではパック全体を書き直しました。リビジョン 3 は unifi という語を含む行を取得していましたが、機器自身の行にはこの語がなく、unifi のような名前のホストの一般的な Linux の行が取得されていました。リビジョン 4 は UniFi 機器のプレフィックスで取得し、ダッシュボードとアラートを追加し、ストリーム「UniFi」は作成しません。先にリビジョン 3 をアンインストールしてください（そのストリームも削除されます）。フィールド名は vendor_unifi_* に変わりました（以前は unifi_*）。"
+      ]
+    }
+  },
+  "4c22f65b-b5a7-57d5-b9db-eed32228f5c3": {
+    "summary": {
+      "en": "VMware vCenter Server (VCSA): logins and logouts (including SSO), wrong user names or passwords, VM power, reconfiguration, creation, removal and migration, ESXi host connection and maintenance mode, alarms, permission and role changes, SSO administration, VAMI authorization and service logs, with a 6-tab dashboard and four alerts.",
+      "zh-TW": "VMware vCenter Server（VCSA）：登入與登出（含 SSO）、帳號或密碼錯誤、VM 開關機/重新設定/建立/移除/移轉、ESXi 主機連線與維護模式、告警、權限與角色變更、SSO 管理操作、VAMI 授權與服務記錄，看板 6 個分頁並附 4 條告警。",
+      "ja": "VMware vCenter Server（VCSA）：ログインとログアウト（SSO を含む）、ユーザー名やパスワードの誤り、VM の電源・再構成・作成・削除・移行、ESXi ホストの接続とメンテナンスモード、アラーム、権限とロールの変更、SSO の管理操作、VAMI の承認とサービスログ。6 タブのダッシュボードと 4 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog (TCP recommended, RFC 5424): in vCenter's VAMI (https://<vCenter>:5480) open Syslog and forward to a Graylog Syslog input. vCenter events are forwarded with it by default (advanced setting vpxd.event.syslog.enabled)",
+      "zh-TW": "Syslog（建議 TCP，RFC 5424）：在 vCenter 的 VAMI（https://<vCenter>:5480）→ Syslog 設定轉送到 Graylog 的 Syslog Input。vCenter 事件預設會一起轉送（進階設定 vpxd.event.syslog.enabled）",
+      "ja": "Syslog（TCP 推奨、RFC 5424）：vCenter の VAMI（https://<vCenter>:5480）→ Syslog で Graylog の Syslog Input へ転送します。vCenter のイベントも既定で一緒に転送されます（詳細設定 vpxd.event.syslog.enabled）"
+    },
+    "verify": "parsed_by:vcenter",
+    "notes": {
+      "en": [
+        "The formats come from the vSphere documentation and public vCenter syslog samples (the vpxd event stream \"Event [ID] [part] [...]\", SSO audit JSON, ssoadminserver and applmgmt-audit); the pack has not yet been checked against a live vCenter. If a widget stays empty, check that records with parsed_by:vcenter arrive.",
+        "Events longer than 1024 characters arrive in several parts. Only the first part carries the event type and user; later parts carry the event ID and text only (vendor_vcenter_event_part). Counts on the dashboard use the first part.",
+        "SSO login failures can arrive twice, in the SSO audit log and as a vCenter event. When both are forwarded, the login-failure alert counts one failure twice.",
+        "The appliance's own sshd and sudo records go to the Linux SSH and sudo login pack. ESXi host logs (hostd, vpxa, vmkernel) are not part of this pack.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "格式依 vSphere 文件與公開的 vCenter syslog 範例（vpxd 事件串流「Event [ID] [段] […]」、SSO 稽核 JSON、ssoadminserver、applmgmt-audit），尚未接過實際的 vCenter 驗證。如果有 widget 沒有資料，請先確認有沒有 parsed_by:vcenter 的記錄進來。",
+        "超過 1024 字元的事件會分成多段送出，只有第 1 段帶事件類型與帳號，第 2 段起只有事件 ID 與內容（vendor_vcenter_event_part）。看板的統計以第 1 段為準。",
+        "SSO 登入失敗可能同時出現在 SSO 稽核記錄與 vCenter 事件。兩者都有轉送時，「登入失敗過多」告警會把同一次失敗算兩次。",
+        "vCenter 主機本身的 sshd、sudo 記錄由「Linux 登入與 SSH」套件處理。ESXi 主機的記錄（hostd、vpxa、vmkernel）不在本套件範圍。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "形式は vSphere のドキュメントと公開されている vCenter の syslog サンプル（vpxd イベントストリーム「Event [ID] [段] […]」、SSO 監査 JSON、ssoadminserver、applmgmt-audit）に基づいており、実際の vCenter ではまだ確認していません。ウィジェットが空の場合は、parsed_by:vcenter のレコードが届いているか確認してください。",
+        "1024 文字を超えるイベントは複数に分かれて届きます。イベントの種類とユーザーは最初の部分だけにあり、2 番目以降はイベント ID と本文だけです（vendor_vcenter_event_part）。ダッシュボードの集計は最初の部分を使います。",
+        "SSO のログイン失敗は、SSO 監査ログと vCenter イベントの両方に出ることがあります。両方を転送している場合、ログイン失敗アラートは 1 回の失敗を 2 回数えます。",
+        "アプライアンス自身の sshd と sudo のレコードは「Linux の SSH と sudo のログイン」パックが処理します。ESXi ホストのログ（hostd、vpxa、vmkernel）はこのパックの対象外です。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 2 rewrites the pack. Revision 1 had no pipeline: its dashboard searched for phrases and its only alert fired on every successful login. Revision 2 parses the vCenter syslog into fields, rebuilds the dashboard into six tabs and replaces the alert with four. Uninstall revision 1 first."
+      ],
+      "zh-TW": [
+        "第 2 版重寫整個套件。第 1 版沒有管線，看板只用片語搜尋，唯一的告警在每次登入成功時觸發。第 2 版把 vCenter 的 syslog 解析成欄位，看板重整為 6 個分頁，告警換成 4 條。請先解除安裝第 1 版。"
+      ],
+      "ja": [
+        "リビジョン 2 ではパック全体を書き直しました。リビジョン 1 にはパイプラインがなく、ダッシュボードはフレーズ検索だけで、唯一のアラートはログインが成功するたびに発生していました。リビジョン 2 は vCenter の syslog をフィールドに解析し、ダッシュボードを 6 タブに整理し、アラートを 4 つに置き換えました。先にリビジョン 1 をアンインストールしてください。"
+      ]
+    }
+  },
+  "df3d9c03-e12f-5cc4-becb-4559d99e36f2": {
+    "summary": {
+      "en": "Parses Wazuh alerts (the manager's syslog_output in JSON) into fields, adds a severity grade, and shows them on an 8-tab dashboard (overview, MITRE ATT&CK, network and sources, firewall, threat intelligence, authentication, endpoints and malware, compliance) with two alerts.",
+      "zh-TW": "把 Wazuh 告警（manager 的 syslog_output，JSON 格式）拆成欄位並加上嚴重度分級，看板 8 個分頁（總覽、MITRE ATT&CK、網路與來源、防火牆、威脅情資、身分驗證、端點與惡意程式、法規遵循），並附 2 條告警。",
+      "ja": "Wazuh アラート（manager の syslog_output、JSON 形式）をフィールドに分解して重大度を付け、8 タブのダッシュボード（概要、MITRE ATT&CK、ネットワークと送信元、ファイアウォール、脅威インテリジェンス、認証、エンドポイントとマルウェア、コンプライアンス）と 2 つのアラートで表示します。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: in the Wazuh manager's ossec.conf add <syslog_output> with <server> set to Graylog, <port> to the input's port and <format>json</format>, then restart the manager",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：在 Wazuh manager 的 ossec.conf 加上 <syslog_output>，<server> 填 Graylog、<port> 填 Input 的埠、<format>json</format>，再重新啟動 manager",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：Wazuh manager の ossec.conf に <syslog_output> を追加し、<server> に Graylog、<port> に Input のポート、<format>json</format> を設定してから manager を再起動します"
+    },
+    "verify": "parsed_by:wazuh",
+    "notes": {
+      "en": [
+        "Add <level> inside <syslog_output> to send only alerts from that level up (for example 5). Every alert sent is one record in Graylog.",
+        "The maps and country widgets need Graylog's GeoIP Resolver (System → Configurations → Message Processors, with Enforce default Graylog schema unchecked); without it they stay empty.",
+        "Field names follow the alert JSON with dots replaced by underscores: rule_level, rule_description, rule_groups, agent_name, data_srcip, syscheck_path and so on. rule_groups holds each group as a separate value, so rule_groups:sshd matches.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "在 <syslog_output> 裡加 <level> 可以只送出某個等級以上的告警（例如 5）。送出的每一筆告警都是 Graylog 裡的一筆記錄。",
+        "地圖與國家 widget 需要 Graylog 的 GeoIP Resolver（System → Configurations → Message Processors，不勾選 Enforce default Graylog schema），沒有時會是空的。",
+        "欄位名稱依告警 JSON，點換成底線：rule_level、rule_description、rule_groups、agent_name、data_srcip、syscheck_path 等。rule_groups 的每個群組是一個值，所以查 rule_groups:sshd 查得到。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "<syslog_output> に <level> を追加すると、そのレベル以上のアラートだけを送信できます（例えば 5）。送信したアラートは 1 件ずつ Graylog のレコードになります。",
+        "地図と国のウィジェットには Graylog の GeoIP Resolver が必要です（System → Configurations → Message Processors。Enforce default Graylog schema のチェックは外します）。ない場合は空のままです。",
+        "フィールド名はアラート JSON の点を下線に置き換えたものです：rule_level、rule_description、rule_groups、agent_name、data_srcip、syscheck_path など。rule_groups はグループごとに別の値になるため、rule_groups:sshd で検索できます。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 replaces the parsing and the dashboard. Revision 3 put the JSON in wazuh_json and split part of it; revision 4 flattens the whole alert (rule_level, agent_name, data_srcip, …), adds wazuh_severity and event_source:wazuh, and the dashboard grows from 12 to 97 widgets. Uninstall revision 3 first; searches or alerts you built on its field names need the new names. The pipeline is now connected to the default stream, so you no longer connect it yourself."
+      ],
+      "zh-TW": [
+        "第 4 版換掉解析規則與看板。第 3 版把 JSON 放進 wazuh_json 再拆出一部分；第 4 版攤平整筆告警（rule_level、agent_name、data_srcip…），另加 wazuh_severity 與 event_source:wazuh，看板由 12 個 widget 增加到 97 個。請先解除安裝第 3 版；用舊欄位名稱建的搜尋或告警要改用新名稱。管線改為接在預設串流，不必再自己接。"
+      ],
+      "ja": [
+        "リビジョン 4 では解析ルールとダッシュボードを置き換えます。リビジョン 3 は JSON を wazuh_json に入れて一部だけを分解していました。リビジョン 4 はアラート全体をフラット化し（rule_level、agent_name、data_srcip…）、wazuh_severity と event_source:wazuh を追加します。ダッシュボードのウィジェットは 12 個から 97 個になります。先にリビジョン 3 をアンインストールしてください。旧フィールド名で作成した検索やアラートは新しい名前に変更する必要があります。パイプラインは既定のストリームに接続されるため、手動で接続する必要はありません。"
+      ]
+    }
+  },
+  "c1ac32e8-863f-5e57-bd56-31a654b67160": {
+    "summary": {
+      "en": "Active Directory changes, logins, groups, users, computers and DNS objects, with an out-of-hours alert.",
+      "zh-TW": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警",
+      "ja": "Active Directory の変更、ログイン、グループ、ユーザー、コンピューター、DNS オブジェクトのダッシュボードと、業務時間外アラートです。"
+    },
+    "collect": {
+      "en": "GELF (Windows event logs, for example from NXLog)",
+      "zh-TW": "GELF（Windows 事件記錄，例如 NXLog）",
+      "ja": "GELF（Windows イベントログ、NXLog など）"
+    },
+    "notes": {
+      "en": [
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
+        "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
+      ],
+      "zh-TW": [
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
+        "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
+      ],
+      "ja": [
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
+        "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
+  },
+  "ee04e1cf-7952-5bb0-b286-0c0275ddc08a": {
+    "summary": {
+      "en": "Windows successful-logon and logon event dashboards.",
+      "zh-TW": "Windows 登入成功與登入事件看板",
+      "ja": "Windows のログオン成功とログオンイベントのダッシュボードです。"
+    },
+    "collect": {
+      "en": "GELF (Windows event logs)",
+      "zh-TW": "GELF（Windows 事件記錄）",
+      "ja": "GELF（Windows イベントログ）"
+    }
   }
- },
- "5dab21c6-3571-5eda-910f-135e7234cd98": {
-  "summary": {
-   "en": "Parses BIND 9 (named) records into fields: queries, upstream resolution failures, denied queries, zone transfers and dynamic updates, rate limiting, zone loads and transfers, rndc commands. A dashboard with five tabs and four alerts.",
-   "zh-TW": "把 BIND 9（named）的記錄拆成欄位：查詢、上游解析失敗、查詢/區域傳送/動態更新被拒、速率限制、區域載入與傳送、rndc 指令。看板 5 個分頁，附 4 條告警。",
-   "ja": "BIND 9（named）のレコードをフィールドに分解します。クエリ、上流での名前解決の失敗、拒否されたクエリ・ゾーン転送・動的更新、レート制限、ゾーンの読み込みと転送、rndc コマンド。5 タブのダッシュボードと 4 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: named logs to the local syslog and rsyslog forwards the named records in RFC 5424 format",
-   "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：named 寫入本機 syslog，由 rsyslog 以 RFC 5424 格式轉送 named 的記錄",
-   "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：named がローカルの syslog に書き込み、rsyslog が named のレコードを RFC 5424 形式で転送します"
-  },
-  "verify": "parsed_by:bind-dns",
-  "notes": {
-   "en": [
-    "named: add `querylog yes;` to options, and a logging block with `channel to_syslog { syslog daemon; severity info; };` sending the categories default, queries, security, xfer-out, xfer-in, update, update-security, rate-limit, lame-servers and resolver to it. Then run `named-checkconf && rndc reconfig`. Denied queries and zone transfers are logged under security, denied updates under update-security; rate limiting is logged only when `rate-limit { … };` is configured.",
-    "rsyslog: create `/etc/rsyslog.d/90-graylog-bind.conf` with `if $programname == \"named\" then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") if $msg contains \" query: \" then stop }`, then `rsyslogd -N1 && systemctl restart rsyslog`. The stop keeps the query records out of the local `/var/log/syslog`. Measured on Debian 12 with BIND 9.18.",
-    "Query records are large in volume: one UCS domain controller wrote about 930,000 a day (measured). Without querylog, denied queries, rate limiting, resolution failures and zone transfers are still logged.",
-    "On a UCS domain controller the bind configuration is generated from UCR templates: edit the template, not `/etc/bind/named.conf` (see the notes of the UCS domain controller pack).",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "named：在 options 加 `querylog yes;`，再加 logging 區塊：`channel to_syslog { syslog daemon; severity info; };`，並把 default、queries、security、xfer-out、xfer-in、update、update-security、rate-limit、lame-servers、resolver 這些 category 送到它。完成後執行 `named-checkconf && rndc reconfig`。查詢與區域傳送被拒記在 security，動態更新被拒記在 update-security；速率限制要設了 `rate-limit { … };` 才會記錄。",
-    "rsyslog：新增 `/etc/rsyslog.d/90-graylog-bind.conf`，內容 `if $programname == \"named\" then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") if $msg contains \" query: \" then stop }`，再執行 `rsyslogd -N1 && systemctl restart rsyslog`。stop 讓查詢記錄不再寫入本機 `/var/log/syslog`。已在 Debian 12 的 BIND 9.18 實測。",
-    "查詢記錄量很大：實測一台 UCS 網域控制站一天約 93 萬筆。不開 querylog 時，查詢被拒、速率限制、解析失敗與區域傳送照樣會記錄。",
-    "UCS 網域控制站的 bind 設定由 UCR 範本產生：要改範本，不要改 `/etc/bind/named.conf`（見「UCS 網域控制站」套件的說明）。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "named：options に `querylog yes;` を追加し、logging ブロックで `channel to_syslog { syslog daemon; severity info; };` を定義して、default、queries、security、xfer-out、xfer-in、update、update-security、rate-limit、lame-servers、resolver の各 category をそこへ送ります。その後 `named-checkconf && rndc reconfig` を実行します。拒否されたクエリとゾーン転送は security、拒否された動的更新は update-security に記録されます。レート制限は `rate-limit { … };` を設定した場合だけ記録されます。",
-    "rsyslog：`/etc/rsyslog.d/90-graylog-bind.conf` を作成し、`if $programname == \"named\" then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") if $msg contains \" query: \" then stop }` と書いてから `rsyslogd -N1 && systemctl restart rsyslog` を実行します。stop によりクエリのレコードはローカルの `/var/log/syslog` に書き込まれません。Debian 12 の BIND 9.18 で確認済みです。",
-    "クエリのレコードは量が多く、UCS ドメインコントローラー 1 台で 1 日約 93 万件でした（実測）。querylog を有効にしなくても、拒否されたクエリ、レート制限、名前解決の失敗、ゾーン転送は記録されます。",
-    "UCS ドメインコントローラーの bind 設定は UCR テンプレートから生成されます。`/etc/bind/named.conf` ではなくテンプレートを編集してください（「UCS ドメインコントローラー」パックの説明を参照）。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  }
- },
- "b795dbac-6e2c-53db-8131-6b0debd42696": {
-  "summary": {
-   "en": "FortiADC load balancing and DNS dashboard.",
-   "zh-TW": "FortiADC 負載平衡與 DNS 看板",
-   "ja": "FortiADC の負荷分散と DNS のダッシュボードです。"
-  },
-  "collect": {
-   "en": "Raw or Syslog over UDP",
-   "zh-TW": "Raw/Syslog UDP",
-   "ja": "Raw/Syslog UDP"
-  },
-  "notes": {
-   "en": [
-    "Built from an older dashboard and not yet checked against this product's real logs here. If your field names differ, some widgets stay empty.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "這套看板由舊版看板整理而成，尚未用這項產品的真實記錄驗證。如果您的欄位名稱不同，部分 widget 會沒有資料。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "以前のダッシュボードから作成したもので、この製品の実際のログではまだ検証していません。フィールド名が異なる場合、一部のウィジェットは空のままになります。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
-   ]
-  }
- },
- "96e2c84c-e15e-56f5-9633-e46f7f29e70a": {
-  "summary": {
-   "en": "FortiWAN traffic dashboard.",
-   "zh-TW": "FortiWAN 流量看板",
-   "ja": "FortiWAN のトラフィックダッシュボードです。"
-  },
-  "collect": {
-   "en": "Raw UDP",
-   "zh-TW": "Raw UDP",
-   "ja": "Raw UDP"
-  },
-  "notes": {
-   "en": [
-    "Built from an older dashboard and not yet checked against this product's real logs here. If your field names differ, some widgets stay empty.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
-    "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
-   ],
-   "zh-TW": [
-    "這套看板由舊版看板整理而成，尚未用這項產品的真實記錄驗證。如果您的欄位名稱不同，部分 widget 會沒有資料。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
-    "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
-   ],
-   "ja": [
-    "以前のダッシュボードから作成したもので、この製品の実際のログではまだ検証していません。フィールド名が異なる場合、一部のウィジェットは空のままになります。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
-    "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
-   ]
-  }
- },
- "6df1684c-1f7e-501b-b551-0281dfe5fb86": {
-  "summary": {
-   "en": "Parses Linux logins: SSH successes and failures (including sshd-session of OpenSSH 9.8 and later), unknown accounts, connections that end before logging in, PAM failures, sudo commands and failures, su, console logins and sessions, with a 5-tab dashboard and three alerts.",
-   "zh-TW": "解析 Linux 登入：SSH 成功與失敗（含 OpenSSH 9.8 起的 sshd-session）、不存在的帳號、未登入就斷線、PAM 驗證失敗、sudo 指令與失敗、su、主控台登入與工作階段，看板 5 個分頁並附 3 條告警。",
-   "ja": "Linux のログインを解析します：SSH の成功と失敗（OpenSSH 9.8 以降の sshd-session を含む）、存在しないアカウント、ログイン前に終了した接続、PAM の失敗、sudo のコマンドと失敗、su、コンソールログイン、セッション。5 タブのダッシュボードと 3 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: forward the auth and authpriv facilities with rsyslog (for example authpriv.*;auth.* @<GRAYLOG_IP>:30514)",
-   "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：以 rsyslog 轉送 auth 與 authpriv（例如 authpriv.*;auth.* @<GRAYLOG_IP>:30514）",
-   "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：rsyslog で auth と authpriv を転送します（例えば authpriv.*;auth.* @<GRAYLOG_IP>:30514）"
-  },
-  "verify": "parsed_by:linux-login",
-  "notes": {
-   "en": [
-    "The pack claims the programs sshd, sshd-session, sudo, su, login and systemd-logind. pam_unix lines of other programs (CRON writes one every run) are not claimed.",
-    "Hosts handled by another pack keep their own parsing: mail hosts listed in the mail pack, Proxmox VE hosts and UCS domain controllers are claimed by their packs first.",
-    "The alert for password logins as root fires on every such login. If your hosts allow it on purpose, disable that alert.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "套件認領程式 sshd、sshd-session、sudo、su、login、systemd-logind。其他程式的 pam_unix 記錄（CRON 每次執行都會寫）不認領。",
-    "其他套件處理的主機維持各自的解析：郵件套件清單內的主機、Proxmox VE 主機、UCS 網域控制站由各自的套件先認領。",
-    "「以密碼登入 root」告警在每次這類登入時都會觸發。如果您的主機本來就允許，請停用這條告警。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "このパックはプログラム sshd、sshd-session、sudo、su、login、systemd-logind の行を取得します。他のプログラムの pam_unix の行（CRON は実行のたびに書き込みます）は取得しません。",
-    "他のパックが処理するホストはそれぞれの解析のままです。メールパックに列挙されたホスト、Proxmox VE ホスト、UCS ドメインコントローラーはそれぞれのパックが先に取得します。",
-    "「パスワードで root にログイン」のアラートは、そのようなログインのたびに発生します。ホストで意図的に許可している場合は、このアラートを無効にしてください。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "Revision 4 rewrites the parsing, the dashboard and the alerts, and no longer creates the stream Linux 登入與 SSH. Field names follow GIM (user_name, source_ip, event_action, event_outcome, vendor_ssh_*, vendor_sudo_*). Uninstall the earlier revision first (its stream goes with it); searches or alerts built on the old fields need the new names."
-   ],
-   "zh-TW": [
-    "第 4 版重寫解析規則、看板與告警，也不再建立串流「Linux 登入與 SSH」。欄位名稱改依 GIM（user_name、source_ip、event_action、event_outcome、vendor_ssh_*、vendor_sudo_*）。請先解除安裝前一版（它的串流會一起移除）；用舊欄位建的搜尋或告警要改用新名稱。"
-   ],
-   "ja": [
-    "リビジョン 4 では解析ルール、ダッシュボード、アラートを書き直し、ストリーム「Linux 登入與 SSH」は作成しません。フィールド名は GIM に従います（user_name、source_ip、event_action、event_outcome、vendor_ssh_*、vendor_sudo_*）。先に以前のリビジョンをアンインストールしてください（そのストリームも削除されます）。旧フィールドで作成した検索やアラートは新しい名前に変更する必要があります。"
-   ]
-  }
- },
- "35964d7b-d2c0-55df-a421-11140867956a": {
-  "summary": {
-   "en": "Windows DNS Server query dashboard.",
-   "zh-TW": "Windows DNS 伺服器查詢看板",
-   "ja": "Windows DNS サーバーのクエリダッシュボードです。"
-  },
-  "collect": {
-   "en": "GELF (Windows event logs)",
-   "zh-TW": "GELF（Windows 事件記錄）",
-   "ja": "GELF（Windows イベントログ）"
-  }
- },
- "3b503e57-987e-4fbe-9ccf-86788833dbad": {
-  "summary": {
-   "en": "Traffic dashboard using Graylog's NetFlow fields. No pipelines are involved.",
-   "zh-TW": "使用 Graylog NetFlow 欄位的流量看板，不需要管線。",
-   "ja": "Graylog の NetFlow フィールドを使うトラフィックダッシュボードです。パイプラインは使いません。"
-  },
-  "collect": {
-   "en": "Graylog's NetFlow UDP input",
-   "zh-TW": "Graylog 的 NetFlow UDP Input",
-   "ja": "Graylog の NetFlow UDP Input"
-  },
-  "verify": "_exists_:nf_version",
-  "notes": {
-   "en": [
-    "If nothing arrives, check which interfaces the device exports. OPNsense listening only on an idle WAN sends nothing."
-   ],
-   "zh-TW": [
-    "如果收不到資料，請確認設備匯出的是哪些介面。OPNsense 只監聽沒有流量的 WAN 時不會送出任何資料。"
-   ],
-   "ja": [
-    "データが届かない場合は、機器がエクスポートするインターフェースを確認してください。OPNsense が通信のない WAN だけを監視していると何も送信されません。"
-   ]
-  }
- },
- "566a1176-09c9-5786-bdab-923fd33130c6": {
-  "summary": {
-   "en": "Dashboard for analysing imported PCAP files.",
-   "zh-TW": "PCAP 封包檔匯入分析看板",
-   "ja": "インポートした PCAP ファイルの分析ダッシュボードです。"
-  },
-  "collect": {
-   "en": "GELF",
-   "zh-TW": "GELF",
-   "ja": "GELF"
-  }
- },
- "930fe3f6-4d14-54fc-8198-386f26083ded": {
-  "summary": {
-   "en": "Proxmox VE pipelines and host dashboard.",
-   "zh-TW": "Proxmox VE 管線與主機看板",
-   "ja": "Proxmox VE のパイプラインとホストのダッシュボードです。"
-  },
-  "collect": {
-   "en": "Syslog over UDP",
-   "zh-TW": "Syslog UDP",
-   "ja": "Syslog UDP"
-  },
-  "notes": {
-   "en": [
-    "PVE 9 has no rsyslog after a fresh install: on every node run `apt install rsyslog`, create `/etc/rsyslog.d/90-graylog.conf` with `*.* action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\")` (replace GRAYLOG_IP), then `rsyslogd -N1 && systemctl restart rsyslog`. This RFC 5424 format carries the time zone; with the traditional format set the Time Zone of the Graylog Syslog input, otherwise the times are off by the zone difference.",
-    "PVE records are recognised by program name (pvedaemon, pvescheduler, pveproxy, qmeventd, pvestatd and others). The rule pve_identify_by_source also takes hosts whose name starts with host- or pc-pve or contains -pve; edit it to match your node names if they differ.",
-    "The VM name column (VMNAME) is looked up from the VMID in a lookup table named getpvevmlist, which the pack does not include. Without it VMNAME stays empty and everything else works. To fill it, create a lookup table with exactly that name (for example a CSV file adapter with the columns VMID and name).",
-    "If the Linux SSH and sudo login pack is installed on the same Graylog, it claims the PVE login failures (pvedaemon \"authentication failure\") first: they are parsed by that pack (user, sourceip) and the authentication-failure widgets of this dashboard stay empty. Other PVE records are not affected.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
-    "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
-   ],
-   "zh-TW": [
-    "PVE 9 全新安裝沒有 rsyslog：每台節點執行 `apt install rsyslog`，建立 `/etc/rsyslog.d/90-graylog.conf`，內容為 `*.* action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\")`（GRAYLOG_IP 換成 Graylog 的位址），再執行 `rsyslogd -N1 && systemctl restart rsyslog`。這個 RFC 5424 格式帶有時區；改用傳統格式時，請設定 Graylog Syslog input 的 Time Zone，否則時間會差一個時區。",
-    "PVE 記錄以程序名稱辨識（pvedaemon、pvescheduler、pveproxy、qmeventd、pvestatd 等）。規則 pve_identify_by_source 另外把主機名以 host-、pc-pve 開頭或含 -pve 的主機視為 PVE；節點命名不同時，請依自己的主機名修改這條規則。",
-    "VM 名稱欄位（VMNAME）是用 VMID 查 lookup table `getpvevmlist` 得來，套件不含這個表。沒有它時 VMNAME 是空的，其他功能照常。需要顯示 VM 名稱時，請以完全相同的名稱自建 lookup table（例如用 CSV 檔案 adapter，欄位為 VMID 與名稱）。",
-    "同一台 Graylog 若也裝了「Linux 登入與 SSH」套件，PVE 的登入失敗記錄（pvedaemon 的 authentication failure）會先被該套件認領並解析（user、sourceip），本看板的「認證失敗」相關 widget 會是空的。其他 PVE 記錄不受影響。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
-    "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
-   ],
-   "ja": [
-    "PVE 9 は新規インストール直後に rsyslog がありません。各ノードで `apt install rsyslog` を実行し、`/etc/rsyslog.d/90-graylog.conf` に `*.* action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\")`（GRAYLOG_IP は Graylog のアドレス）を書き、`rsyslogd -N1 && systemctl restart rsyslog` を実行します。この RFC 5424 形式はタイムゾーンを含みます。従来の形式を使う場合は Graylog の Syslog input の Time Zone を設定してください。設定しないと時刻がタイムゾーンの差だけずれます。",
-    "PVE のレコードはプログラム名（pvedaemon、pvescheduler、pveproxy、qmeventd、pvestatd など）で識別します。ルール pve_identify_by_source は、ホスト名が host- または pc-pve で始まるか -pve を含むホストも PVE とみなします。ノード名が異なる場合は、このルールを自分のホスト名に合わせて変更してください。",
-    "VM 名（VMNAME）は VMID から Lookup table getpvevmlist で取得します。このテーブルはパックに含まれません。ない場合 VMNAME は空のままで、他の機能には影響しません。表示したい場合は同じ名前で Lookup table を作成してください（例：VMID と名前の列を持つ CSV ファイルアダプター）。",
-    "同じ Graylog に「Linux の SSH と sudo のログイン」パックも入っている場合、PVE のログイン失敗（pvedaemon の authentication failure）はそちらのパックが先に取得して解析し（user、sourceip）、このダッシュボードの認証失敗ウィジェットは空になります。他の PVE レコードには影響しません。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
-    "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again.",
-    "Revision 4 renames the dashboard to \"Proxmox VE 主機看板\" (it was \"! Proxmox VE 主機看版 v2 (VMNAME 強化)\"), corrects two titles and removes leftover titles of deleted widgets. The parsing rules are the same as in revision 3. If the old dashboard is still there after uninstalling the previous revision, delete it by hand.",
-    "Revision 5 also recognises PVE records sent in RFC 5424 format (rsyslog template RSYSLOG_SyslogProtocol23Format), where Graylog keeps the program name in application_name; revision 4 and earlier left those records unparsed and the dashboard empty.",
-    "Revision 6 parses authentication failures (pvedaemon, pveproxy and Proxmox Backup Server: source IP, user, program), so the three authentication-failure breakdowns on the dashboard have data; it also recognises corosync, watchdog-mux and Proxmox Backup Server records, and the backup widgets read the pack's own pve_app field instead of application, which a plain Syslog input does not create."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。",
-    "第 4 版把看板改名為「Proxmox VE 主機看板」（原為「! Proxmox VE 主機看版 v2 (VMNAME 強化)」），修正兩個標題錯字，並移除已刪除 widget 留下的標題。解析規則與第 3 版相同。解除安裝舊版後，舊名稱的看板如果還在，請手動刪除。",
-    "第 5 版也能辨識以 RFC 5424 格式（rsyslog 範本 RSYSLOG_SyslogProtocol23Format）送來的 PVE 記錄。這種格式下 Graylog 把程式名稱放在 application_name，第 4 版以前不會解析這些記錄，看板會是空的。",
-    "第 6 版會解析認證失敗（pvedaemon、pveproxy、Proxmox Backup Server 的來源 IP、帳號與程式），看板上三個「認證失敗」分組才會有資料；另外也辨識 corosync、watchdog-mux 與 Proxmox Backup Server 的記錄。備份相關的 widget 改查套件自己的 pve_app 欄位，不再依賴一般 Syslog input 不會產生的 application 欄位。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。",
-    "リビジョン 4 ではダッシュボード名を「Proxmox VE 主機看板」に変更し（以前は「! Proxmox VE 主機看版 v2 (VMNAME 強化)」）、2 つのタイトルの誤字を修正し、削除済みウィジェットのタイトルを取り除きました。解析ルールはリビジョン 3 と同じです。前のリビジョンをアンインストールした後も旧名のダッシュボードが残っている場合は、手動で削除してください。",
-    "リビジョン 5 では RFC 5424 形式（rsyslog テンプレート RSYSLOG_SyslogProtocol23Format）で送られた PVE レコードも識別します。この形式では Graylog がプログラム名を application_name に入れるため、リビジョン 4 以前はこれらを解析せず、ダッシュボードが空になっていました。",
-    "リビジョン 6 では認証失敗（pvedaemon、pveproxy、Proxmox Backup Server の送信元 IP、アカウント、プログラム）を解析するため、ダッシュボードの 3 つの「認証失敗」の内訳にデータが表示されます。また corosync、watchdog-mux、Proxmox Backup Server のレコードも識別します。バックアップ関連のウィジェットは、通常の Syslog input では作られない application ではなく、パック自身の pve_app フィールドを参照します。"
-   ]
-  }
- },
- "2541a16a-cd49-54be-8234-697d9737abc3": {
-  "summary": {
-   "en": "QNAP NAS operation log dashboard.",
-   "zh-TW": "QNAP NAS 操作記錄看板",
-   "ja": "QNAP NAS の操作ログのダッシュボードです。"
-  },
-  "collect": {
-   "en": "Raw UDP",
-   "zh-TW": "Raw UDP",
-   "ja": "Raw UDP"
-  },
-  "notes": {
-   "en": [
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
-    "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
-   ],
-   "zh-TW": [
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
-    "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
-   ],
-   "ja": [
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
-    "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
-   ]
-  }
- },
- "608138be-384d-51c1-a794-6926ded61ff6": {
-  "summary": {
-   "en": "SQL Server audit and login dashboards with a failed-login alert.",
-   "zh-TW": "SQL Server 稽核與登入看板、登入失敗告警",
-   "ja": "SQL Server の監査とログインのダッシュボード、およびログイン失敗アラートです。"
-  },
-  "collect": {
-   "en": "GELF (Windows event logs)",
-   "zh-TW": "GELF（Windows 事件記錄）",
-   "ja": "GELF（Windows イベントログ）"
-  },
-  "notes": {
-   "en": [
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
-    "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
-   ],
-   "zh-TW": [
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
-    "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
-   ],
-   "ja": [
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
-    "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
-   ]
-  }
- },
- "81ef56af-f8b5-50fd-a95b-6d5d76d1f803": {
-  "summary": {
-   "en": "Synology NAS file operation and connection dashboard.",
-   "zh-TW": "Synology NAS 檔案操作與連線看板",
-   "ja": "Synology NAS のファイル操作と接続のダッシュボードです。"
-  },
-  "collect": {
-   "en": "Syslog over UDP",
-   "zh-TW": "Syslog UDP",
-   "ja": "Syslog UDP"
-  },
-  "notes": {
-   "en": [
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
-    "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
-   ],
-   "zh-TW": [
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
-    "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
-   ],
-   "ja": [
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
-    "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
-   ]
-  }
- },
- "5f35bba9-8003-5b30-9d17-f4a6761e5edc": {
-  "summary": {
-   "en": "Parses Univention Corporate Server domain controller records into fields: OpenLDAP (slapd) connections, binds, searches and errors, Kerberos connections, the UCS admin diary (who created, changed or removed users, groups and DNS records), directory change records and Univention service errors. A dashboard with four tabs and three alerts.",
-   "zh-TW": "把 Univention Corporate Server 網域控制站的記錄拆成欄位：OpenLDAP（slapd）的連線、繫結、搜尋與錯誤，Kerberos 連線，UCS 管理記錄（Admin Diary）（誰新增、修改、刪除了使用者、群組、DNS 記錄），目錄異動記錄，Univention 服務錯誤。看板 4 個分頁，附 3 條告警。",
-   "ja": "Univention Corporate Server のドメインコントローラーのレコードをフィールドに分解します。OpenLDAP（slapd）の接続、バインド、検索、エラー、Kerberos の接続、UCS 管理日誌（誰がユーザー、グループ、DNS レコードを作成・変更・削除したか）、ディレクトリ変更レコード、Univention サービスのエラー。4 タブのダッシュボードと 3 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: the domain controller's rsyslog forwards the records of slapd, kadmind, krb5kdc, kpasswdd, ADMINDIARY, directory_logger, univention-* (and named for the BIND DNS pack) in RFC 5424 format",
-   "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：由網域控制站的 rsyslog 以 RFC 5424 格式轉送 slapd、kadmind、krb5kdc、kpasswdd、ADMINDIARY、directory_logger、univention-*（以及給「BIND DNS」套件的 named）的記錄",
-   "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：ドメインコントローラーの rsyslog が slapd、kadmind、krb5kdc、kpasswdd、ADMINDIARY、directory_logger、univention-*（「BIND DNS」パック用の named も）のレコードを RFC 5424 形式で転送します"
-  },
-  "verify": "parsed_by:ucs",
-  "notes": {
-   "en": [
-    "Do not edit `/etc/rsyslog.conf`: on UCS it is generated from a UCR template and ucr commit or an upgrade overwrites it. Create `/etc/rsyslog.d/90-graylog-ucs.conf` with `if ($programname == \"slapd\" or $programname == \"kadmind\" or $programname == \"krb5kdc\" or $programname == \"kpasswdd\" or $programname == \"ADMINDIARY\" or $programname == \"directory_logger\" or $programname startswith \"univention-\" or $programname == \"named\") then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") }`, then `rsyslogd -N1 && systemctl restart rsyslog`. Add sshd and sudo to the condition for the Linux login pack. RFC 5424 keeps long program names whole (the traditional format cuts them to 32 characters). Measured with rsyslog 8.2302.",
-    "LDAP log level: slapd must log at stats (256) for connections, binds, searches and results: `ucr set ldap/debug/level=256`, then `systemctl restart slapd`. The UCS 5.2 domain controller this pack was checked against runs at 256 and writes about 540,000 slapd records a day. The value is a bit mask; Univention notes that very high levels can make slapd time out at start.",
-    "DNS queries on UCS: the bind configuration is generated from UCR templates. `ucr get dns/backend` tells the template: samba4 is `/etc/univention/templates/files/etc/bind/named.conf.samba4`, ldap is `named.conf.proxy`. Back up the template, add `querylog yes;` to options, and in logging add `channel querylog { syslog daemon; severity info; };` and `category queries { querylog; };`. Then `ucr commit /etc/bind/named.conf.samba4` (or .proxy), `named-checkconf` and `systemctl restart bind9`. Do not send the queries to default_syslog: UCS defines it with severity dynamic, which follows dns/debug/level. This is the setting of the UCS 5.2 domain controller the pack was checked against, about 930,000 queries a day. Check `rndc status` afterwards: one report on the Univention forum had rndc fail with the ldap backend.",
-    "The admin diary (ADMINDIARY) needs Admin Diary installed (packages univention-admin-diary-backend and univention-admin-diary-client); it passes its events through rsyslog, so the forwarding above sends them too. Directory change records (directory_logger) need the Directory Logger (package univention-directory-logger). Check with `dpkg -l | grep -E \"admin-diary|directory-logger\"`; without them those dashboard tabs stay empty.",
-    "slapd result lines carry no source address or account, so the bind failure alert groups by host. To find who it was, match the connection number (vendor_ldap_conn) of the failed result to the ACCEPT (source address) and BIND (account) records of the same connection.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "不要改 `/etc/rsyslog.conf`：UCS 上它由 UCR 範本產生，ucr commit 或升級會覆蓋。新增 `/etc/rsyslog.d/90-graylog-ucs.conf`，內容 `if ($programname == \"slapd\" or $programname == \"kadmind\" or $programname == \"krb5kdc\" or $programname == \"kpasswdd\" or $programname == \"ADMINDIARY\" or $programname == \"directory_logger\" or $programname startswith \"univention-\" or $programname == \"named\") then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") }`，再執行 `rsyslogd -N1 && systemctl restart rsyslog`。要給「Linux 登入」套件時，在條件裡加上 sshd、sudo。RFC 5424 不會把長程式名截斷（傳統格式截成 32 字元）。已用 rsyslog 8.2302 實測。",
-    "LDAP 記錄等級：slapd 要開到 stats（256）才會記下連線、繫結、搜尋與結果：`ucr set ldap/debug/level=256`，再 `systemctl restart slapd`。對照的 UCS 5.2 網域控制站就是 256，一天約 54 萬筆 slapd 記錄。值是位元遮罩，Univention 說明等級過高可能讓 slapd 啟動逾時。",
-    "UCS 的 DNS 查詢記錄：bind 設定由 UCR 範本產生。`ucr get dns/backend` 決定範本：samba4 是 `/etc/univention/templates/files/etc/bind/named.conf.samba4`，ldap 是 `named.conf.proxy`。先備份範本，在 options 加 `querylog yes;`，在 logging 加 `channel querylog { syslog daemon; severity info; };` 與 `category queries { querylog; };`，再 `ucr commit /etc/bind/named.conf.samba4`（或 .proxy）、`named-checkconf`、`systemctl restart bind9`。不要把查詢送到 default_syslog：UCS 把它設成 severity dynamic，會跟著 dns/debug/level 變。這就是對照的 UCS 5.2 網域控制站實際的設定，一天約 93 萬筆查詢。完成後確認 `rndc status` 正常：Univention 論壇有一則 ldap 後端改完 rndc 連不上的回報。",
-    "管理記錄（ADMINDIARY）要安裝 Admin Diary（套件 univention-admin-diary-backend、univention-admin-diary-client）；它經 rsyslog 傳遞事件，上面的轉送會一併送出。目錄異動記錄（directory_logger）要安裝 Directory Logger（套件 univention-directory-logger）。用 `dpkg -l | grep -E \"admin-diary|directory-logger\"` 檢查；沒有安裝時，看板的那些分頁會是空的。",
-    "slapd 的結果行沒有來源位址與帳號，所以繫結失敗告警依主機分組。要找是誰，用失敗結果的連線編號（vendor_ldap_conn）對到同一連線的 ACCEPT（來源位址）與 BIND（帳戶）記錄。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "`/etc/rsyslog.conf` は編集しないでください。UCS では UCR テンプレートから生成され、ucr commit やアップグレードで上書きされます。`/etc/rsyslog.d/90-graylog-ucs.conf` を作成し、`if ($programname == \"slapd\" or $programname == \"kadmind\" or $programname == \"krb5kdc\" or $programname == \"kpasswdd\" or $programname == \"ADMINDIARY\" or $programname == \"directory_logger\" or $programname startswith \"univention-\" or $programname == \"named\") then { action(type=\"omfwd\" target=\"GRAYLOG_IP\" port=\"30514\" protocol=\"udp\" template=\"RSYSLOG_SyslogProtocol23Format\") }` と書いてから `rsyslogd -N1 && systemctl restart rsyslog` を実行します。「Linux ログイン」パック用には条件に sshd と sudo を追加します。RFC 5424 では長いプログラム名が切り詰められません（従来形式では 32 文字に切られます）。rsyslog 8.2302 で確認済みです。",
-    "LDAP のログレベル：接続、バインド、検索、結果を記録するには slapd を stats（256）にする必要があります。`ucr set ldap/debug/level=256` の後、`systemctl restart slapd` を実行します。照合した UCS 5.2 のドメインコントローラーは 256 で、1 日約 54 万件の slapd レコードを出力しています。値はビットマスクで、Univention によると高すぎるレベルでは slapd の起動がタイムアウトすることがあります。",
-    "UCS の DNS クエリ：bind の設定は UCR テンプレートから生成されます。`ucr get dns/backend` でテンプレートが決まります。samba4 は `/etc/univention/templates/files/etc/bind/named.conf.samba4`、ldap は `named.conf.proxy` です。テンプレートをバックアップし、options に `querylog yes;`、logging に `channel querylog { syslog daemon; severity info; };` と `category queries { querylog; };` を追加してから、`ucr commit /etc/bind/named.conf.samba4`（または .proxy）、`named-checkconf`、`systemctl restart bind9` を実行します。クエリを default_syslog に送らないでください。UCS では severity dynamic と定義されており、dns/debug/level に従って変わります。これは照合した UCS 5.2 のドメインコントローラーの実際の設定で、1 日約 93 万件のクエリがあります。その後 `rndc status` を確認してください。Univention のフォーラムに ldap バックエンドで rndc が接続できなくなったという報告があります。",
-    "管理日誌（ADMINDIARY）には Admin Diary（パッケージ univention-admin-diary-backend と univention-admin-diary-client）が必要です。イベントは rsyslog を経由するため、上記の転送で一緒に送られます。ディレクトリ変更レコード（directory_logger）には Directory Logger（パッケージ univention-directory-logger）が必要です。`dpkg -l | grep -E \"admin-diary|directory-logger\"` で確認してください。インストールしていない場合、ダッシュボードの該当タブは空になります。",
-    "slapd の結果行には送信元アドレスもアカウントもないため、バインド失敗のアラートはホストごとにまとめます。誰かを調べるには、失敗した結果の接続番号（vendor_ldap_conn）を、同じ接続の ACCEPT（送信元アドレス）と BIND（アカウント）のレコードと照合してください。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  }
- },
- "c1ac32e8-863f-5e57-bd56-31a654b67160": {
-  "summary": {
-   "en": "Active Directory changes, logins, groups, users, computers and DNS objects, with an out-of-hours alert.",
-   "zh-TW": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警",
-   "ja": "Active Directory の変更、ログイン、グループ、ユーザー、コンピューター、DNS オブジェクトのダッシュボードと、業務時間外アラートです。"
-  },
-  "collect": {
-   "en": "GELF (Windows event logs, for example from NXLog)",
-   "zh-TW": "GELF（Windows 事件記錄，例如 NXLog）",
-   "ja": "GELF（Windows イベントログ、NXLog など）"
-  },
-  "notes": {
-   "en": [
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled.",
-    "Connect the pipeline only to a stream holding this device's logs. It handles only records no other pack claimed."
-   ],
-   "zh-TW": [
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。",
-    "管線請只接到只含這種設備記錄的串流。它只處理其他套件沒認領的記錄。"
-   ],
-   "ja": [
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。",
-    "パイプラインは、この機器のログだけを含むストリームにのみ接続してください。他のパックが取得していないレコードだけを処理します。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
-   ],
-   "zh-TW": [
-    "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
-   ],
-   "ja": [
-    "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
-   ]
-  }
- },
- "ee04e1cf-7952-5bb0-b286-0c0275ddc08a": {
-  "summary": {
-   "en": "Windows successful-logon and logon event dashboards.",
-   "zh-TW": "Windows 登入成功與登入事件看板",
-   "ja": "Windows のログオン成功とログオンイベントのダッシュボードです。"
-  },
-  "collect": {
-   "en": "GELF (Windows event logs)",
-   "zh-TW": "GELF（Windows 事件記錄）",
-   "ja": "GELF（Windows イベントログ）"
-  }
- },
- "df3d9c03-e12f-5cc4-becb-4559d99e36f2": {
-  "summary": {
-   "en": "Parses Wazuh alerts (the manager's syslog_output in JSON) into fields, adds a severity grade, and shows them on an 8-tab dashboard (overview, MITRE ATT&CK, network and sources, firewall, threat intelligence, authentication, endpoints and malware, compliance) with two alerts.",
-   "zh-TW": "把 Wazuh 告警（manager 的 syslog_output，JSON 格式）拆成欄位並加上嚴重度分級，看板 8 個分頁（總覽、MITRE ATT&CK、網路與來源、防火牆、威脅情資、身分驗證、端點與惡意程式、法規遵循），並附 2 條告警。",
-   "ja": "Wazuh アラート（manager の syslog_output、JSON 形式）をフィールドに分解して重大度を付け、8 タブのダッシュボード（概要、MITRE ATT&CK、ネットワークと送信元、ファイアウォール、脅威インテリジェンス、認証、エンドポイントとマルウェア、コンプライアンス）と 2 つのアラートで表示します。"
-  },
-  "collect": {
-   "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: in the Wazuh manager's ossec.conf add <syslog_output> with <server> set to Graylog, <port> to the input's port and <format>json</format>, then restart the manager",
-   "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：在 Wazuh manager 的 ossec.conf 加上 <syslog_output>，<server> 填 Graylog、<port> 填 Input 的埠、<format>json</format>，再重新啟動 manager",
-   "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：Wazuh manager の ossec.conf に <syslog_output> を追加し、<server> に Graylog、<port> に Input のポート、<format>json</format> を設定してから manager を再起動します"
-  },
-  "verify": "parsed_by:wazuh",
-  "notes": {
-   "en": [
-    "Add <level> inside <syslog_output> to send only alerts from that level up (for example 5). Every alert sent is one record in Graylog.",
-    "The maps and country widgets need Graylog's GeoIP Resolver (System → Configurations → Message Processors, with Enforce default Graylog schema unchecked); without it they stay empty.",
-    "Field names follow the alert JSON with dots replaced by underscores: rule_level, rule_description, rule_groups, agent_name, data_srcip, syscheck_path and so on. rule_groups holds each group as a separate value, so rule_groups:sshd matches.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "在 <syslog_output> 裡加 <level> 可以只送出某個等級以上的告警（例如 5）。送出的每一筆告警都是 Graylog 裡的一筆記錄。",
-    "地圖與國家 widget 需要 Graylog 的 GeoIP Resolver（System → Configurations → Message Processors，不勾選 Enforce default Graylog schema），沒有時會是空的。",
-    "欄位名稱依告警 JSON，點換成底線：rule_level、rule_description、rule_groups、agent_name、data_srcip、syscheck_path 等。rule_groups 的每個群組是一個值，所以查 rule_groups:sshd 查得到。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "<syslog_output> に <level> を追加すると、そのレベル以上のアラートだけを送信できます（例えば 5）。送信したアラートは 1 件ずつ Graylog のレコードになります。",
-    "地図と国のウィジェットには Graylog の GeoIP Resolver が必要です（System → Configurations → Message Processors。Enforce default Graylog schema のチェックは外します）。ない場合は空のままです。",
-    "フィールド名はアラート JSON の点を下線に置き換えたものです：rule_level、rule_description、rule_groups、agent_name、data_srcip、syscheck_path など。rule_groups はグループごとに別の値になるため、rule_groups:sshd で検索できます。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "Revision 4 replaces the parsing and the dashboard. Revision 3 put the JSON in wazuh_json and split part of it; revision 4 flattens the whole alert (rule_level, agent_name, data_srcip, …), adds wazuh_severity and event_source:wazuh, and the dashboard grows from 12 to 97 widgets. Uninstall revision 3 first; searches or alerts you built on its field names need the new names. The pipeline is now connected to the default stream, so you no longer connect it yourself."
-   ],
-   "zh-TW": [
-    "第 4 版換掉解析規則與看板。第 3 版把 JSON 放進 wazuh_json 再拆出一部分；第 4 版攤平整筆告警（rule_level、agent_name、data_srcip…），另加 wazuh_severity 與 event_source:wazuh，看板由 12 個 widget 增加到 97 個。請先解除安裝第 3 版；用舊欄位名稱建的搜尋或告警要改用新名稱。管線改為接在預設串流，不必再自己接。"
-   ],
-   "ja": [
-    "リビジョン 4 では解析ルールとダッシュボードを置き換えます。リビジョン 3 は JSON を wazuh_json に入れて一部だけを分解していました。リビジョン 4 はアラート全体をフラット化し（rule_level、agent_name、data_srcip…）、wazuh_severity と event_source:wazuh を追加します。ダッシュボードのウィジェットは 12 個から 97 個になります。先にリビジョン 3 をアンインストールしてください。旧フィールド名で作成した検索やアラートは新しい名前に変更する必要があります。パイプラインは既定のストリームに接続されるため、手動で接続する必要はありません。"
-   ]
-  }
- },
- "5744e4c0-be78-599c-9b42-8333b5efc862": {
-  "summary": {
-   "en": "Parses the syslog of UniFi devices (access points and others): clients joining, leaving and getting an address, association results, 802.11/WPA events, client experience anomalies, DNS timeouts and SSH logins to the devices, with a 4-tab dashboard and one alert.",
-   "zh-TW": "解析 UniFi 裝置（AP 等）的 syslog：用戶端加入、離開與取得 IP、連線結果、802.11/WPA 事件、用戶端體驗異常、DNS 逾時、登入裝置的 SSH，看板 4 個分頁並附 1 條告警。",
-   "ja": "UniFi 機器（アクセスポイントなど）の syslog を解析します：クライアントの参加・離脱・アドレス取得、接続結果、802.11/WPA イベント、クライアント体験の異常、DNS タイムアウト、機器への SSH ログイン。4 タブのダッシュボードと 1 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: UniFi Network → Settings → System → Remote Logging (Syslog), server = Graylog, port = the input's port",
-   "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：UniFi Network → Settings → System → Remote Logging（Syslog），伺服器填 Graylog、埠填 Input 的埠",
-   "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：UniFi Network → Settings → System → Remote Logging（Syslog）で、サーバーに Graylog、ポートに Input のポートを指定します"
-  },
-  "verify": "parsed_by:unifi",
-  "notes": {
-   "en": [
-    "Built from the real logs of a UAP-AC-Lite (firmware 6.8.2). Other models whose lines start with the same prefix (the device MAC, model and firmware version) are parsed too, as is the other order model, MAC, v-firmware seen on U6 models (not checked against real U6 logs here); lines without such a prefix are left to other packs.",
-    "Most SSH lines from an access point are connections that end before logging in (monitoring probes or scanners); they are counted separately from real login attempts.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "依一台 UAP-AC-Lite（韌體 6.8.2）的真實記錄建置。其他型號只要記錄開頭是相同的前置碼（裝置 MAC、型號與韌體版本）也會解析，U6 系列常見的「型號、MAC、v 韌體版本」順序也支援（沒有 U6 的實際記錄可對照）；沒有這類前置碼的記錄留給其他套件。",
-    "AP 的 SSH 記錄大多是連上後沒有登入就結束（監控程式探測或掃描），與真正的登入嘗試分開統計。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "UAP-AC-Lite（ファームウェア 6.8.2）の実際のログから作成しました。行の先頭が同じプレフィックス（機器の MAC、モデル、ファームウェアバージョン）であれば他のモデルも解析します。U6 シリーズで見られる「モデル、MAC、v ファームウェアバージョン」の順序にも対応しています（U6 の実際のログでは確認していません）。このようなプレフィックスがない行は他のパックに任せます。",
-    "アクセスポイントの SSH の行の多くは、ログインせずに終了した接続（監視ツールのプローブやスキャン）です。実際のログイン試行とは別に集計します。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "Revision 4 rewrites the pack. Revision 3 claimed lines containing the word unifi: the devices' own lines do not contain it, while ordinary Linux lines from a host named like unifi were taken. Revision 4 claims lines by the UniFi device prefix, adds the dashboard and the alert, and no longer creates the stream UniFi. Uninstall revision 3 first (its stream goes with it); field names changed (vendor_unifi_* instead of unifi_*)."
-   ],
-   "zh-TW": [
-    "第 4 版重寫整個套件。第 3 版認領含有 unifi 字樣的記錄：裝置自己的記錄沒有這個字，主機名像 unifi 的一般 Linux 記錄反而被收走。第 4 版依 UniFi 裝置的前置碼認領，加上看板與告警，也不再建立串流「UniFi」。請先解除安裝第 3 版（它的串流會一起移除）；欄位名稱改為 vendor_unifi_*（原為 unifi_*）。"
-   ],
-   "ja": [
-    "リビジョン 4 ではパック全体を書き直しました。リビジョン 3 は unifi という語を含む行を取得していましたが、機器自身の行にはこの語がなく、unifi のような名前のホストの一般的な Linux の行が取得されていました。リビジョン 4 は UniFi 機器のプレフィックスで取得し、ダッシュボードとアラートを追加し、ストリーム「UniFi」は作成しません。先にリビジョン 3 をアンインストールしてください（そのストリームも削除されます）。フィールド名は vendor_unifi_* に変わりました（以前は unifi_*）。"
-   ]
-  }
- },
- "124f5e20-7e27-5217-88ac-1d21769b876f": {
-  "summary": {
-   "en": "Parses nginx access and error logs: method, URL, status, bytes, referrer, User-Agent and client address; with the pack's suggested log format also the site name, X-Forwarded-For, response time and upstream. A 5-tab dashboard and two alerts.",
-   "zh-TW": "解析 nginx 存取與錯誤記錄：方法、網址、狀態碼、傳送量、參照網址、User-Agent、用戶端 IP；使用套件建議的記錄格式時另有網站名稱、X-Forwarded-For、回應時間與上游。看板 5 個分頁並附 2 條告警。",
-   "ja": "nginx のアクセスログとエラーログを解析します：メソッド、URL、ステータス、転送量、参照元、User-Agent、クライアントアドレス。パック推奨のログ形式ではサイト名、X-Forwarded-For、応答時間、アップストリームも取得します。5 タブのダッシュボードと 2 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514: in nginx set access_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx,severity=info graylog; and error_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx warn;",
-   "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514：nginx 設定 access_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx,severity=info graylog; 與 error_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx warn;",
-   "ja": "Syslog UDP、例えば既存の Syslog UDP 30514：nginx で access_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx,severity=info graylog; と error_log syslog:server=<GRAYLOG_IP>:30514,tag=nginx warn; を設定します"
-  },
-  "verify": "parsed_by:nginx",
-  "notes": {
-   "en": [
-    "The suggested format, in the http block: log_format graylog '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" xff=\"$http_x_forwarded_for\" vhost=$host rt=$request_time uaddr=$upstream_addr urt=$upstream_response_time ustatus=$upstream_status'; The standard combined format works too, without the site name, response time and upstream. Measured with nginx 1.28.",
-    "When rsyslog reads the log files instead (imfile), set Tag to nginx (or nginx-access / nginx-error). nginx on a firewall host is parsed by the firewall pack, which claims it first.",
-    "The alert thresholds (50 server errors, 200 client errors per source in 5 minutes) are starting points; adjust them to your traffic.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "建議的格式（放在 http 區塊）：log_format graylog '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" xff=\"$http_x_forwarded_for\" vhost=$host rt=$request_time uaddr=$upstream_addr urt=$upstream_response_time ustatus=$upstream_status'; 標準的 combined 格式也可以，只是沒有網站名稱、回應時間與上游。以 nginx 1.28 實測。",
-    "改由 rsyslog 讀記錄檔（imfile）時，Tag 設成 nginx（或 nginx-access、nginx-error）。防火牆主機上的 nginx 由防火牆套件解析，因為它先認領。",
-    "告警門檻（5 分鐘內 50 次 5xx、同一來源 200 次 4xx）只是起始值，請依網站流量調整。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "推奨形式（http ブロックに記述）：log_format graylog '$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\" xff=\"$http_x_forwarded_for\" vhost=$host rt=$request_time uaddr=$upstream_addr urt=$upstream_response_time ustatus=$upstream_status'; 標準の combined 形式も使えますが、サイト名、応答時間、アップストリームは取得できません。nginx 1.28 で確認済みです。",
-    "rsyslog でログファイルを読む場合（imfile）は Tag を nginx（または nginx-access、nginx-error）にしてください。ファイアウォールホスト上の nginx は、先に取得するファイアウォールパックが解析します。",
-    "アラートのしきい値（5 分間に 5xx が 50 回、同じ送信元から 4xx が 200 回）は初期値です。トラフィックに合わせて調整してください。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "Revision 4 rewrites the pack. Revision 3 parsed only one custom Windows nginx format and claimed every record no other pack had claimed; most of its dashboard searched fields no rule produced. Revision 4 parses the standard formats sent by nginx itself, uses GIM HTTP fields (http_method, http_url, http_response_code, …) and connects the pipeline to the default stream. Uninstall revision 3 first."
-   ],
-   "zh-TW": [
-    "第 4 版重寫整個套件。第 3 版只解析一種 Windows 版 nginx 的自訂格式，並認領所有沒人認領的記錄；看板大多查的欄位沒有規則會產生。第 4 版解析 nginx 自己送出的標準格式，欄位改用 GIM 的 HTTP 欄位（http_method、http_url、http_response_code…），管線接在預設串流。請先解除安裝第 3 版。"
-   ],
-   "ja": [
-    "リビジョン 4 ではパック全体を書き直しました。リビジョン 3 は Windows 版 nginx の独自形式 1 種類だけを解析し、他のパックが取得していないすべてのレコードを取得していました。ダッシュボードの多くは、どのルールも生成しないフィールドを検索していました。リビジョン 4 は nginx 自身が送る標準形式を解析し、GIM の HTTP フィールド（http_method、http_url、http_response_code…）を使い、パイプラインを既定のストリームに接続します。先にリビジョン 3 をアンインストールしてください。"
-   ]
-  }
- },
- "bda93f40-2569-5f76-b65f-1c6657d8db16": {
-  "summary": {
-   "en": "Parses IIS W3C access logs: method, URL and query, status and substatus, Win32 status, time taken, client address, authenticated user, User-Agent, referrer and an optional X-Forwarded-For, with a 5-tab dashboard and two alerts.",
-   "zh-TW": "解析 IIS W3C 存取記錄：方法、網址與查詢字串、狀態碼與子狀態碼、Win32 狀態碼、處理時間、用戶端 IP、已驗證帳號、User-Agent、參照網址與選用的 X-Forwarded-For，看板 5 個分頁並附 2 條告警。",
-   "ja": "IIS の W3C アクセスログを解析します：メソッド、URL とクエリ、ステータスとサブステータス、Win32 ステータス、処理時間、クライアントアドレス、認証済みユーザー、User-Agent、参照元、任意の X-Forwarded-For。5 タブのダッシュボードと 2 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "NXLog reads the W3C files (C:\\inetpub\\logs\\LogFiles\\W3SVC*\\u_ex*.log, dropping lines that start with #) and sends them to a Syslog UDP input (for example 30514) or a GELF input; Graylog Sidecar with Filebeat to a Beats input also works",
-   "zh-TW": "NXLog 讀 W3C 記錄檔（C:\\inetpub\\logs\\LogFiles\\W3SVC*\\u_ex*.log，略過 # 開頭的行）後送到 Syslog UDP Input（例如 30514）或 GELF Input；也可用 Graylog Sidecar + Filebeat 送到 Beats Input",
-   "ja": "NXLog で W3C ファイル（C:\\inetpub\\logs\\LogFiles\\W3SVC*\\u_ex*.log、# で始まる行は除外）を読み、Syslog UDP Input（例えば 30514）または GELF Input に送ります。Graylog Sidecar と Filebeat で Beats Input に送ることもできます"
-  },
-  "verify": "parsed_by:iis",
-  "notes": {
-   "en": [
-    "The pack expects IIS's default W3C fields in their default order (date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken), optionally followed by one custom field X-Forwarded-For. A site whose field selection or order was changed is not parsed.",
-    "The record time is the W3C line's own time (IIS writes UTC), so records forwarded late still land at the right time.",
-    "Tested with standard W3C lines in the default format; not yet checked against a live IIS server here. The alert thresholds are starting points; adjust them to your traffic.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "套件依 IIS 預設的 W3C 欄位與順序（date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken），後面可以多一個自訂欄位 X-Forwarded-For。改過欄位選擇或順序的網站不會被解析。",
-    "記錄時間以 W3C 記錄行本身的時間為準（IIS 寫的是 UTC），晚送到的記錄也會落在正確的時間。",
-    "已用預設格式的標準 W3C 記錄行測試，尚未接上實際的 IIS 伺服器驗證。告警門檻只是起始值，請依網站流量調整。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "このパックは IIS 既定の W3C フィールドと既定の順序（date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken）を前提とし、その後にカスタムフィールド X-Forwarded-For を 1 つ追加できます。フィールドの選択や順序を変更したサイトは解析されません。",
-    "レコードの時刻は W3C の行自身の時刻です（IIS は UTC で書き込みます）。遅れて転送されたレコードも正しい時刻に表示されます。",
-    "既定形式の標準的な W3C の行でテストしましたが、実際の IIS サーバーではまだ確認していません。アラートのしきい値は初期値です。トラフィックに合わせて調整してください。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "Revision 4 rewrites the pack. Revision 3 cut the line at fixed positions (a different syslog header shifted every field), claimed every record no other pack had claimed, and its dashboard carried leftover titles and two copies of one tab. Revision 4 parses the W3C line wherever it arrives from, uses GIM HTTP fields and connects the pipeline to the default stream. Uninstall revision 3 first; field names changed (http_method instead of iis_method, and so on)."
-   ],
-   "zh-TW": [
-    "第 4 版重寫整個套件。第 3 版以固定位置切開記錄（syslog 標頭不同時每個欄位都會錯位）、認領所有沒人認領的記錄，看板有殘留的標題與重複的分頁。第 4 版不論記錄從哪裡送來都解析 W3C 記錄行，欄位改用 GIM 的 HTTP 欄位，管線接在預設串流。請先解除安裝第 3 版；欄位名稱已改（例如 iis_method 改為 http_method）。"
-   ],
-   "ja": [
-    "リビジョン 4 ではパック全体を書き直しました。リビジョン 3 は固定位置で行を区切り（syslog ヘッダーが異なるとすべてのフィールドがずれます）、他のパックが取得していないすべてのレコードを取得し、ダッシュボードには古いタイトルと重複したタブが残っていました。リビジョン 4 はどこから届いても W3C の行を解析し、GIM の HTTP フィールドを使い、パイプラインを既定のストリームに接続します。先にリビジョン 3 をアンインストールしてください。フィールド名は変わりました（例えば iis_method は http_method）。"
-   ]
-  }
- },
- "82f6923a-a9d2-5e37-97ea-68042a0ea18a": {
-  "summary": {
-   "en": "Hyper-V and failover cluster events: cluster resource failures (1069) and roles that fail to come online (1205), VM power and storage events, and errors and warnings of VMMS, Worker, the virtual switch and the hypervisor, with a 4-tab dashboard and two alerts.",
-   "zh-TW": "Hyper-V 與容錯移轉叢集事件：叢集資源失敗（1069）與角色上線失敗（1205）、VM 開關機與儲存事件，以及 VMMS、Worker、虛擬交換器、Hypervisor 的錯誤與警告，看板 4 個分頁並附 2 條告警。",
-   "ja": "Hyper-V とフェールオーバークラスターのイベント：クラスターリソースの失敗（1069）とオンラインにできないロール（1205）、VM の電源とストレージのイベント、VMMS、Worker、仮想スイッチ、ハイパーバイザーのエラーと警告。4 タブのダッシュボードと 2 つのアラートがあります。"
-  },
-  "collect": {
-   "en": "GELF (Windows event logs): NXLog im_msvistalog to a GELF input, like the Windows logon and Windows Active Directory packs; include the channels System, Microsoft-Windows-Hyper-V-* (Admin, Operational) and Microsoft-Windows-FailoverClustering/Operational",
-   "zh-TW": "GELF（Windows 事件記錄）：NXLog im_msvistalog 送到 GELF Input，與「Windows 登入事件」「Windows Active Directory」套件相同；查詢的頻道需包含 System、Microsoft-Windows-Hyper-V-*（Admin、Operational）與 Microsoft-Windows-FailoverClustering/Operational",
-   "ja": "GELF（Windows イベントログ）：NXLog im_msvistalog から GELF Input へ送ります。「Windows 登入事件」「Windows Active Directory」パックと同じ方法です。チャネル System、Microsoft-Windows-Hyper-V-*（Admin、Operational）、Microsoft-Windows-FailoverClustering/Operational を含めてください"
-  },
-  "verify": "parsed_by:hyper-v",
-  "notes": {
-   "en": [
-    "Field names are the ones NXLog sends (EventID, SourceName, Severity, ResourceName, ResourceGroup, AccountName). The pipeline only claims the Hyper-V and failover cluster events and writes vendor_hyperv_component; it does not split any text.",
-    "The VM power and storage widgets keep the event IDs of the dashboard this pack came from (32774, 32769, 16000, 16400, 12300, 16060, 18160) and search every event source; the other widgets group by event source and event ID.",
-    "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
-   ],
-   "zh-TW": [
-    "欄位名稱是 NXLog 送出的名稱（EventID、SourceName、Severity、ResourceName、ResourceGroup、AccountName）。管線只認領 Hyper-V 與容錯移轉叢集的事件並寫入 vendor_hyperv_component，不拆任何文字。",
-    "VM 開關機與儲存的 widget 沿用原看板的事件 ID（32774、32769、16000、16400、12300、16060、18160），查詢所有事件來源；其他 widget 依事件來源與事件 ID 統計。",
-    "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
-   ],
-   "ja": [
-    "フィールド名は NXLog が送る名前です（EventID、SourceName、Severity、ResourceName、ResourceGroup、AccountName）。パイプラインは Hyper-V とフェールオーバークラスターのイベントを取得して vendor_hyperv_component を書き込むだけで、テキストは分解しません。",
-    "VM の電源とストレージのウィジェットは、元のダッシュボードのイベント ID（32774、32769、16000、16400、12300、16060、18160）を使い、すべてのイベントソースを検索します。他のウィジェットはイベントソースとイベント ID で集計します。",
-    "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
-   ]
-  },
-  "upgrade": {
-   "en": [
-    "Revision 2 adds a small pipeline that claims Hyper-V and failover cluster events, rebuilds the dashboard into four tabs (the cluster and VM widgets of revision 1 are kept, the two duplicate copies removed) and adds two alerts. Uninstall revision 1 first."
-   ],
-   "zh-TW": [
-    "第 2 版加上一個小管線認領 Hyper-V 與容錯移轉叢集的事件，看板重整為 4 個分頁（保留第 1 版的叢集與 VM widget，移除兩個重複的副本），並加上 2 條告警。請先解除安裝第 1 版。"
-   ],
-   "ja": [
-    "リビジョン 2 では Hyper-V とフェールオーバークラスターのイベントを取得する小さなパイプラインを追加し、ダッシュボードを 4 タブに整理し（リビジョン 1 のクラスターと VM のウィジェットは残し、重複した 2 つのコピーを削除）、2 つのアラートを追加しました。先にリビジョン 1 をアンインストールしてください。"
-   ]
-  }
- }
 }
