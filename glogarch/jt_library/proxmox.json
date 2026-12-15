@@ -1,10 +1,10 @@
 {
   "v": "1",
   "id": "930fe3f6-4d14-54fc-8198-386f26083ded",
-  "rev": 2,
+  "rev": 6,
   "name": "Proxmox VE",
   "summary": "Proxmox VE 管線與主機看板",
-  "description": "Proxmox VE 管線與主機看板\n收集方式：Syslog UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。",
+  "description": "Proxmox VE 管線與主機看板\n收集方式：Syslog UDP。這個套件不會建立 Input，請自行建立並把 PVE 節點的 syslog 指向它。\n★ 請只把管線接到「只含這種設備記錄」的串流。pve-00-gate 只認領其他套件沒認領的記錄，並寫入 parsed_by=proxmox；其他套件已認領的記錄不會再處理。\nVM 名稱（VMNAME）由 lookup table getpvevmlist 查 VMID 而來，套件不含這個表；沒有這個表時 VMNAME 是空的，其他解析照常。\nPVE 記錄以程序名（pvedaemon、pvescheduler、pveproxy 等）辨識；pve_identify_by_source 另以主機名開頭 host-、pc-pve 或含 -pve 辨識，主機名不同時可依自己的命名修改這條規則。\n",
   "vendor": "Jason Cheng (Jason Tools)",
   "url": "",
   "server_version": "7.0.0",
@@ -46,7 +46,7 @@
         "type": "DASHBOARD",
         "title": {
           "@type": "string",
-          "@value": "! Proxmox VE 主機看版 v2 (VMNAME 強化)"
+          "@value": "Proxmox VE 主機看板"
         },
         "summary": {
           "@type": "string",
@@ -1923,7 +1923,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"ERROR: Backup\""
+                    "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"ERROR: Backup\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1964,7 +1964,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"Finished Backup\""
+                    "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"Finished Backup\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1984,7 +1984,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"Finished Backup\""
+                    "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"Finished Backup\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -2025,7 +2025,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"ERROR: Backup\""
+                    "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"ERROR: Backup\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -2057,20 +2057,15 @@
                 "8264a6ce-7c7c-4dc8-926a-6e1122aebac9": "認證失敗時間",
                 "4ab92875-9318-474d-9213-43f7eee34e3e": "磁碟 I/O 錯誤",
                 "3694e88f-6635-4621-87da-9749aeffcc91": "其它 Hardware Error",
-                "b98fab7d-fdec-431c-9a24-5d5ed12801e6": "Messages for pve_RepTaskID:100\\-1 AND source:host\\-106",
-                "9317d829-d7eb-48cf-a12e-42a9f2e6ec68": "Message Count",
                 "3f01140a-d6b2-4a8f-aa98-24fdfe751ab5": "作業記錄",
-                "437abdd4-a30f-407b-8ebd-054c729e7f5c": "時間與事件數量 (copy)",
                 "12798fc1-45ee-4a57-ad50-96b25e7483bb": "PVE app 時間與事件數量",
-                "f229e532-776e-4125-a6fe-3a849bd1f82e": "認證失敗來來源 IP",
-                "247b2775-75f5-4c62-a2ff-df0fef104dba": "事件數量",
+                "f229e532-776e-4125-a6fe-3a849bd1f82e": "認證失敗來源 IP",
                 "279b729c-777a-4403-bae2-7d17d823e77b": "複寫失敗",
                 "53e5c6f5-e5fa-4fc2-a9eb-97c11c57ae6f": "Node Fence",
                 "a7a84e5b-6a90-4e83-82f4-61ccfca152a5": "作業統計",
                 "8961fd5f-b323-4a1e-bd22-ca56032e6dc4": "認證失敗使用者",
                 "29d5b12b-ef94-4235-b03c-7b8a04e0115b": "主控台連線事件圖",
                 "f0f3266e-9e6f-44c1-9e38-b40c241fa5c5": "認證失敗次數",
-                "1a6548cb-916f-4db7-9138-09965fc754a3": "OOM-Killer",
                 "26d4ffde-e88b-4da7-9ef8-9c68ac021430": "Guest HA",
                 "b69d48f6-8952-4a40-8215-1223a8864284": "備份失敗",
                 "a0a111a7-9dc6-492b-8a01-21c624727e3f": "Corosync link up",
@@ -2079,15 +2074,12 @@
                 "ab8d64ba-b317-48f8-84bc-2051eb10e8ba": "Disk Error",
                 "a3a08761-4c7e-421e-960f-aee0bbd261aa": "Corosync link down",
                 "21be5499-9b94-4226-8085-ce78381fb1df": "主控台連線事件",
-                "863d7f04-40bb-4495-8e6b-00dc868a407d": "備份失敗 (copy)",
                 "808dcee2-6f35-430e-83ef-905f03e834ab": "記憶體 ECC 錯誤",
                 "55b9e361-b487-4d78-86c4-77db177602af": "認證失敗應用程式",
-                "dd19c130-9894-4945-a723-34e0a9efead7": "Aggregating count() by source (copy)",
                 "6a7941de-34c6-4a3b-b27c-b3b1cc2f33f7": "OOM-Killer",
                 "ca4a6f34-428b-4775-91d6-6dea065a8570": "PVE app 事件數量",
                 "c74e7502-7b5f-4893-b48f-2b2b0f3ca265": "All Messages",
                 "65deb551-8355-46a3-8a71-e7133bf0128b": "Ceph OSD 錯誤",
-                "67e680bf-3fad-440e-a674-8a96c3e696cb": "主控台連線事件",
                 "65cfce6e-ed5f-411a-9f18-f05eff30940a": "Corosync link up",
                 "030b6100-589d-4aca-9731-d2c3081c45a6": "作業起迄時間"
               },
@@ -3702,7 +3694,6 @@
                 "4f3e4535-1e7d-4509-8aee-9eadf5e12183": "Disk I/O Error",
                 "c96cdc81-b29c-4918-b105-098d7c2be4e9": "All Messages",
                 "0c738615-ee5c-407b-bd79-0e52593c0ef2": "Authentication Failed IP",
-                "undefined": "主控台連線事件",
                 "192c46d1-8ced-4e76-9d46-135e87ae9ec2": "OOM-Killer",
                 "9ed6b8e4-f281-42bb-bfbf-8ad0cf201db7": "Corosync link down",
                 "256bc509-ae99-46ab-91d4-5d20de0dd5cb": "Corosync link down",
@@ -5182,8 +5173,6 @@
                 "title": "Proxmox VE 備份看板 (5D)"
               },
               "widget": {
-                "1652bf9b-0d74-4787-8898-f8cf5f27969e": "備份成功",
-                "863d7f04-40bb-4495-8e6b-00dc868a407d": "備份失敗",
                 "437abdd4-a30f-407b-8ebd-054c729e7f5c": "備份成功",
                 "59908464-eba9-4417-87a6-24999d3aabcc": "備份成功",
                 "aa815de8-5337-4e16-b0f7-4d879d309f74": "備份失敗",
@@ -5202,7 +5191,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"ERROR: Backup\""
+                  "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"ERROR: Backup\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -5239,7 +5228,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"ERROR: Backup\""
+                  "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"ERROR: Backup\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -5295,7 +5284,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"Finished Backup\""
+                  "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"Finished Backup\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -5332,7 +5321,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "(application:pvescheduler OR application:pvedaemon) AND message: \"Finished Backup\""
+                  "query_string": "pve_app:(pvescheduler OR pvedaemon) AND message: \"Finished Backup\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -5450,7 +5439,7 @@
         "description": null,
         "source": {
           "@type": "string",
-          "@value": "rule \"pve_identify_by_process\"\nwhen\n  has_field(\"message\") AND (\n    contains(to_string($message.message), \"pvedaemon[\") OR\n    contains(to_string($message.message), \"pvescheduler[\") OR\n    contains(to_string($message.message), \"qmeventd[\") OR\n    contains(to_string($message.message), \"pveproxy[\") OR\n    contains(to_string($message.message), \"pvestatd:\") OR\n    contains(to_string($message.message), \"pvestatd[\") OR\n    contains(to_string($message.message), \"pve-firewall[\") OR\n    contains(to_string($message.message), \"pve-ha-lrm[\") OR\n    contains(to_string($message.message), \"pve-ha-crm[\") OR\n    contains(to_string($message.message), \"pmxcfs[\") OR\n    contains(to_string($message.message), \"pve-zsync[\") OR\n    contains(to_string($message.message), \"pve-cluster[\")\n  )\nthen\n  set_field(\"app\", \"pve\");\n  let g = grok(pattern: \"\\\\b(?<pve_app>pvedaemon|pvescheduler|qmeventd|pveproxy|pvestatd|pve-firewall|pve-ha-lrm|pve-ha-crm|pmxcfs|pve-zsync|pve-cluster)(?:\\\\[|:)\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g);\nend\n"
+          "@value": "rule \"pve_identify_by_process\"\nwhen\n  has_field(\"message\") AND (\n    contains(to_string($message.message), \"pvedaemon[\") OR\n    contains(to_string($message.message), \"pvescheduler[\") OR\n    contains(to_string($message.message), \"qmeventd[\") OR\n    contains(to_string($message.message), \"pveproxy[\") OR\n    contains(to_string($message.message), \"pvestatd:\") OR\n    contains(to_string($message.message), \"pvestatd[\") OR\n    contains(to_string($message.message), \"pve-firewall[\") OR\n    contains(to_string($message.message), \"pve-ha-lrm[\") OR\n    contains(to_string($message.message), \"pve-ha-crm[\") OR\n    contains(to_string($message.message), \"pmxcfs[\") OR\n    contains(to_string($message.message), \"pve-zsync[\") OR\n    contains(to_string($message.message), \"pve-cluster[\") OR\n    contains(to_string($message.message), \"corosync[\") OR\n    contains(to_string($message.message), \"watchdog-mux[\") OR\n    contains(to_string($message.message), \"proxmox-backup-api[\") OR\n    contains(to_string($message.message), \"proxmox-backup-api:\") OR\n    contains(to_string($message.message), \"proxmox-backup-proxy[\") OR\n    contains(to_string($message.message), \"proxmox-backup-proxy:\")\n  )\nthen\n  set_field(\"app\", \"pve\");\n  let g = grok(pattern: \"\\\\b(?<pve_app>pvedaemon|pvescheduler|qmeventd|pveproxy|pvestatd|pve-firewall|pve-ha-lrm|pve-ha-crm|pmxcfs|pve-zsync|pve-cluster|corosync|watchdog-mux|proxmox-backup-api|proxmox-backup-proxy)(?:\\\\[|:)\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g);\nend\n"
         }
       },
       "constraints": [
@@ -5725,7 +5714,7 @@
         "description": null,
         "source": {
           "@type": "string",
-          "@value": "pipeline \"PVE Parsing\"\nstage 0 match either\n    rule \"pve_identify_by_process\"\n    rule \"pve_identify_by_source\"\nstage 1 match either\n    rule \"pve_parse_upid\"\n    rule \"pve_parse_vm_n\"\n    rule \"pve_parse_backup_starting\"\n    rule \"pve_parse_backup_finished\"\n    rule \"pve_parse_backup_error\"\n    rule \"pve_parse_backup_job_vmids\"\n    rule \"pve_parse_vncproxy\"\n    rule \"pve_parse_qmeventd\"\n    rule \"pve_parse_replication_error\"\n    rule \"pve_parse_lxc_cgroup\"\n    rule \"pve_parse_oom\"\n    rule \"pve_parse_pvedaemon_auth\"\n    rule \"pve_parse_pveproxy_worker\"\n    rule \"pve_parse_pvestatd_status\"\n    rule \"pve_parse_pvestatd_error\"\nstage 2 match either\n    rule \"pve_lookup_vmname\"\n    rule \"pve_legacy_user_realm_pid\"\n    rule \"pve_parse_upid_result\"\n    rule \"pve_replication_legacy\"\nend\n"
+          "@value": "pipeline \"PVE Parsing\"\nstage -30 match either\nrule \"pve-00-gate\"\nstage 0 match either\n    rule \"pve_identify_by_process\"\n    rule \"pve_identify_by_source\"\n    rule \"pve_identify_by_app_name\"\nstage 1 match either\n    rule \"pve_parse_upid\"\n    rule \"pve_parse_vm_n\"\n    rule \"pve_parse_backup_starting\"\n    rule \"pve_parse_backup_finished\"\n    rule \"pve_parse_backup_error\"\n    rule \"pve_parse_backup_job_vmids\"\n    rule \"pve_parse_vncproxy\"\n    rule \"pve_parse_qmeventd\"\n    rule \"pve_parse_replication_error\"\n    rule \"pve_parse_lxc_cgroup\"\n    rule \"pve_parse_oom\"\n    rule \"pve_parse_pvedaemon_auth\"\n    rule \"pve_parse_auth_failure\"\n    rule \"pve_parse_pbs_auth_failure_api\"\n    rule \"pve_parse_pbs_auth_failure_pam\"\n    rule \"pve_parse_pveproxy_auth_failure\"\n    rule \"pve_parse_pveproxy_worker\"\n    rule \"pve_parse_pvestatd_status\"\n    rule \"pve_parse_pvestatd_error\"\nstage 2 match either\n    rule \"pve_lookup_vmname\"\n    rule \"pve_legacy_user_realm_pid\"\n    rule \"pve_parse_upid_result\"\n    rule \"pve_replication_legacy\"\nend\n"
         },
         "connected_streams": []
       },
@@ -5952,6 +5941,174 @@
         "source": {
           "@type": "string",
           "@value": "rule \"pve_parse_oom\"\nwhen\n  to_string($message.app) == \"pve\" AND\n  contains(to_string($message.message), \"oom-kill\")\nthen\n  let g1 = grok(pattern: \"task=%{DATA:oom_task_name},\", value: to_string($message.message), only_named_captures: true);\n  let g2 = grok(pattern: \"oom_memcg=%{DATA:oom_cgroup},\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g1);\n  set_fields(g2);\n  set_field(\"pve_event\", \"oom_kill\");\nend\n"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "e31f2dc3-2ca6-5cb0-aaee-f36f0f3ff1f7",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ],
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "pve-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Claims what no other pack claimed (parsed_by): connect this pipeline to a stream of this device only."
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"pve-00-gate\"\nwhen\n    !has_field(\"parsed_by\") OR\n    to_string($message.parsed_by) == \"proxmox\"\nthen\n    set_field(\"parsed_by\", \"proxmox\");\nend"
+        }
+      }
+    },
+    {
+      "id": "9dfc8cdc-26b7-5a00-b2a5-d72254626c7c",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "pve_identify_by_app_name"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "PVE records sent as RFC 5424 syslog: program name in application_name"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"pve_identify_by_app_name\"\nwhen\n  has_field(\"application_name\") AND\n  regex(\"^(pvedaemon|pvescheduler|qmeventd|pveproxy|pvestatd|pve-firewall|pve-ha-lrm|pve-ha-crm|pmxcfs|pve-zsync|pve-cluster|corosync|watchdog-mux|proxmox-backup-api|proxmox-backup-proxy)$\", to_string($message.application_name, \"\")).matches == true\nthen\n  // RFC 5424 syslog: Graylog keeps the program name in application_name and leaves it out of message\n  set_field(\"app\", \"pve\");\n  set_field(\"pve_app\", to_string($message.application_name));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "2d9cbf36-6b21-58b6-8a79-b44eb8f53759",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "pve_parse_auth_failure"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Authentication failure: source IP, user and program"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"pve_parse_auth_failure\"\nwhen\n  to_string($message.pve_app) == \"pvedaemon\" AND\n  contains(to_string($message.message), \"authentication failure\")\nthen\n  let g = grok(pattern: \"authentication failure; rhost=%{NOTSPACE:sourceip} user=%{NOTSPACE:user}( msg=%{GREEDYDATA:auth_failure_msg})?\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g);\n  set_field(\"application\", \"pvedaemon\");\n  set_field(\"pve_event\", \"auth_failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "99da4136-3039-5a21-a0b5-4e3704df5fc9",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "pve_parse_pbs_auth_failure_api"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Authentication failure: source IP, user and program"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"pve_parse_pbs_auth_failure_api\"\nwhen\n  to_string($message.pve_app) == \"proxmox-backup-api\" AND\n  contains(to_string($message.message), \"authentication failure; rhost=[\")\nthen\n  let g = grok(pattern: \"authentication failure; rhost=\\\\[%{DATA:sourceip}\\\\]:%{POSINT:sourceport}\\\\s+user=%{NOTSPACE:user}(\\\\s+msg=%{GREEDYDATA:auth_failure_msg})?\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g);\n  set_field(\"application\", \"proxmox-backup-api\");\n  set_field(\"pve_event\", \"auth_failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "4aab37d0-cd33-5c75-951a-f02d2d95bf68",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "pve_parse_pbs_auth_failure_pam"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Authentication failure: source IP, user and program"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"pve_parse_pbs_auth_failure_pam\"\nwhen\n  to_string($message.pve_app) == \"proxmox-backup-api\" AND\n  contains(to_string($message.message), \"pam_unix(proxmox-backup-auth:auth): authentication failure\")\nthen\n  let g = grok(pattern: \"rhost=%{NOTSPACE:sourceip}\\\\s+user=%{NOTSPACE:user}\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g);\n  set_field(\"application\", \"proxmox-backup-api\");\n  set_field(\"pve_event\", \"auth_failure\");\n  set_field(\"auth_failure_msg\", \"pam_unix authentication failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "1bf24c12-27b9-5815-b342-ffee6386c371",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "pve_parse_pveproxy_auth_failure"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Authentication failure: source IP, user and program"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"pve_parse_pveproxy_auth_failure\"\nwhen\n  to_string($message.pve_app) == \"pveproxy\" AND\n  contains(to_string($message.message), \"authentication failure\")\nthen\n  let g = grok(pattern: \"authentication failure: %{DATA:auth_failure_msg}(#012|$)\", value: to_string($message.message), only_named_captures: true);\n  set_fields(g);\n  set_field(\"application\", \"pveproxy\");\n  set_field(\"pve_event\", \"auth_failure\");\nend"
         }
       },
       "constraints": [

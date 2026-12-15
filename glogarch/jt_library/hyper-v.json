@@ -1,0 +1,4147 @@
+{
+  "v": "1",
+  "id": "82f6923a-a9d2-5e37-97ea-68042a0ea18a",
+  "rev": 2,
+  "name": "Hyper-V",
+  "summary": "Hyper-V 與容錯移轉叢集事件看板與告警",
+  "description": "Hyper-V 與容錯移轉叢集事件看板與告警：叢集資源失敗與角色上線失敗、VM 開關機/重置/異常關機、VM 儲存異常、VMMS/Worker、虛擬交換器、Hypervisor 等元件的錯誤與警告。\n收集方式：NXLog（im_msvistalog）以 GELF 把 Windows 事件記錄送到 GELF Input，與「Windows 登入事件」「Windows Active Directory」套件相同；查詢的頻道需包含 System、Microsoft-Windows-Hyper-V-*（Admin、Operational）與 Microsoft-Windows-FailoverClustering/Operational。這個套件不會建立 Input，也不限定 Input。\n欄位名稱依 NXLog 送出的格式（EventID、SourceName、Severity、ResourceName…）。VM 相關的事件 ID 沿用實際使用中的看板；其他 widget 依事件來源與事件 ID 統計，不假設事件 ID 的意義。\n不建立串流：記錄留在預設串流與預設的 Index Set，管線接在預設串流，告警不限串流。裝好就會運作。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 每筆記錄只會被一個套件處理：hyperv-00-gate 認領 Hyper-V 與容錯移轉叢集的事件並寫入 parsed_by=hyper-v，其他套件先認領的記錄不會再處理。\n",
+  "vendor": "Jason Cheng (Jason Tools)",
+  "url": "",
+  "created_at": "2026-12-15T06:23:00.000Z",
+  "server_version": "7.0.0",
+  "parameters": [],
+  "entities": [
+    {
+      "id": "4684eec8-5660-4628-869e-d71e12e54da2",
+      "type": {
+        "name": "pipeline",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "Hyper-V - tag"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Hyper-V 與容錯移轉叢集事件標記"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "pipeline \"Hyper-V - tag\"\nstage -72 match either\nrule \"hyperv-00-gate\"\nstage 0 match either\nrule \"hyperv-10-component\"\nend"
+        },
+        "connected_streams": [
+          {
+            "@type": "string",
+            "@value": "000000000000000000000001"
+          }
+        ]
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "99fc6f0f-a7ab-439f-a367-21f5064de78d",
+      "type": {
+        "name": "event_definition",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "_scope": {
+          "@type": "string",
+          "@value": "DEFAULT"
+        },
+        "title": {
+          "@type": "string",
+          "@value": "Hyper-V - 叢集資源失敗"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "容錯移轉叢集的資源失敗（Microsoft-Windows-FailoverClustering 事件 1069），例如虛擬機器、磁碟或網路名稱資源。門檻 0 = 出現就記。"
+        },
+        "remediation_steps": null,
+        "updated_at": "2026-12-15T06:22:42.006Z",
+        "matched_at": null,
+        "priority": {
+          "@type": "integer",
+          "@value": 3
+        },
+        "alert": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "config": {
+          "type": "aggregation-v1",
+          "query": {
+            "@type": "string",
+            "@value": "EventID:1069 AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+          },
+          "query_parameters": [],
+          "filters": [],
+          "streams": [],
+          "stream_categories": [],
+          "group_by": [
+            "source"
+          ],
+          "series": [
+            {
+              "type": "count",
+              "id": "count-",
+              "field": null
+            }
+          ],
+          "conditions": {
+            "expression": {
+              "expr": ">",
+              "left": {
+                "expr": "number-ref",
+                "ref": "count-"
+              },
+              "right": {
+                "expr": "number",
+                "value": 0.0
+              }
+            }
+          },
+          "search_within_ms": 300000,
+          "execute_every_ms": 300000,
+          "use_cron_scheduling": false,
+          "cron_expression": null,
+          "cron_timezone": null,
+          "event_limit": 10
+        },
+        "field_spec": {},
+        "key_spec": [],
+        "notification_settings": {
+          "grace_period_ms": 600000,
+          "backlog_size": 20
+        },
+        "notifications": [],
+        "storage": [
+          {
+            "type": "persist-to-streams-v1",
+            "streams": [
+              "000000000000000000000002"
+            ]
+          }
+        ],
+        "is_scheduled": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "event_procedure": null,
+        "event_summary_template": null
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "8e7bb700-5255-41fc-898f-3f4adf220bf8",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "hyperv-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"hyperv-00-gate\"\nwhen\n    (regex(\"^Microsoft-Windows-(?:Hyper-V-|FailoverClustering)\", to_string($message.SourceName)).matches == true\n     AND !has_field(\"parsed_by\")) OR\n    to_string($message.parsed_by) == \"hyper-v\"\nthen\n    set_field(\"parsed_by\", \"hyper-v\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "be62aceb-62b7-4420-a895-94a65276627f",
+      "type": {
+        "name": "event_definition",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "_scope": {
+          "@type": "string",
+          "@value": "DEFAULT"
+        },
+        "title": {
+          "@type": "string",
+          "@value": "Hyper-V - 角色上線失敗"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "容錯移轉叢集無法讓叢集角色完全上線或離線（Microsoft-Windows-FailoverClustering 事件 1205），角色可能停在部分失敗的狀態。門檻 0 = 出現就記。"
+        },
+        "remediation_steps": null,
+        "updated_at": "2026-12-15T06:22:42.270Z",
+        "matched_at": null,
+        "priority": {
+          "@type": "integer",
+          "@value": 3
+        },
+        "alert": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "config": {
+          "type": "aggregation-v1",
+          "query": {
+            "@type": "string",
+            "@value": "EventID:1205 AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+          },
+          "query_parameters": [],
+          "filters": [],
+          "streams": [],
+          "stream_categories": [],
+          "group_by": [
+            "source"
+          ],
+          "series": [
+            {
+              "type": "count",
+              "id": "count-",
+              "field": null
+            }
+          ],
+          "conditions": {
+            "expression": {
+              "expr": ">",
+              "left": {
+                "expr": "number-ref",
+                "ref": "count-"
+              },
+              "right": {
+                "expr": "number",
+                "value": 0.0
+              }
+            }
+          },
+          "search_within_ms": 300000,
+          "execute_every_ms": 300000,
+          "use_cron_scheduling": false,
+          "cron_expression": null,
+          "cron_timezone": null,
+          "event_limit": 10
+        },
+        "field_spec": {},
+        "key_spec": [],
+        "notification_settings": {
+          "grace_period_ms": 600000,
+          "backlog_size": 20
+        },
+        "notifications": [],
+        "storage": [
+          {
+            "type": "persist-to-streams-v1",
+            "streams": [
+              "000000000000000000000002"
+            ]
+          }
+        ],
+        "is_scheduled": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "event_procedure": null,
+        "event_summary_template": null
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "57e2136f-5d96-41c5-aea5-62e13b2b1427",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "hyperv-10-component"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"hyperv-10-component\"\nwhen\n    to_string($message.parsed_by) == \"hyper-v\"\nthen\n    set_field(\"event_source_product\", \"Hyper-V\");\n    set_field(\"vendor_hyperv_component\", regex_replace(\"^Microsoft-Windows-(?:Hyper-V-)?\", to_string($message.SourceName), \"\"));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "43ddc7ad-1a9d-4d9e-8023-62132f0f749e",
+      "type": {
+        "name": "dashboard",
+        "version": "2"
+      },
+      "v": "1",
+      "data": {
+        "type": "DASHBOARD",
+        "title": {
+          "@type": "string",
+          "@value": "Hyper-V 與容錯移轉叢集"
+        },
+        "summary": {
+          "@type": "string",
+          "@value": "Hyper-V：總覽、虛擬機器、容錯移轉叢集、網路與 Hypervisor"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "NXLog 送來的 Hyper-V 與容錯移轉叢集事件看板 by Jason Tools"
+        },
+        "search": {
+          "queries": [
+            {
+              "id": "e2192b1c-b15e-47b5-9e97-64843595393c",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:\"Hyper-V\""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "cdf4e8e4-5bcc-462a-8d3d-40134075ebe7",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "Severity:(ERROR OR CRITICAL)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "3a603f8e-c94a-48d9-8b68-dbf1631b13b4",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "Severity:WARNING"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "07445118-cf4f-46b2-99da-85b0b8793d4d",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "796d002d-74ad-4a39-90a8-4d489857370d",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(source)",
+                      "field": "source"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f287b37c-64aa-4f45-9be3-d7898234662e",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "EventID"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "Severity"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "50c4fee7-5f59-4b18-9984-ee33793cdb70",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "83d75a7f-4a87-4a64-a1c5-a383173e43e0",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "Severity"
+                      ],
+                      "limit": 6,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "16445adf-7071-4605-adf8-db90607c9c7d",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:1069 AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "c75aeb46-09a4-48b8-aedc-170c6145067a",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Hyper-V\" AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f252e03f-99ac-40cc-958d-3364ac360976",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:1205 AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "c3ffa02e-73f4-47bd-93c2-84cf21ef6e9a",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "ae1a2e95-1376-48ab-b0f2-656713b2c704",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": ""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(12300 OR 16060 OR 18160)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "aee6f21f-b355-42f2-b972-418685566b20",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400) OR EventID:(12300 OR 16060 OR 18160)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "7d6ce97a-0d2d-4f1a-9e31-ef7a4750e953",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(source)",
+                      "field": "source"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "185ecfbf-e861-4e8b-ab1e-47c8b4ef41a4",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VMMS OR Worker) AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "d7e184ba-48bf-431e-ad2e-2aa43585408a",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    },
+                    {
+                      "type": "latest",
+                      "id": "latest(message)",
+                      "field": "message"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "EventID"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "dadb3b69-97b0-4eac-b713-a8deb2463c42",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "EventID"
+                      ],
+                      "limit": 6,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VMMS OR Worker) AND Severity:(ERROR OR CRITICAL)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f4c443a4-e707-4723-b931-ba9eb31e687f",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(12300 OR 16060 OR 18160)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "ab7211a9-773b-4dd6-9f67-60ba3cadba42",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "dfed3c9d-f098-4f95-867c-5307457d3409",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(12300 OR 16060 OR 18160)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "cdd69233-8093-4bd2-9914-21cb02061b63",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "EventID"
+                      ],
+                      "limit": 6,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "feffcf4f-8c24-454c-9df2-3ccbf6d91248",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": ""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "efc9156d-0eae-416e-b6b2-cbfab9c0059b",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "da2ceb8f-d4fb-4eb3-8d1d-1e505de3802d",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "ResourceName"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "SourceName:Microsoft\\-Windows\\-FailoverClustering AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "61695a95-b455-40db-8ac6-46a883225301",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "a67dd500-a0a3-4aa5-8dce-6ef1b911aa12",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "de40addc-9f06-4445-800f-345b8b1e7c7f",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "00e48edd-8eb8-4461-bd88-26c291a2a7fb",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "AccountName"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "4421fa86-9d86-4d2c-a4a8-c9121c1d70be",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "ResourceGroup"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "c1c5706e-1280-441a-8550-ceaf60213cba",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "a89d0097-5ca7-4840-81a3-ea0d7f2fbc41",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "SourceName:Microsoft\\-Windows\\-FailoverClustering AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "ae81fa39-16d1-4252-8106-3fa4497b63fb",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    },
+                    {
+                      "type": "latest",
+                      "id": "latest(message)",
+                      "field": "message"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "EventID"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "Severity"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "2f8fde0d-962c-419b-a19b-7cec5fe3aa17",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "2e81d0ec-8d42-4970-9f0f-114304bd9048",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "4a38c0d4-a5ac-4624-a106-2cedf5da32a9",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VmSwitch OR Hypervisor OR VID OR Compute OR StorageVSP OR Chipset OR Guest\\-Drivers)"
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_hyperv_component:VmSwitch AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "9ce540d1-97b0-4b7d-b95c-66b59ebb90c0",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "NOT vendor_hyperv_component:(VmSwitch OR Hypervisor) AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "ccc767c1-95db-484f-8223-0755bc19bc70",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "6a2b0b88-05c6-4e95-b85e-08fa96071729",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    },
+                    {
+                      "type": "latest",
+                      "id": "latest(message)",
+                      "field": "message"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "limit": 30,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "EventID"
+                      ],
+                      "limit": 30,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VmSwitch OR Hypervisor OR VID OR Compute OR StorageVSP OR Chipset OR Guest\\-Drivers)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "8e61d512-f07d-49d0-9b60-043b89d532cf",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "8321c477-06a2-4573-99a4-057d3569e1ff",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "limit": 8,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_hyperv_component:Hypervisor AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "781608af-8270-4fc8-b1dd-a5c037b1cf2d",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            }
+          ],
+          "parameters": [],
+          "requires": {},
+          "owner": "admin",
+          "created_at": "2026-12-15T06:22:40.708Z"
+        },
+        "properties": [],
+        "requires": {},
+        "state": {
+          "e2192b1c-b15e-47b5-9e97-64843595393c": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "50c4fee7-5f59-4b18-9984-ee33793cdb70": "事件數",
+                "796d002d-74ad-4a39-90a8-4d489857370d": "主機數",
+                "3a603f8e-c94a-48d9-8b68-dbf1631b13b4": "錯誤",
+                "07445118-cf4f-46b2-99da-85b0b8793d4d": "警告",
+                "c75aeb46-09a4-48b8-aedc-170c6145067a": "叢集資源失敗（1069）",
+                "c3ffa02e-73f4-47bd-93c2-84cf21ef6e9a": "角色上線失敗（1205）",
+                "cdf4e8e4-5bcc-462a-8d3d-40134075ebe7": "事件趨勢（依元件）",
+                "83d75a7f-4a87-4a64-a1c5-a383173e43e0": "嚴重度",
+                "f287b37c-64aa-4f45-9be3-d7898234662e": "錯誤與警告（依元件與事件 ID）",
+                "16445adf-7071-4605-adf8-db90607c9c7d": "各主機的錯誤與警告",
+                "f252e03f-99ac-40cc-958d-3364ac360976": "最新錯誤與警告"
+              },
+              "tab": {
+                "title": "總覽"
+              }
+            },
+            "widgets": [
+              {
+                "id": "c75aeb46-09a4-48b8-aedc-170c6145067a",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:1069 AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "83d75a7f-4a87-4a64-a1c5-a383173e43e0",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "Severity"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 6,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 6,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "16445adf-7071-4605-adf8-db90607c9c7d",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": 20
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f252e03f-99ac-40cc-958d-3364ac360976",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Hyper-V\" AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "SourceName",
+                    "EventID",
+                    "Severity",
+                    "message"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "50c4fee7-5f59-4b18-9984-ee33793cdb70",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "cdf4e8e4-5bcc-462a-8d3d-40134075ebe7",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 10
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "c3ffa02e-73f4-47bd-93c2-84cf21ef6e9a",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:1205 AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "07445118-cf4f-46b2-99da-85b0b8793d4d",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "Severity:WARNING"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "796d002d-74ad-4a39-90a8-4d489857370d",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(source)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "3a603f8e-c94a-48d9-8b68-dbf1631b13b4",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "Severity:(ERROR OR CRITICAL)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f287b37c-64aa-4f45-9be3-d7898234662e",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "EventID"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "Severity"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 25,
+                  "column_limit": 25
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "50c4fee7-5f59-4b18-9984-ee33793cdb70": [
+                "50c4fee7-5f59-4b18-9984-ee33793cdb70"
+              ],
+              "796d002d-74ad-4a39-90a8-4d489857370d": [
+                "796d002d-74ad-4a39-90a8-4d489857370d"
+              ],
+              "3a603f8e-c94a-48d9-8b68-dbf1631b13b4": [
+                "3a603f8e-c94a-48d9-8b68-dbf1631b13b4"
+              ],
+              "07445118-cf4f-46b2-99da-85b0b8793d4d": [
+                "07445118-cf4f-46b2-99da-85b0b8793d4d"
+              ],
+              "c75aeb46-09a4-48b8-aedc-170c6145067a": [
+                "c75aeb46-09a4-48b8-aedc-170c6145067a"
+              ],
+              "c3ffa02e-73f4-47bd-93c2-84cf21ef6e9a": [
+                "c3ffa02e-73f4-47bd-93c2-84cf21ef6e9a"
+              ],
+              "cdf4e8e4-5bcc-462a-8d3d-40134075ebe7": [
+                "cdf4e8e4-5bcc-462a-8d3d-40134075ebe7"
+              ],
+              "83d75a7f-4a87-4a64-a1c5-a383173e43e0": [
+                "83d75a7f-4a87-4a64-a1c5-a383173e43e0"
+              ],
+              "f287b37c-64aa-4f45-9be3-d7898234662e": [
+                "f287b37c-64aa-4f45-9be3-d7898234662e"
+              ],
+              "16445adf-7071-4605-adf8-db90607c9c7d": [
+                "16445adf-7071-4605-adf8-db90607c9c7d"
+              ],
+              "f252e03f-99ac-40cc-958d-3364ac360976": [
+                "f252e03f-99ac-40cc-958d-3364ac360976"
+              ]
+            },
+            "positions": {
+              "50c4fee7-5f59-4b18-9984-ee33793cdb70": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "796d002d-74ad-4a39-90a8-4d489857370d": {
+                "col": 3,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "3a603f8e-c94a-48d9-8b68-dbf1631b13b4": {
+                "col": 5,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "07445118-cf4f-46b2-99da-85b0b8793d4d": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "c75aeb46-09a4-48b8-aedc-170c6145067a": {
+                "col": 9,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "c3ffa02e-73f4-47bd-93c2-84cf21ef6e9a": {
+                "col": 11,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "cdf4e8e4-5bcc-462a-8d3d-40134075ebe7": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 8
+              },
+              "83d75a7f-4a87-4a64-a1c5-a383173e43e0": {
+                "col": 9,
+                "row": 4,
+                "height": 4,
+                "width": 4
+              },
+              "f287b37c-64aa-4f45-9be3-d7898234662e": {
+                "col": 1,
+                "row": 8,
+                "height": 6,
+                "width": 6
+              },
+              "16445adf-7071-4605-adf8-db90607c9c7d": {
+                "col": 7,
+                "row": 8,
+                "height": 6,
+                "width": 6
+              },
+              "f252e03f-99ac-40cc-958d-3364ac360976": {
+                "col": 1,
+                "row": 14,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "ae1a2e95-1376-48ab-b0f2-656713b2c704": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "dfed3c9d-f098-4f95-867c-5307457d3409": "VM 開關機重置事件",
+                "aee6f21f-b355-42f2-b972-418685566b20": "VM 儲存異常事件",
+                "f4c443a4-e707-4723-b931-ba9eb31e687f": "VMMS / Worker 錯誤",
+                "7d6ce97a-0d2d-4f1a-9e31-ef7a4750e953": "有事件的主機",
+                "dadb3b69-97b0-4eac-b713-a8deb2463c42": "VM 開關機重置事件趨勢",
+                "cdd69233-8093-4bd2-9914-21cb02061b63": "VM 儲存異常事件趨勢",
+                "185ecfbf-e861-4e8b-ab1e-47c8b4ef41a4": "VM 關機（32774）/ 重置（32769）/ 異常關機（16000、16400）",
+                "ab7211a9-773b-4dd6-9f67-60ba3cadba42": "VM 儲存異常（12300 / 16060 / 18160）",
+                "d7e184ba-48bf-431e-ad2e-2aa43585408a": "VMMS 與 Worker 的錯誤與警告"
+              },
+              "tab": {
+                "title": "虛擬機器"
+              }
+            },
+            "widgets": [
+              {
+                "id": "f4c443a4-e707-4723-b931-ba9eb31e687f",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VMMS OR Worker) AND Severity:(ERROR OR CRITICAL)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "dadb3b69-97b0-4eac-b713-a8deb2463c42",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "EventID"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 6,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 6
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "7d6ce97a-0d2d-4f1a-9e31-ef7a4750e953",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400) OR EventID:(12300 OR 16060 OR 18160)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(source)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "aee6f21f-b355-42f2-b972-418685566b20",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(12300 OR 16060 OR 18160)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "ab7211a9-773b-4dd6-9f67-60ba3cadba42",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(12300 OR 16060 OR 18160)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "SourceName",
+                    "EventID",
+                    "Severity",
+                    "message"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "dfed3c9d-f098-4f95-867c-5307457d3409",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "185ecfbf-e861-4e8b-ab1e-47c8b4ef41a4",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(32774 OR 32769 OR 16000 OR 16400)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "SourceName",
+                    "EventID",
+                    "Severity",
+                    "message"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "d7e184ba-48bf-431e-ad2e-2aa43585408a",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VMMS OR Worker) AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "EventID"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "latest(message)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "cdd69233-8093-4bd2-9914-21cb02061b63",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(12300 OR 16060 OR 18160)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "EventID"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 6,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 6
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "dfed3c9d-f098-4f95-867c-5307457d3409": [
+                "dfed3c9d-f098-4f95-867c-5307457d3409"
+              ],
+              "aee6f21f-b355-42f2-b972-418685566b20": [
+                "aee6f21f-b355-42f2-b972-418685566b20"
+              ],
+              "f4c443a4-e707-4723-b931-ba9eb31e687f": [
+                "f4c443a4-e707-4723-b931-ba9eb31e687f"
+              ],
+              "7d6ce97a-0d2d-4f1a-9e31-ef7a4750e953": [
+                "7d6ce97a-0d2d-4f1a-9e31-ef7a4750e953"
+              ],
+              "dadb3b69-97b0-4eac-b713-a8deb2463c42": [
+                "dadb3b69-97b0-4eac-b713-a8deb2463c42"
+              ],
+              "cdd69233-8093-4bd2-9914-21cb02061b63": [
+                "cdd69233-8093-4bd2-9914-21cb02061b63"
+              ],
+              "185ecfbf-e861-4e8b-ab1e-47c8b4ef41a4": [
+                "185ecfbf-e861-4e8b-ab1e-47c8b4ef41a4"
+              ],
+              "ab7211a9-773b-4dd6-9f67-60ba3cadba42": [
+                "ab7211a9-773b-4dd6-9f67-60ba3cadba42"
+              ],
+              "d7e184ba-48bf-431e-ad2e-2aa43585408a": [
+                "d7e184ba-48bf-431e-ad2e-2aa43585408a"
+              ]
+            },
+            "positions": {
+              "dfed3c9d-f098-4f95-867c-5307457d3409": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "aee6f21f-b355-42f2-b972-418685566b20": {
+                "col": 4,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "f4c443a4-e707-4723-b931-ba9eb31e687f": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "7d6ce97a-0d2d-4f1a-9e31-ef7a4750e953": {
+                "col": 10,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "dadb3b69-97b0-4eac-b713-a8deb2463c42": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 6
+              },
+              "cdd69233-8093-4bd2-9914-21cb02061b63": {
+                "col": 7,
+                "row": 4,
+                "height": 4,
+                "width": 6
+              },
+              "185ecfbf-e861-4e8b-ab1e-47c8b4ef41a4": {
+                "col": 1,
+                "row": 8,
+                "height": 5,
+                "width": "Infinity"
+              },
+              "ab7211a9-773b-4dd6-9f67-60ba3cadba42": {
+                "col": 1,
+                "row": 13,
+                "height": 5,
+                "width": "Infinity"
+              },
+              "d7e184ba-48bf-431e-ad2e-2aa43585408a": {
+                "col": 1,
+                "row": 18,
+                "height": 5,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "4a38c0d4-a5ac-4624-a106-2cedf5da32a9": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "9ce540d1-97b0-4b7d-b95c-66b59ebb90c0": "虛擬交換器錯誤與警告",
+                "781608af-8270-4fc8-b1dd-a5c037b1cf2d": "Hypervisor 錯誤與警告",
+                "ccc767c1-95db-484f-8223-0755bc19bc70": "其他元件錯誤與警告",
+                "8321c477-06a2-4573-99a4-057d3569e1ff": "錯誤與警告趨勢（依元件）",
+                "6a2b0b88-05c6-4e95-b85e-08fa96071729": "事件 ID（依元件）",
+                "8e61d512-f07d-49d0-9b60-043b89d532cf": "網路與 Hypervisor 明細"
+              },
+              "tab": {
+                "title": "網路與 Hypervisor"
+              }
+            },
+            "widgets": [
+              {
+                "id": "6a2b0b88-05c6-4e95-b85e-08fa96071729",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 30,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "EventID"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 30,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "latest(message)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 30,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "9ce540d1-97b0-4b7d-b95c-66b59ebb90c0",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_hyperv_component:VmSwitch AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "8321c477-06a2-4573-99a4-057d3569e1ff",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_hyperv_component"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 8,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 8
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "781608af-8270-4fc8-b1dd-a5c037b1cf2d",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_hyperv_component:Hypervisor AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "8e61d512-f07d-49d0-9b60-043b89d532cf",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Hyper-V\" AND vendor_hyperv_component:(VmSwitch OR Hypervisor OR VID OR Compute OR StorageVSP OR Chipset OR Guest\\-Drivers)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "SourceName",
+                    "EventID",
+                    "Severity",
+                    "message"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "ccc767c1-95db-484f-8223-0755bc19bc70",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "NOT vendor_hyperv_component:(VmSwitch OR Hypervisor) AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "9ce540d1-97b0-4b7d-b95c-66b59ebb90c0": [
+                "9ce540d1-97b0-4b7d-b95c-66b59ebb90c0"
+              ],
+              "781608af-8270-4fc8-b1dd-a5c037b1cf2d": [
+                "781608af-8270-4fc8-b1dd-a5c037b1cf2d"
+              ],
+              "ccc767c1-95db-484f-8223-0755bc19bc70": [
+                "ccc767c1-95db-484f-8223-0755bc19bc70"
+              ],
+              "8321c477-06a2-4573-99a4-057d3569e1ff": [
+                "8321c477-06a2-4573-99a4-057d3569e1ff"
+              ],
+              "6a2b0b88-05c6-4e95-b85e-08fa96071729": [
+                "6a2b0b88-05c6-4e95-b85e-08fa96071729"
+              ],
+              "8e61d512-f07d-49d0-9b60-043b89d532cf": [
+                "8e61d512-f07d-49d0-9b60-043b89d532cf"
+              ]
+            },
+            "positions": {
+              "9ce540d1-97b0-4b7d-b95c-66b59ebb90c0": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 4
+              },
+              "781608af-8270-4fc8-b1dd-a5c037b1cf2d": {
+                "col": 5,
+                "row": 1,
+                "height": 3,
+                "width": 4
+              },
+              "ccc767c1-95db-484f-8223-0755bc19bc70": {
+                "col": 9,
+                "row": 1,
+                "height": 3,
+                "width": 4
+              },
+              "8321c477-06a2-4573-99a4-057d3569e1ff": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": "Infinity"
+              },
+              "6a2b0b88-05c6-4e95-b85e-08fa96071729": {
+                "col": 1,
+                "row": 8,
+                "height": 6,
+                "width": "Infinity"
+              },
+              "8e61d512-f07d-49d0-9b60-043b89d532cf": {
+                "col": 1,
+                "row": 14,
+                "height": 6,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "feffcf4f-8c24-454c-9df2-3ccbf6d91248": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "de40addc-9f06-4445-800f-345b8b1e7c7f": "資源失敗事件數（1069）",
+                "a67dd500-a0a3-4aa5-8dce-6ef1b911aa12": "故障移轉失敗事件數（1205）",
+                "61695a95-b455-40db-8ac6-46a883225301": "叢集錯誤與警告",
+                "a89d0097-5ca7-4840-81a3-ea0d7f2fbc41": "資源失敗事件趨勢圖",
+                "2f8fde0d-962c-419b-a19b-7cec5fe3aa17": "故障移轉事件趨勢圖",
+                "2e81d0ec-8d42-4970-9f0f-114304bd9048": "資源失敗來源",
+                "da2ceb8f-d4fb-4eb3-8d1d-1e505de3802d": "資源失敗類別",
+                "00e48edd-8eb8-4461-bd88-26c291a2a7fb": "資源失敗帳戶",
+                "efc9156d-0eae-416e-b6b2-cbfab9c0059b": "故障移轉失敗來源",
+                "4421fa86-9d86-4d2c-a4a8-c9121c1d70be": "故障移轉失敗資源群組",
+                "ae81fa39-16d1-4252-8106-3fa4497b63fb": "叢集錯誤與警告（依事件 ID）",
+                "c1c5706e-1280-441a-8550-ceaf60213cba": "資源失敗詳細事件"
+              },
+              "tab": {
+                "title": "容錯移轉叢集"
+              }
+            },
+            "widgets": [
+              {
+                "id": "2e81d0ec-8d42-4970-9f0f-114304bd9048",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "c1c5706e-1280-441a-8550-ceaf60213cba",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "SourceName",
+                    "EventID",
+                    "Severity",
+                    "message",
+                    "ResourceName",
+                    "ResourceGroup"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "a67dd500-a0a3-4aa5-8dce-6ef1b911aa12",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "2f8fde0d-962c-419b-a19b-7cec5fe3aa17",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "efc9156d-0eae-416e-b6b2-cbfab9c0059b",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "de40addc-9f06-4445-800f-345b8b1e7c7f",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "ae81fa39-16d1-4252-8106-3fa4497b63fb",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "SourceName:Microsoft\\-Windows\\-FailoverClustering AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "EventID"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "Severity"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "latest(message)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "a89d0097-5ca7-4840-81a3-ea0d7f2fbc41",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "00e48edd-8eb8-4461-bd88-26c291a2a7fb",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "AccountName"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "da2ceb8f-d4fb-4eb3-8d1d-1e505de3802d",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1069) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "ResourceName"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "4421fa86-9d86-4d2c-a4a8-c9121c1d70be",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "EventID:(1205) AND SourceName:Microsoft\\-Windows\\-FailoverClustering"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "ResourceGroup"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "61695a95-b455-40db-8ac6-46a883225301",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "SourceName:Microsoft\\-Windows\\-FailoverClustering AND Severity:(ERROR OR CRITICAL OR WARNING)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "de40addc-9f06-4445-800f-345b8b1e7c7f": [
+                "de40addc-9f06-4445-800f-345b8b1e7c7f"
+              ],
+              "a67dd500-a0a3-4aa5-8dce-6ef1b911aa12": [
+                "a67dd500-a0a3-4aa5-8dce-6ef1b911aa12"
+              ],
+              "61695a95-b455-40db-8ac6-46a883225301": [
+                "61695a95-b455-40db-8ac6-46a883225301"
+              ],
+              "a89d0097-5ca7-4840-81a3-ea0d7f2fbc41": [
+                "a89d0097-5ca7-4840-81a3-ea0d7f2fbc41"
+              ],
+              "2f8fde0d-962c-419b-a19b-7cec5fe3aa17": [
+                "2f8fde0d-962c-419b-a19b-7cec5fe3aa17"
+              ],
+              "2e81d0ec-8d42-4970-9f0f-114304bd9048": [
+                "2e81d0ec-8d42-4970-9f0f-114304bd9048"
+              ],
+              "da2ceb8f-d4fb-4eb3-8d1d-1e505de3802d": [
+                "da2ceb8f-d4fb-4eb3-8d1d-1e505de3802d"
+              ],
+              "00e48edd-8eb8-4461-bd88-26c291a2a7fb": [
+                "00e48edd-8eb8-4461-bd88-26c291a2a7fb"
+              ],
+              "efc9156d-0eae-416e-b6b2-cbfab9c0059b": [
+                "efc9156d-0eae-416e-b6b2-cbfab9c0059b"
+              ],
+              "4421fa86-9d86-4d2c-a4a8-c9121c1d70be": [
+                "4421fa86-9d86-4d2c-a4a8-c9121c1d70be"
+              ],
+              "ae81fa39-16d1-4252-8106-3fa4497b63fb": [
+                "ae81fa39-16d1-4252-8106-3fa4497b63fb"
+              ],
+              "c1c5706e-1280-441a-8550-ceaf60213cba": [
+                "c1c5706e-1280-441a-8550-ceaf60213cba"
+              ]
+            },
+            "positions": {
+              "de40addc-9f06-4445-800f-345b8b1e7c7f": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 4
+              },
+              "a67dd500-a0a3-4aa5-8dce-6ef1b911aa12": {
+                "col": 5,
+                "row": 1,
+                "height": 3,
+                "width": 4
+              },
+              "61695a95-b455-40db-8ac6-46a883225301": {
+                "col": 9,
+                "row": 1,
+                "height": 3,
+                "width": 4
+              },
+              "a89d0097-5ca7-4840-81a3-ea0d7f2fbc41": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 6
+              },
+              "2f8fde0d-962c-419b-a19b-7cec5fe3aa17": {
+                "col": 7,
+                "row": 4,
+                "height": 4,
+                "width": 6
+              },
+              "2e81d0ec-8d42-4970-9f0f-114304bd9048": {
+                "col": 1,
+                "row": 8,
+                "height": 4,
+                "width": 4
+              },
+              "da2ceb8f-d4fb-4eb3-8d1d-1e505de3802d": {
+                "col": 5,
+                "row": 8,
+                "height": 4,
+                "width": 4
+              },
+              "00e48edd-8eb8-4461-bd88-26c291a2a7fb": {
+                "col": 9,
+                "row": 8,
+                "height": 4,
+                "width": 4
+              },
+              "efc9156d-0eae-416e-b6b2-cbfab9c0059b": {
+                "col": 1,
+                "row": 12,
+                "height": 4,
+                "width": 6
+              },
+              "4421fa86-9d86-4d2c-a4a8-c9121c1d70be": {
+                "col": 7,
+                "row": 12,
+                "height": 4,
+                "width": 6
+              },
+              "ae81fa39-16d1-4252-8106-3fa4497b63fb": {
+                "col": 1,
+                "row": 16,
+                "height": 5,
+                "width": "Infinity"
+              },
+              "c1c5706e-1280-441a-8550-ceaf60213cba": {
+                "col": 1,
+                "row": 21,
+                "height": 6,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          }
+        },
+        "owner": "admin",
+        "created_at": "2026-12-15T06:22:40.000Z"
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    }
+  ]
+}

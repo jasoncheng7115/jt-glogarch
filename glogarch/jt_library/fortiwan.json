@@ -1,10 +1,10 @@
 {
   "v": "1",
   "id": "96e2c84c-e15e-56f5-9633-e46f7f29e70a",
-  "rev": 2,
+  "rev": 3,
   "name": "FortiWAN",
   "summary": "FortiWAN 流量看板",
-  "description": "FortiWAN 流量看板\n收集方式：Raw UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。",
+  "description": "FortiWAN 流量看板\n收集方式：Raw UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 請只把管線接到「只含這種設備記錄」的串流。fortiwan-00-gate 只認領其他套件沒認領的記錄，並寫入 parsed_by=fortiwan；其他套件已認領的記錄不會再處理。\n",
   "vendor": "Jason Cheng (Jason Tools)",
   "url": "",
   "server_version": "7.0.0",
@@ -202,7 +202,7 @@
         },
         "source": {
           "@type": "string",
-          "@value": "pipeline \"FortiWAN - parse\"\nstage 0 match either\nrule \"fortiwan-00-passthrough\"\nrule \"fortiwan-10-srcip\"\nrule \"fortiwan-10-dstip\"\nrule \"fortiwan-10-totlen\"\nrule \"fortiwan-10-proto\"\nrule \"fortiwan-10-action\"\nend"
+          "@value": "pipeline \"FortiWAN - parse\"\nstage -36 match either\nrule \"fortiwan-00-gate\"\nstage 0 match either\nrule \"fortiwan-00-passthrough\"\nrule \"fortiwan-10-srcip\"\nrule \"fortiwan-10-dstip\"\nrule \"fortiwan-10-totlen\"\nrule \"fortiwan-10-proto\"\nrule \"fortiwan-10-action\"\nend"
         },
         "connected_streams": []
       }
@@ -833,6 +833,34 @@
           "version": ">=6.2.6+23535c4"
         }
       ]
+    },
+    {
+      "id": "8e784eb3-4acb-582c-93e1-7dc9e7f3c7e1",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ],
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "fortiwan-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Claims what no other pack claimed (parsed_by): connect this pipeline to a stream of this device only."
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"fortiwan-00-gate\"\nwhen\n    !has_field(\"parsed_by\") OR\n    to_string($message.parsed_by) == \"fortiwan\"\nthen\n    set_field(\"parsed_by\", \"fortiwan\");\nend"
+        }
+      }
     }
   ]
 }

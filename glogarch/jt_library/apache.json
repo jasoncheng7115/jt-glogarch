@@ -1,7 +1,7 @@
 {
   "v": "1",
   "id": "389eff60-13d3-5c05-8922-7d0450d8755b",
-  "rev": 1,
+  "rev": 2,
   "name": "Apache HTTP Server",
   "summary": "Apache 網站存取看板",
   "description": "Apache 網站存取看板\n收集方式：GELF。這個套件不會建立 Input，請自行建立並把來源指向它。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。",

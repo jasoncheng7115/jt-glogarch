@@ -489,11 +489,14 @@ def reports():
 
 PACKS = [("Apache HTTP Server", "Apache HTTP Server", "Apache HTTP Server"), ("BIND DNS", "BIND DNS", "BIND DNS"),
          ("FortiADC", "FortiADC", "FortiADC"),
-         ("FortiWAN", "FortiWAN", "FortiWAN"), ("Linux SSH and sudo logins", "Linux 登入與 SSH", "Linux の SSH と sudo ログイン"),
+         ("FortiWAN", "FortiWAN", "FortiWAN"), ("Hyper-V and failover clusters", "Hyper-V 與容錯移轉叢集", "Hyper-V とフェールオーバークラスター"),
+         ("IIS", "IIS", "IIS"), ("Linux SSH and sudo logins", "Linux 登入與 SSH", "Linux の SSH と sudo ログイン"),
          ("Microsoft DNS Server", "Microsoft DNS Server", "Microsoft DNS Server"), ("NetFlow", "NetFlow", "NetFlow"),
+         ("Nginx", "Nginx", "Nginx"),
          ("PCAP packet analysis", "PCAP 封包分析", "PCAP パケット分析"), ("Proxmox VE", "Proxmox VE", "Proxmox VE"),
          ("QNAP NAS", "QNAP NAS", "QNAP NAS"), ("SQL Server", "SQL Server", "SQL Server"), ("Synology NAS", "Synology NAS", "Synology NAS"),
-         ("UCS domain controller", "UCS 網域控制站", "UCS ドメインコントローラー"),
+         ("UCS domain controller", "UCS 網域控制站", "UCS ドメインコントローラー"), ("UniFi", "UniFi", "UniFi"),
+         ("Wazuh", "Wazuh", "Wazuh"),
          ("Windows Active Directory", "Windows Active Directory", "Windows Active Directory"),
          ("Windows logon events", "Windows 登入事件", "Windows ログオンイベント")]
 

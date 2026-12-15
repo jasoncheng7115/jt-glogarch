@@ -1,0 +1,5275 @@
+{
+  "v": "1",
+  "id": "5744e4c0-be78-599c-9b42-8333b5efc862",
+  "rev": 4,
+  "name": "UniFi",
+  "summary": "UniFi 裝置 syslog 解析、看板與告警",
+  "description": "UniFi 裝置（AP 等）syslog 解析、看板與告警：用戶端加入/離開/取得 IP、連線追蹤結果（成功、失敗、DNS 逾時）、802.11/WPA 事件、用戶端體驗異常與滿意度、DNS 逾時、裝置 SSH 登入。\n收集方式：UniFi Network 應用程式 → Settings → System → Remote Logging（Syslog），伺服器填 Graylog、埠填 Syslog UDP Input 的埠（例如既有的 30514）。這個套件不會建立 Input，也不限定 Input。\n格式依一台 UAP-AC-Lite（韌體 6.8.2）的真實記錄；其他型號送出相同前置碼（裝置 MAC、型號與韌體版本）的記錄也會解析；另一種「型號、MAC、v 韌體版本」順序的前置碼（U6 系列常見）也支援，但沒有實際記錄可對照。\n不建立串流：記錄留在預設串流與預設的 Index Set，管線接在預設串流，告警不限串流。裝好就會運作。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 每筆記錄只會被一個套件處理：unifi-00-gate 認領帶 UniFi 裝置前置碼的記錄並寫入 parsed_by=unifi，其他套件先認領的記錄不會再處理。\n",
+  "vendor": "Jason Cheng (Jason Tools)",
+  "url": "",
+  "created_at": "2026-12-15T06:27:26.000Z",
+  "server_version": "7.0.0",
+  "parameters": [],
+  "entities": [
+    {
+      "id": "c879d494-d319-424c-9c87-b4eab3a2c4f8",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-dns-timeout"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-dns-timeout\"\nwhen\n    has_field(\"unifi_body\") AND contains(to_string($message.unifi_body), \"DNS request timed out\")\nthen\n    let m = regex(\"\\\\[STA: ([0-9a-fA-F:]{17})\\\\]\\\\s*\\\\[QUERY: ([^\\\\]]*?)\\\\.?\\\\]\\\\s*\\\\[DNS_SERVER :?([^\\\\]\\\\s]+)\\\\]\", to_string($message.unifi_body),\n                  [\"sta\", \"q\", \"srv\"]);\n    set_field(\"vendor_unifi_client_mac\", lowercase(to_string(m[\"sta\"])));\n    set_field(\"vendor_unifi_dns_query\", to_string(m[\"q\"]));\n    set_field(\"vendor_unifi_dns_server\", to_string(m[\"srv\"]));\n    set_field(\"event_category\", \"dns\");\n    set_field(\"event_action\", \"dns_timeout\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "798a7468-71ce-4818-a85f-dfbcad160d15",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-assoc-tracker"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-assoc-tracker\"\nwhen\n    has_field(\"unifi_body\") AND contains(to_string($message.unifi_body), \"stahtd_dump_event(): {\")\nthen\n    let js = regex_replace(\"^.*?stahtd_dump_event\\\\(\\\\): \", to_string($message.unifi_body), \"\");\n    set_fields(fields: to_map(parse_json(js)), prefix: \"vendor_unifi_sta_\");\n    set_field(\"vendor_unifi_client_mac\", lowercase(to_string($message.vendor_unifi_sta_mac)));\n    set_field(\"network_interface\", to_string($message.vendor_unifi_sta_vap));\n    set_field(\"event_category\", \"wifi\");\n    set_field(\"event_action\", concat(\"assoc_\", regex_replace(\"\\\\s+\", lowercase(to_string($message.vendor_unifi_sta_event_type)), \"_\")));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "98133f62-384f-414a-9164-9f885d3a5264",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-00-gate\"\nwhen\n    (regex(\"(?:^|\\\\s)(?:[0-9a-fA-F]{12},U[A-Za-z0-9-]*?-[0-9]+\\\\.[0-9]+\\\\.[0-9]+[^:\\\\s]*|U[A-Za-z0-9-]+,[0-9a-fA-F]{12},v[0-9]+\\\\.[0-9]+\\\\.[0-9]+[^:\\\\s]*):\\\\s\", to_string($message.message)).matches == true\n     AND !has_field(\"parsed_by\")) OR\n    to_string($message.parsed_by) == \"unifi\"\nthen\n    set_field(\"parsed_by\", \"unifi\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "c25edbfa-45e2-461f-a550-ea6055563762",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-05-envelope"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-05-envelope\"\nwhen\n    to_string($message.parsed_by) == \"unifi\" AND\n    regex(\"(?:^|\\\\s)[0-9a-fA-F]{12},U[A-Za-z0-9-]*?-[0-9]+\\\\.[0-9]+\\\\.[0-9]+[^:\\\\s]*:\\\\s\", to_string($message.message)).matches == true\nthen\n    let m = regex(\"(?s)^(?:.*?\\\\s)?([0-9a-fA-F]{12}),(U[A-Za-z0-9-]*?)-([0-9]+\\\\.[0-9]+\\\\.[0-9]+[^:\\\\s]*):\\\\s+:?\\\\s*([A-Za-z0-9_.-]+)(?:\\\\[[0-9]+\\\\])?:\\\\s+(?:\\\\4(?:\\\\[[0-9]+\\\\])?:\\\\s+)?(.*)$\",\n                  to_string($message.message), [\"mac\", \"model\", \"fw\", \"prog\", \"body\"]);\n    set_field(\"vendor_unifi_device_mac\", regex_replace(\"([0-9a-f]{2})(?=.)\", lowercase(to_string(m[\"mac\"])), \"$1:\"));\n    set_field(\"vendor_unifi_model\", to_string(m[\"model\"]));\n    set_field(\"vendor_unifi_firmware\", to_string(m[\"fw\"]));\n    set_field(\"application_name\", to_string(m[\"prog\"]));\n    set_field(\"unifi_body\", to_string(m[\"body\"]));\n    set_field(\"event_source_product\", \"UniFi\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "2841c49a-f8ba-4106-8fb2-9ba04a337848",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-20-rssi"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-20-rssi\"\nwhen\n    has_field(\"vendor_unifi_sta_avg_rssi\")\nthen\n    set_field(\"vendor_unifi_rssi\", to_long($message.vendor_unifi_sta_avg_rssi));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "abcf55c6-4adc-490e-a345-821cc67d3d00",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-05-envelope-model-first"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-05-envelope-model-first\"\nwhen\n    to_string($message.parsed_by) == \"unifi\" AND\n    regex(\"(?:^|\\\\s)[0-9a-fA-F]{12},U[A-Za-z0-9-]*?-[0-9]+\\\\.[0-9]+\\\\.[0-9]+[^:\\\\s]*:\\\\s\", to_string($message.message)).matches == false\nthen\n    let m = regex(\"(?s)^(?:.*?\\\\s)?(U[A-Za-z0-9-]+),([0-9a-fA-F]{12}),v([0-9]+\\\\.[0-9]+\\\\.[0-9]+[^:\\\\s]*):\\\\s+:?\\\\s*([A-Za-z0-9_.-]+)(?:\\\\[[0-9]+\\\\])?:\\\\s+(?:\\\\4(?:\\\\[[0-9]+\\\\])?:\\\\s+)?(.*)$\",\n                  to_string($message.message), [\"model\", \"mac\", \"fw\", \"prog\", \"body\"]);\n    set_field(\"vendor_unifi_device_mac\", regex_replace(\"([0-9a-f]{2})(?=.)\", lowercase(to_string(m[\"mac\"])), \"$1:\"));\n    set_field(\"vendor_unifi_model\", to_string(m[\"model\"]));\n    set_field(\"vendor_unifi_firmware\", to_string(m[\"fw\"]));\n    set_field(\"application_name\", to_string(m[\"prog\"]));\n    set_field(\"unifi_body\", to_string(m[\"body\"]));\n    set_field(\"event_source_product\", \"UniFi\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "1a463714-e1fc-44bb-9d47-d7c146ead4ad",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-ssh-bad-password"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-ssh-bad-password\"\nwhen\n    has_field(\"unifi_body\") AND to_string($message.application_name) == \"dropbear\" AND\n    regex(\"^Bad (?:PAM )?password attempt for '\", to_string($message.unifi_body)).matches == true\nthen\n    let m = regex(\"for '([^']*)' from ([^ ]+):([0-9]+)\", to_string($message.unifi_body), [\"user\", \"ip\", \"port\"]);\n    set_field(\"user_name\", to_string(m[\"user\"]));\n    set_field(\"source_ip\", regex_replace(\"^\\\\[|\\\\]$\", to_string(m[\"ip\"]), \"\"));\n    set_field(\"source_port\", to_long(m[\"port\"]));\n    set_field(\"vendor_unifi_auth_reason\", \"bad_password\");\n    set_field(\"event_category\", \"authentication\");\n    set_field(\"event_action\", \"ssh_login\");\n    set_field(\"event_outcome\", \"failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "887119da-a5c8-4c9d-8edc-26c1880c2130",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-ssh-exit-before-auth"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-ssh-exit-before-auth\"\nwhen\n    has_field(\"unifi_body\") AND to_string($message.application_name) == \"dropbear\" AND\n    starts_with(to_string($message.unifi_body), \"Exit before auth from \")\nthen\n    let m = regex(\"from <?([^ >]+):([0-9]+)>?(?:: (.*))?$\", to_string($message.unifi_body), [\"ip\", \"port\", \"why\"]);\n    set_field(\"source_ip\", regex_replace(\"^\\\\[|\\\\]$\", to_string(m[\"ip\"]), \"\"));\n    set_field(\"source_port\", to_long(m[\"port\"]));\n    set_field(\"vendor_unifi_ssh_exit\", to_string(m[\"why\"]));\n    set_field(\"event_category\", \"authentication\");\n    set_field(\"event_action\", \"ssh_exit_before_auth\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "29468edf-7a0d-426d-8ba1-5a345c885d2e",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-20-assoc-failure"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-20-assoc-failure\"\nwhen\n    regex(\"failure|timeout\", to_string($message.vendor_unifi_sta_event_type)).matches == true\nthen\n    set_field(\"event_outcome\", \"failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "d20d40cd-a64a-461e-9272-2207a1498dee",
+      "type": {
+        "name": "pipeline",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "UniFi - parse"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "UniFi 裝置 syslog 解析"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "pipeline \"UniFi - parse\"\nstage -76 match either\nrule \"unifi-00-gate\"\nstage 0 match either\nrule \"unifi-10-passthrough\"\nrule \"unifi-05-envelope\"\nrule \"unifi-05-envelope-model-first\"\nstage 1 match either\nrule \"unifi-10-passthrough\"\nrule \"unifi-10-wifi-station\"\nrule \"unifi-10-client-event\"\nrule \"unifi-10-assoc-tracker\"\nrule \"unifi-10-anomaly\"\nrule \"unifi-10-dns-timeout\"\nrule \"unifi-10-ssh-success\"\nrule \"unifi-10-ssh-bad-password\"\nrule \"unifi-10-ssh-unknown-user\"\nrule \"unifi-10-ssh-connection\"\nrule \"unifi-10-ssh-exit-before-auth\"\nstage 2 match either\nrule \"unifi-10-passthrough\"\nrule \"unifi-20-client-ip\"\nrule \"unifi-20-rssi\"\nrule \"unifi-20-assoc-success\"\nrule \"unifi-20-assoc-failure\"\nstage 3 match either\nrule \"unifi-10-passthrough\"\nrule \"unifi-20-cleanup\"\nend"
+        },
+        "connected_streams": [
+          {
+            "@type": "string",
+            "@value": "000000000000000000000001"
+          }
+        ]
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "de6d96ad-cf8b-4f3d-aa64-2ff955b0b07f",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-ssh-success"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-ssh-success\"\nwhen\n    has_field(\"unifi_body\") AND to_string($message.application_name) == \"dropbear\" AND\n    regex(\"^(?:Password|Pubkey) auth succeeded for '\", to_string($message.unifi_body)).matches == true\nthen\n    let m = regex(\"^(Password|Pubkey) auth succeeded for '([^']*)'.* from ([^ ]+):([0-9]+)\", to_string($message.unifi_body),\n                  [\"how\", \"user\", \"ip\", \"port\"]);\n    set_field(\"user_name\", to_string(m[\"user\"]));\n    set_field(\"source_ip\", regex_replace(\"^\\\\[|\\\\]$\", to_string(m[\"ip\"]), \"\"));\n    set_field(\"source_port\", to_long(m[\"port\"]));\n    set_field(\"vendor_unifi_auth_method\", lowercase(to_string(m[\"how\"])));\n    set_field(\"event_category\", \"authentication\");\n    set_field(\"event_action\", \"ssh_login\");\n    set_field(\"event_outcome\", \"success\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "edc77a8b-c5d3-4061-9466-f2c9091fce5c",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-20-client-ip"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-20-client-ip\"\nwhen\n    to_string($message.event_action) == \"client_ip\" AND has_field(\"unifi_extra\")\nthen\n    set_field(\"vendor_unifi_client_ip\", to_string($message.unifi_extra));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "bf64b480-e647-42c2-a11f-2a5c601bdbe5",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-client-event"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-client-event\"\nwhen\n    has_field(\"unifi_body\") AND regex(\"EVENT_STA_[A-Z_]+ \\\\S+: [0-9a-fA-F:]{17}\", to_string($message.unifi_body)).matches == true\nthen\n    let m = regex(\"EVENT_(STA_[A-Z_]+) (\\\\S+): ([0-9a-fA-F:]{17})(?: / (\\\\S+))?\", to_string($message.unifi_body),\n                  [\"ev\", \"vap\", \"sta\", \"extra\"]);\n    set_field(\"vendor_unifi_event\", to_string(m[\"ev\"]));\n    set_field(\"network_interface\", to_string(m[\"vap\"]));\n    set_field(\"vendor_unifi_client_mac\", lowercase(to_string(m[\"sta\"])));\n    set_field(\"event_category\", \"wifi\");\n    set_field(\"event_action\", lowercase(regex_replace(\"^STA_\", to_string(m[\"ev\"]), \"client_\")));\n    set_field(\"unifi_extra\", to_string(m[\"extra\"]));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "a21bb055-c5ac-4b25-88ec-19500c522060",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-20-cleanup"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-20-cleanup\"\nwhen\n    has_field(\"unifi_body\")\nthen\n    remove_single_field(\"unifi_body\");\n    remove_single_field(\"unifi_extra\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "c8192dc0-17cf-4426-b0ff-7559d4e59915",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-passthrough"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-passthrough\"\nwhen\n    to_string($message.parsed_by) == \"unifi\"\nthen\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "0df73a18-9f4d-4c20-9c75-c30046568410",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-anomaly"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-anomaly\"\nwhen\n    has_field(\"unifi_body\") AND contains(to_string($message.unifi_body), \"log_sta_anomalies(): \")\nthen\n    let kv = key_value(value: regex_replace(\"^.*?log_sta_anomalies\\\\(\\\\): \", to_string($message.unifi_body), \"\"),\n                       delimiters: \" \", kv_delimiters: \"=\", trim_value_chars: \"\\\"\");\n    set_field(\"vendor_unifi_client_mac\", lowercase(to_string(kv[\"sta\"])));\n    set_field(\"vendor_unifi_bssid\", lowercase(to_string(kv[\"bssid\"])));\n    set_field(\"vendor_unifi_radio\", to_string(kv[\"radio\"]));\n    set_field(\"network_interface\", to_string(kv[\"vap\"]));\n    set_field(\"vendor_unifi_satisfaction\", to_long(kv[\"satisfaction_now\"]));\n    set_field(\"vendor_unifi_anomalies\", split(\",\", to_string(kv[\"anomalies\"])));\n    set_field(\"event_category\", \"wifi\");\n    set_field(\"event_action\", \"client_anomaly\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "74b7bb8f-5664-4d97-add7-753ecfec8a15",
+      "type": {
+        "name": "dashboard",
+        "version": "2"
+      },
+      "v": "1",
+      "data": {
+        "type": "DASHBOARD",
+        "title": {
+          "@type": "string",
+          "@value": "UniFi 無線網路"
+        },
+        "summary": {
+          "@type": "string",
+          "@value": "UniFi：總覽、無線用戶端、體驗與異常、管理登入"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "UniFi 裝置經 UniFi - parse 管線拆欄位後的看板 by Jason Tools"
+        },
+        "search": {
+          "queries": [
+            {
+              "id": "f1c0e003-0ee1-4217-a17e-5c8158cb309c",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:UniFi"
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:event_action"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "98d18bb8-d460-4998-be03-303c94f1464b",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_action"
+                      ],
+                      "limit": 12,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "750e60cc-f1cc-489b-bc7d-365d6b2aac02",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "application_name"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:UniFi"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "ebc8f1c3-6c9f-45af-ac63-74b94ae221d5",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:(assoc_failure OR assoc_soft_failure OR assoc_dns_timeout)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "d034e61e-0b3b-4cc2-85d5-a209592fba74",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "328ad6db-1f5e-4942-8ef8-028e12d2fbe6",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 50,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_model"
+                      ],
+                      "limit": 50,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_firmware"
+                      ],
+                      "limit": 50,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "85a4069c-86d0-4fe0-b41e-79c46acb6d0d",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:client_anomaly"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "45c440ce-f6fb-4f43-b87c-2b3c7d43146c",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:event_action"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "375e43c7-bd8a-44fd-9191-98d9f5052111",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_action"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f75bdac3-6792-47e3-9214-e6f4ea3641ca",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(vendor_unifi_device_mac)",
+                      "field": "vendor_unifi_device_mac"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login AND event_outcome:failure"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "cd9ec68e-4e7f-4256-abee-73fcedbb90f0",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_client_mac"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "53b1d46d-1ac1-498c-8bfd-4f0418f8d130",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(vendor_unifi_client_mac)",
+                      "field": "vendor_unifi_client_mac"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "00ea644e-7375-487d-9351-d1bff82f9b10",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:UniFi AND event_category:wifi"
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:(client_join OR client_leave)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f1695599-cd8a-4383-befe-c4ddbdcac4b3",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_action"
+                      ],
+                      "limit": 4,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:client_ip"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "84b52cca-8171-496d-aff4-2b73ff298580",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_rssi"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "cad361c1-de10-4747-839f-0a86633d191b",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "avg",
+                      "id": "avg(vendor_unifi_rssi)",
+                      "field": "vendor_unifi_rssi",
+                      "whole_number": false
+                    },
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:wifi_station_event"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "d85cfe2e-0c7d-40a9-9fa5-357564ddf048",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_wifi_layer"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_wifi_event"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:UniFi AND event_category:wifi"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "959f697e-fb77-46b1-9df4-f2c871be83f2",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_client_mac"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "4698490b-e34f-4836-8fb1-bcb1b2867ade",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(vendor_unifi_client_mac)",
+                      "field": "vendor_unifi_client_mac"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "network_interface"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_sta_event_type"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "46e26793-1042-4868-bed8-c3e37ee386b2",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_sta_event_type"
+                      ],
+                      "limit": 8,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:client_ip"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "b04e8ce5-c034-459c-8bd8-83e629f90c04",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    },
+                    {
+                      "type": "latest",
+                      "id": "latest(source)",
+                      "field": "source"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "limit": 50,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_client_ip"
+                      ],
+                      "limit": 50,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:client_leave"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "eeb4938f-379e-4204-9020-d14fea2f7078",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_outcome:failure AND event_category:wifi"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "81be0c88-965b-434f-baca-94b93db9b53b",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_sta_event_type"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:client_join"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "67cad310-fe42-4ec3-91bc-1deea2242363",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:assoc_success"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "2496829f-60f0-4521-ba79-f700ea8c969c",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_sta_ip_assign_type"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "27eb4eb8-4cbe-4e8f-ac37-93fd6719b12e",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_sta_ip_assign_type"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "f232a7a6-2b16-4ad5-abd3-09f286507eac",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:UniFi AND event_action:(client_anomaly OR dns_timeout OR assoc_failure OR assoc_soft_failure OR assoc_dns_timeout)"
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_anomalies"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "9423da26-6eb8-4b44-9c4a-bf6dfdb9da71",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_anomalies"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:client_anomaly"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "d7dbd3db-26e3-4204-b62b-cf03333c28cc",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_anomalies"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "08253661-cb04-42d8-95f4-29a2338b496c",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_radio"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_anomalies"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:dns_timeout"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "1bdffd6a-65bb-4540-8858-200c64098c40",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_dns_query"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_dns_server"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_satisfaction"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "5b0812cd-3a18-4676-afb8-702baab2e8d5",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "min",
+                      "id": "min(vendor_unifi_satisfaction)",
+                      "field": "vendor_unifi_satisfaction"
+                    },
+                    {
+                      "type": "avg",
+                      "id": "avg(vendor_unifi_satisfaction)",
+                      "field": "vendor_unifi_satisfaction",
+                      "whole_number": false
+                    },
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_anomalies"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "7fc53cba-deb2-4ba2-9a75-2deb786b0d9c",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_anomalies"
+                      ],
+                      "limit": 8,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_unifi_satisfaction"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "bd9f8b04-a5da-47d5-9bfc-d7e4bb051cbb",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "avg",
+                      "id": "avg(vendor_unifi_satisfaction)",
+                      "field": "vendor_unifi_satisfaction",
+                      "whole_number": false
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:(assoc_failure OR assoc_soft_failure)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "166741b2-ce79-404f-93c5-90d8e6940884",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:UniFi AND event_action:(client_anomaly OR dns_timeout OR assoc_failure OR assoc_soft_failure OR assoc_dns_timeout)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "15dd2c15-8b2e-4ab2-b4ec-e3c7c3681d27",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:dns_timeout OR event_action:assoc_dns_timeout"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "be8ead28-737c-4615-b5bc-cc8bb39feeb2",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "c8a1d85f-102f-4a10-ac0e-95674a626ee9",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:UniFi AND event_category:authentication"
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:UniFi AND event_category:authentication"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "3fd2ebf5-857d-4f97-b7d0-eaf3883ac965",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login AND event_outcome:failure"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "aaa90fdf-7551-4350-b790-ac2e589b8df6",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_unifi_auth_reason"
+                      ],
+                      "limit": 5,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login AND event_outcome:failure"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "da739521-21df-48c6-9d56-27596d19b9bc",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:(ssh_connection OR ssh_exit_before_auth)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "44b63481-c305-45d5-ae5b-65b98e342c11",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login AND event_outcome:success"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f57678ad-d785-4d7f-8c90-799608092137",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_connection"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "628e56dd-435a-4867-9c7d-6143c401aa2e",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_exit_before_auth"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "7ec1bd63-7fe1-488b-a74c-ba8029b43dc5",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "2f859ff2-88b3-43cb-abf9-eb6e2e4ed915",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login AND _exists_:user_name"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "ec1a1be5-c4a1-4ee2-aa9d-d62bcf36c3bb",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "user_name"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_action:ssh_login"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "8c3b8aaf-0212-43f8-98d1-4c516a97ac58",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "limit": 3,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            }
+          ],
+          "parameters": [],
+          "requires": {},
+          "owner": "admin",
+          "created_at": "2026-12-15T06:27:11.209Z"
+        },
+        "properties": [],
+        "requires": {},
+        "state": {
+          "f232a7a6-2b16-4ad5-abd3-09f286507eac": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "d7dbd3db-26e3-4204-b62b-cf03333c28cc": "體驗異常",
+                "bd9f8b04-a5da-47d5-9bfc-d7e4bb051cbb": "平均滿意度",
+                "be8ead28-737c-4615-b5bc-cc8bb39feeb2": "DNS 逾時",
+                "166741b2-ce79-404f-93c5-90d8e6940884": "連線失敗",
+                "7fc53cba-deb2-4ba2-9a75-2deb786b0d9c": "異常趨勢（依種類）",
+                "9423da26-6eb8-4b44-9c4a-bf6dfdb9da71": "異常種類",
+                "5b0812cd-3a18-4676-afb8-702baab2e8d5": "滿意度最低的用戶端",
+                "1bdffd6a-65bb-4540-8858-200c64098c40": "DNS 逾時：查詢名稱 × DNS 伺服器",
+                "08253661-cb04-42d8-95f4-29a2338b496c": "各無線電的異常",
+                "15dd2c15-8b2e-4ab2-b4ec-e3c7c3681d27": "異常明細"
+              },
+              "tab": {
+                "title": "體驗與異常"
+              }
+            },
+            "widgets": [
+              {
+                "id": "166741b2-ce79-404f-93c5-90d8e6940884",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:(assoc_failure OR assoc_soft_failure)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "7fc53cba-deb2-4ba2-9a75-2deb786b0d9c",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_anomalies"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_anomalies"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 8,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 8
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "15dd2c15-8b2e-4ab2-b4ec-e3c7c3681d27",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:UniFi AND event_action:(client_anomaly OR dns_timeout OR assoc_failure OR assoc_soft_failure OR assoc_dns_timeout)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "event_action",
+                    "vendor_unifi_client_mac",
+                    "vendor_unifi_satisfaction",
+                    "vendor_unifi_anomalies",
+                    "vendor_unifi_dns_query",
+                    "vendor_unifi_sta_event_type"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "5b0812cd-3a18-4676-afb8-702baab2e8d5",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_satisfaction"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "min(vendor_unifi_satisfaction)"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "avg(vendor_unifi_satisfaction)"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "1bdffd6a-65bb-4540-8858-200c64098c40",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:dns_timeout"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_dns_query"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_unifi_dns_server"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "08253661-cb04-42d8-95f4-29a2338b496c",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_anomalies"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_unifi_radio"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_anomalies"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": 15
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "9423da26-6eb8-4b44-9c4a-bf6dfdb9da71",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_anomalies"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_anomalies"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 10,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "bd9f8b04-a5da-47d5-9bfc-d7e4bb051cbb",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_satisfaction"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "avg(vendor_unifi_satisfaction)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "be8ead28-737c-4615-b5bc-cc8bb39feeb2",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:dns_timeout OR event_action:assoc_dns_timeout"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "d7dbd3db-26e3-4204-b62b-cf03333c28cc",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:client_anomaly"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "d7dbd3db-26e3-4204-b62b-cf03333c28cc": [
+                "d7dbd3db-26e3-4204-b62b-cf03333c28cc"
+              ],
+              "bd9f8b04-a5da-47d5-9bfc-d7e4bb051cbb": [
+                "bd9f8b04-a5da-47d5-9bfc-d7e4bb051cbb"
+              ],
+              "be8ead28-737c-4615-b5bc-cc8bb39feeb2": [
+                "be8ead28-737c-4615-b5bc-cc8bb39feeb2"
+              ],
+              "166741b2-ce79-404f-93c5-90d8e6940884": [
+                "166741b2-ce79-404f-93c5-90d8e6940884"
+              ],
+              "7fc53cba-deb2-4ba2-9a75-2deb786b0d9c": [
+                "7fc53cba-deb2-4ba2-9a75-2deb786b0d9c"
+              ],
+              "9423da26-6eb8-4b44-9c4a-bf6dfdb9da71": [
+                "9423da26-6eb8-4b44-9c4a-bf6dfdb9da71"
+              ],
+              "5b0812cd-3a18-4676-afb8-702baab2e8d5": [
+                "5b0812cd-3a18-4676-afb8-702baab2e8d5"
+              ],
+              "1bdffd6a-65bb-4540-8858-200c64098c40": [
+                "1bdffd6a-65bb-4540-8858-200c64098c40"
+              ],
+              "08253661-cb04-42d8-95f4-29a2338b496c": [
+                "08253661-cb04-42d8-95f4-29a2338b496c"
+              ],
+              "15dd2c15-8b2e-4ab2-b4ec-e3c7c3681d27": [
+                "15dd2c15-8b2e-4ab2-b4ec-e3c7c3681d27"
+              ]
+            },
+            "positions": {
+              "d7dbd3db-26e3-4204-b62b-cf03333c28cc": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "bd9f8b04-a5da-47d5-9bfc-d7e4bb051cbb": {
+                "col": 4,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "be8ead28-737c-4615-b5bc-cc8bb39feeb2": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "166741b2-ce79-404f-93c5-90d8e6940884": {
+                "col": 10,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "7fc53cba-deb2-4ba2-9a75-2deb786b0d9c": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 8
+              },
+              "9423da26-6eb8-4b44-9c4a-bf6dfdb9da71": {
+                "col": 9,
+                "row": 4,
+                "height": 4,
+                "width": 4
+              },
+              "5b0812cd-3a18-4676-afb8-702baab2e8d5": {
+                "col": 1,
+                "row": 8,
+                "height": 6,
+                "width": 6
+              },
+              "1bdffd6a-65bb-4540-8858-200c64098c40": {
+                "col": 7,
+                "row": 8,
+                "height": 6,
+                "width": 6
+              },
+              "08253661-cb04-42d8-95f4-29a2338b496c": {
+                "col": 1,
+                "row": 14,
+                "height": 5,
+                "width": "Infinity"
+              },
+              "15dd2c15-8b2e-4ab2-b4ec-e3c7c3681d27": {
+                "col": 1,
+                "row": 19,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "c8a1d85f-102f-4a10-ac0e-95674a626ee9": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "f57678ad-d785-4d7f-8c90-799608092137": "SSH 登入成功",
+                "da739521-21df-48c6-9d56-27596d19b9bc": "SSH 登入失敗",
+                "628e56dd-435a-4867-9c7d-6143c401aa2e": "SSH 連線",
+                "7ec1bd63-7fe1-488b-a74c-ba8029b43dc5": "連線後未登入",
+                "8c3b8aaf-0212-43f8-98d1-4c516a97ac58": "登入趨勢（成功/失敗）",
+                "aaa90fdf-7551-4350-b790-ac2e589b8df6": "失敗原因",
+                "2f859ff2-88b3-43cb-abf9-eb6e2e4ed915": "登入來源 IP",
+                "ec1a1be5-c4a1-4ee2-aa9d-d62bcf36c3bb": "登入帳號",
+                "44b63481-c305-45d5-ae5b-65b98e342c11": "SSH 連線來源（含未登入）",
+                "3fd2ebf5-857d-4f97-b7d0-eaf3883ac965": "管理登入明細"
+              },
+              "tab": {
+                "title": "管理登入"
+              }
+            },
+            "widgets": [
+              {
+                "id": "8c3b8aaf-0212-43f8-98d1-4c516a97ac58",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 3,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 3
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "7ec1bd63-7fe1-488b-a74c-ba8029b43dc5",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_exit_before_auth"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "aaa90fdf-7551-4350-b790-ac2e589b8df6",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login AND event_outcome:failure"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_auth_reason"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 5,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 5,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "da739521-21df-48c6-9d56-27596d19b9bc",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login AND event_outcome:failure"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "628e56dd-435a-4867-9c7d-6143c401aa2e",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_connection"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "ec1a1be5-c4a1-4ee2-aa9d-d62bcf36c3bb",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login AND _exists_:user_name"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "user_name"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": 20
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "3fd2ebf5-857d-4f97-b7d0-eaf3883ac965",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:UniFi AND event_category:authentication"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "event_action",
+                    "event_outcome",
+                    "user_name",
+                    "source_ip",
+                    "vendor_unifi_auth_reason",
+                    "vendor_unifi_ssh_exit"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "44b63481-c305-45d5-ae5b-65b98e342c11",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:(ssh_connection OR ssh_exit_before_auth)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "2f859ff2-88b3-43cb-abf9-eb6e2e4ed915",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": 20
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f57678ad-d785-4d7f-8c90-799608092137",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login AND event_outcome:success"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "f57678ad-d785-4d7f-8c90-799608092137": [
+                "f57678ad-d785-4d7f-8c90-799608092137"
+              ],
+              "da739521-21df-48c6-9d56-27596d19b9bc": [
+                "da739521-21df-48c6-9d56-27596d19b9bc"
+              ],
+              "628e56dd-435a-4867-9c7d-6143c401aa2e": [
+                "628e56dd-435a-4867-9c7d-6143c401aa2e"
+              ],
+              "7ec1bd63-7fe1-488b-a74c-ba8029b43dc5": [
+                "7ec1bd63-7fe1-488b-a74c-ba8029b43dc5"
+              ],
+              "8c3b8aaf-0212-43f8-98d1-4c516a97ac58": [
+                "8c3b8aaf-0212-43f8-98d1-4c516a97ac58"
+              ],
+              "aaa90fdf-7551-4350-b790-ac2e589b8df6": [
+                "aaa90fdf-7551-4350-b790-ac2e589b8df6"
+              ],
+              "2f859ff2-88b3-43cb-abf9-eb6e2e4ed915": [
+                "2f859ff2-88b3-43cb-abf9-eb6e2e4ed915"
+              ],
+              "ec1a1be5-c4a1-4ee2-aa9d-d62bcf36c3bb": [
+                "ec1a1be5-c4a1-4ee2-aa9d-d62bcf36c3bb"
+              ],
+              "44b63481-c305-45d5-ae5b-65b98e342c11": [
+                "44b63481-c305-45d5-ae5b-65b98e342c11"
+              ],
+              "3fd2ebf5-857d-4f97-b7d0-eaf3883ac965": [
+                "3fd2ebf5-857d-4f97-b7d0-eaf3883ac965"
+              ]
+            },
+            "positions": {
+              "f57678ad-d785-4d7f-8c90-799608092137": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "da739521-21df-48c6-9d56-27596d19b9bc": {
+                "col": 4,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "628e56dd-435a-4867-9c7d-6143c401aa2e": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "7ec1bd63-7fe1-488b-a74c-ba8029b43dc5": {
+                "col": 10,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "8c3b8aaf-0212-43f8-98d1-4c516a97ac58": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 8
+              },
+              "aaa90fdf-7551-4350-b790-ac2e589b8df6": {
+                "col": 9,
+                "row": 4,
+                "height": 4,
+                "width": 4
+              },
+              "2f859ff2-88b3-43cb-abf9-eb6e2e4ed915": {
+                "col": 1,
+                "row": 8,
+                "height": 5,
+                "width": 6
+              },
+              "ec1a1be5-c4a1-4ee2-aa9d-d62bcf36c3bb": {
+                "col": 7,
+                "row": 8,
+                "height": 5,
+                "width": 6
+              },
+              "44b63481-c305-45d5-ae5b-65b98e342c11": {
+                "col": 1,
+                "row": 13,
+                "height": 5,
+                "width": "Infinity"
+              },
+              "3fd2ebf5-857d-4f97-b7d0-eaf3883ac965": {
+                "col": 1,
+                "row": 18,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "00ea644e-7375-487d-9351-d1bff82f9b10": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "67cad310-fe42-4ec3-91bc-1deea2242363": "加入",
+                "eeb4938f-379e-4204-9020-d14fea2f7078": "離開",
+                "84b52cca-8171-496d-aff4-2b73ff298580": "取得 IP",
+                "2496829f-60f0-4521-ba79-f700ea8c969c": "連線成功",
+                "f1695599-cd8a-4383-befe-c4ddbdcac4b3": "加入與離開趨勢",
+                "46e26793-1042-4868-bed8-c3e37ee386b2": "連線結果",
+                "b04e8ce5-c034-459c-8bd8-83e629f90c04": "用戶端 MAC 與 IP 對照",
+                "81be0c88-965b-434f-baca-94b93db9b53b": "連線失敗的用戶端",
+                "4698490b-e34f-4836-8fb1-bcb1b2867ade": "各裝置與介面的用戶端數",
+                "cad361c1-de10-4747-839f-0a86633d191b": "訊號強度（平均 RSSI，依用戶端）",
+                "d85cfe2e-0c7d-40a9-9fa5-357564ddf048": "802.11 / WPA 事件",
+                "27eb4eb8-4cbe-4e8f-ac37-93fd6719b12e": "取得 IP 的方式",
+                "959f697e-fb77-46b1-9df4-f2c871be83f2": "無線用戶端明細"
+              },
+              "tab": {
+                "title": "無線用戶端"
+              }
+            },
+            "widgets": [
+              {
+                "id": "67cad310-fe42-4ec3-91bc-1deea2242363",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:client_join"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "eeb4938f-379e-4204-9020-d14fea2f7078",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:client_leave"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "4698490b-e34f-4836-8fb1-bcb1b2867ade",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_client_mac"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "network_interface"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(vendor_unifi_client_mac)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 25,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "27eb4eb8-4cbe-4e8f-ac37-93fd6719b12e",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_sta_ip_assign_type"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_sta_ip_assign_type"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 10,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "b04e8ce5-c034-459c-8bd8-83e629f90c04",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:client_ip"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 50,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_unifi_client_ip"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 50,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "latest(source)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 50,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "2496829f-60f0-4521-ba79-f700ea8c969c",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:assoc_success"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f1695599-cd8a-4383-befe-c4ddbdcac4b3",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:(client_join OR client_leave)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_action"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 4,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 4
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "81be0c88-965b-434f-baca-94b93db9b53b",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_outcome:failure AND event_category:wifi"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_sta_event_type"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 25,
+                  "column_limit": 25
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "cad361c1-de10-4747-839f-0a86633d191b",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_rssi"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_client_mac"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "avg(vendor_unifi_rssi)"
+                    },
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 25,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "84b52cca-8171-496d-aff4-2b73ff298580",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:client_ip"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "46e26793-1042-4868-bed8-c3e37ee386b2",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_sta_event_type"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_sta_event_type"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 8,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 8,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "959f697e-fb77-46b1-9df4-f2c871be83f2",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:UniFi AND event_category:wifi"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "network_interface",
+                    "event_action",
+                    "vendor_unifi_client_mac",
+                    "vendor_unifi_client_ip",
+                    "vendor_unifi_sta_event_type",
+                    "vendor_unifi_wifi_event"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "d85cfe2e-0c7d-40a9-9fa5-357564ddf048",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:wifi_station_event"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_unifi_wifi_layer"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_unifi_wifi_event"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "67cad310-fe42-4ec3-91bc-1deea2242363": [
+                "67cad310-fe42-4ec3-91bc-1deea2242363"
+              ],
+              "eeb4938f-379e-4204-9020-d14fea2f7078": [
+                "eeb4938f-379e-4204-9020-d14fea2f7078"
+              ],
+              "84b52cca-8171-496d-aff4-2b73ff298580": [
+                "84b52cca-8171-496d-aff4-2b73ff298580"
+              ],
+              "2496829f-60f0-4521-ba79-f700ea8c969c": [
+                "2496829f-60f0-4521-ba79-f700ea8c969c"
+              ],
+              "f1695599-cd8a-4383-befe-c4ddbdcac4b3": [
+                "f1695599-cd8a-4383-befe-c4ddbdcac4b3"
+              ],
+              "46e26793-1042-4868-bed8-c3e37ee386b2": [
+                "46e26793-1042-4868-bed8-c3e37ee386b2"
+              ],
+              "b04e8ce5-c034-459c-8bd8-83e629f90c04": [
+                "b04e8ce5-c034-459c-8bd8-83e629f90c04"
+              ],
+              "81be0c88-965b-434f-baca-94b93db9b53b": [
+                "81be0c88-965b-434f-baca-94b93db9b53b"
+              ],
+              "4698490b-e34f-4836-8fb1-bcb1b2867ade": [
+                "4698490b-e34f-4836-8fb1-bcb1b2867ade"
+              ],
+              "cad361c1-de10-4747-839f-0a86633d191b": [
+                "cad361c1-de10-4747-839f-0a86633d191b"
+              ],
+              "d85cfe2e-0c7d-40a9-9fa5-357564ddf048": [
+                "d85cfe2e-0c7d-40a9-9fa5-357564ddf048"
+              ],
+              "27eb4eb8-4cbe-4e8f-ac37-93fd6719b12e": [
+                "27eb4eb8-4cbe-4e8f-ac37-93fd6719b12e"
+              ],
+              "959f697e-fb77-46b1-9df4-f2c871be83f2": [
+                "959f697e-fb77-46b1-9df4-f2c871be83f2"
+              ]
+            },
+            "positions": {
+              "67cad310-fe42-4ec3-91bc-1deea2242363": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "eeb4938f-379e-4204-9020-d14fea2f7078": {
+                "col": 4,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "84b52cca-8171-496d-aff4-2b73ff298580": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "2496829f-60f0-4521-ba79-f700ea8c969c": {
+                "col": 10,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "f1695599-cd8a-4383-befe-c4ddbdcac4b3": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 8
+              },
+              "46e26793-1042-4868-bed8-c3e37ee386b2": {
+                "col": 9,
+                "row": 4,
+                "height": 4,
+                "width": 4
+              },
+              "b04e8ce5-c034-459c-8bd8-83e629f90c04": {
+                "col": 1,
+                "row": 8,
+                "height": 6,
+                "width": 6
+              },
+              "81be0c88-965b-434f-baca-94b93db9b53b": {
+                "col": 7,
+                "row": 8,
+                "height": 6,
+                "width": 6
+              },
+              "4698490b-e34f-4836-8fb1-bcb1b2867ade": {
+                "col": 1,
+                "row": 14,
+                "height": 5,
+                "width": 6
+              },
+              "cad361c1-de10-4747-839f-0a86633d191b": {
+                "col": 7,
+                "row": 14,
+                "height": 5,
+                "width": 6
+              },
+              "d85cfe2e-0c7d-40a9-9fa5-357564ddf048": {
+                "col": 1,
+                "row": 19,
+                "height": 5,
+                "width": 6
+              },
+              "27eb4eb8-4cbe-4e8f-ac37-93fd6719b12e": {
+                "col": 7,
+                "row": 19,
+                "height": 5,
+                "width": 6
+              },
+              "959f697e-fb77-46b1-9df4-f2c871be83f2": {
+                "col": 1,
+                "row": 24,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "f1c0e003-0ee1-4217-a17e-5c8158cb309c": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "85a4069c-86d0-4fe0-b41e-79c46acb6d0d": "記錄數",
+                "f75bdac3-6792-47e3-9214-e6f4ea3641ca": "裝置數",
+                "53b1d46d-1ac1-498c-8bfd-4f0418f8d130": "無線用戶端數",
+                "d034e61e-0b3b-4cc2-85d5-a209592fba74": "連線失敗",
+                "45c440ce-f6fb-4f43-b87c-2b3c7d43146c": "體驗異常",
+                "cd9ec68e-4e7f-4256-abee-73fcedbb90f0": "SSH 登入失敗",
+                "375e43c7-bd8a-44fd-9191-98d9f5052111": "記錄趨勢（依類型）",
+                "98d18bb8-d460-4998-be03-303c94f1464b": "記錄類型",
+                "328ad6db-1f5e-4942-8ef8-028e12d2fbe6": "裝置（型號與韌體）",
+                "750e60cc-f1cc-489b-bc7d-365d6b2aac02": "各裝置的程式",
+                "ebc8f1c3-6c9f-45af-ac63-74b94ae221d5": "最新記錄"
+              },
+              "tab": {
+                "title": "總覽"
+              }
+            },
+            "widgets": [
+              {
+                "id": "53b1d46d-1ac1-498c-8bfd-4f0418f8d130",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_unifi_client_mac"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(vendor_unifi_client_mac)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "328ad6db-1f5e-4942-8ef8-028e12d2fbe6",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 50,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_unifi_model"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 50,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_unifi_firmware"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 50,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 50,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "cd9ec68e-4e7f-4256-abee-73fcedbb90f0",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:ssh_login AND event_outcome:failure"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "375e43c7-bd8a-44fd-9191-98d9f5052111",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:event_action"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_action"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 10
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f75bdac3-6792-47e3-9214-e6f4ea3641ca",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(vendor_unifi_device_mac)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "ebc8f1c3-6c9f-45af-ac63-74b94ae221d5",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:UniFi"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "application_name",
+                    "event_action",
+                    "vendor_unifi_client_mac",
+                    "vendor_unifi_client_ip",
+                    "vendor_unifi_wifi_event",
+                    "source_ip"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "45c440ce-f6fb-4f43-b87c-2b3c7d43146c",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:client_anomaly"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "85a4069c-86d0-4fe0-b41e-79c46acb6d0d",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "d034e61e-0b3b-4cc2-85d5-a209592fba74",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_action:(assoc_failure OR assoc_soft_failure OR assoc_dns_timeout)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "98d18bb8-d460-4998-be03-303c94f1464b",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:event_action"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "event_action"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 12,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 12,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "750e60cc-f1cc-489b-bc7d-365d6b2aac02",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "application_name"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": 20
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "85a4069c-86d0-4fe0-b41e-79c46acb6d0d": [
+                "85a4069c-86d0-4fe0-b41e-79c46acb6d0d"
+              ],
+              "f75bdac3-6792-47e3-9214-e6f4ea3641ca": [
+                "f75bdac3-6792-47e3-9214-e6f4ea3641ca"
+              ],
+              "53b1d46d-1ac1-498c-8bfd-4f0418f8d130": [
+                "53b1d46d-1ac1-498c-8bfd-4f0418f8d130"
+              ],
+              "d034e61e-0b3b-4cc2-85d5-a209592fba74": [
+                "d034e61e-0b3b-4cc2-85d5-a209592fba74"
+              ],
+              "45c440ce-f6fb-4f43-b87c-2b3c7d43146c": [
+                "45c440ce-f6fb-4f43-b87c-2b3c7d43146c"
+              ],
+              "cd9ec68e-4e7f-4256-abee-73fcedbb90f0": [
+                "cd9ec68e-4e7f-4256-abee-73fcedbb90f0"
+              ],
+              "375e43c7-bd8a-44fd-9191-98d9f5052111": [
+                "375e43c7-bd8a-44fd-9191-98d9f5052111"
+              ],
+              "98d18bb8-d460-4998-be03-303c94f1464b": [
+                "98d18bb8-d460-4998-be03-303c94f1464b"
+              ],
+              "328ad6db-1f5e-4942-8ef8-028e12d2fbe6": [
+                "328ad6db-1f5e-4942-8ef8-028e12d2fbe6"
+              ],
+              "750e60cc-f1cc-489b-bc7d-365d6b2aac02": [
+                "750e60cc-f1cc-489b-bc7d-365d6b2aac02"
+              ],
+              "ebc8f1c3-6c9f-45af-ac63-74b94ae221d5": [
+                "ebc8f1c3-6c9f-45af-ac63-74b94ae221d5"
+              ]
+            },
+            "positions": {
+              "85a4069c-86d0-4fe0-b41e-79c46acb6d0d": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "f75bdac3-6792-47e3-9214-e6f4ea3641ca": {
+                "col": 3,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "53b1d46d-1ac1-498c-8bfd-4f0418f8d130": {
+                "col": 5,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "d034e61e-0b3b-4cc2-85d5-a209592fba74": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "45c440ce-f6fb-4f43-b87c-2b3c7d43146c": {
+                "col": 9,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "cd9ec68e-4e7f-4256-abee-73fcedbb90f0": {
+                "col": 11,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "375e43c7-bd8a-44fd-9191-98d9f5052111": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 8
+              },
+              "98d18bb8-d460-4998-be03-303c94f1464b": {
+                "col": 9,
+                "row": 4,
+                "height": 4,
+                "width": 4
+              },
+              "328ad6db-1f5e-4942-8ef8-028e12d2fbe6": {
+                "col": 1,
+                "row": 8,
+                "height": 5,
+                "width": 6
+              },
+              "750e60cc-f1cc-489b-bc7d-365d6b2aac02": {
+                "col": 7,
+                "row": 8,
+                "height": 5,
+                "width": 6
+              },
+              "ebc8f1c3-6c9f-45af-ac63-74b94ae221d5": {
+                "col": 1,
+                "row": 13,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          }
+        },
+        "owner": "admin",
+        "created_at": "2026-12-15T06:27:11.000Z"
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "b86f53da-7335-41db-bc9b-b9a1d98e660c",
+      "type": {
+        "name": "event_definition",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "_scope": {
+          "@type": "string",
+          "@value": "DEFAULT"
+        },
+        "title": {
+          "@type": "string",
+          "@value": "UniFi - 裝置 SSH 登入失敗"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "同一個來源 5 分鐘內登入 UniFi 裝置的 SSH 失敗超過 5 次（密碼錯誤或帳號不存在），可能是有人在猜裝置的管理密碼。實測一台 AP 7 天內只有 1 次失敗。"
+        },
+        "remediation_steps": null,
+        "updated_at": "2026-12-15T06:27:12.234Z",
+        "matched_at": null,
+        "priority": {
+          "@type": "integer",
+          "@value": 2
+        },
+        "alert": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "config": {
+          "type": "aggregation-v1",
+          "query": {
+            "@type": "string",
+            "@value": "event_source_product:UniFi AND event_action:ssh_login AND event_outcome:failure"
+          },
+          "query_parameters": [],
+          "filters": [],
+          "streams": [],
+          "stream_categories": [],
+          "group_by": [
+            "source_ip"
+          ],
+          "series": [
+            {
+              "type": "count",
+              "id": "count-",
+              "field": null
+            }
+          ],
+          "conditions": {
+            "expression": {
+              "expr": ">",
+              "left": {
+                "expr": "number-ref",
+                "ref": "count-"
+              },
+              "right": {
+                "expr": "number",
+                "value": 5.0
+              }
+            }
+          },
+          "search_within_ms": 300000,
+          "execute_every_ms": 300000,
+          "use_cron_scheduling": false,
+          "cron_expression": null,
+          "cron_timezone": null,
+          "event_limit": 10
+        },
+        "field_spec": {},
+        "key_spec": [],
+        "notification_settings": {
+          "grace_period_ms": 600000,
+          "backlog_size": 20
+        },
+        "notifications": [],
+        "storage": [
+          {
+            "type": "persist-to-streams-v1",
+            "streams": [
+              "000000000000000000000002"
+            ]
+          }
+        ],
+        "is_scheduled": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "event_procedure": null,
+        "event_summary_template": null
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "90b296fb-35e4-422d-8e40-9e56bc02a33f",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-20-assoc-success"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-20-assoc-success\"\nwhen\n    to_string($message.vendor_unifi_sta_event_type) == \"success\"\nthen\n    set_field(\"event_outcome\", \"success\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "03911c2a-77a2-48d2-aa8c-8c2af088fcec",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-ssh-connection"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-ssh-connection\"\nwhen\n    has_field(\"unifi_body\") AND to_string($message.application_name) == \"dropbear\" AND\n    starts_with(to_string($message.unifi_body), \"Child connection from \")\nthen\n    let m = regex(\"from ([^ ]+):([0-9]+)\", to_string($message.unifi_body), [\"ip\", \"port\"]);\n    set_field(\"source_ip\", regex_replace(\"^\\\\[|\\\\]$\", to_string(m[\"ip\"]), \"\"));\n    set_field(\"source_port\", to_long(m[\"port\"]));\n    set_field(\"event_category\", \"authentication\");\n    set_field(\"event_action\", \"ssh_connection\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "d0c07a9e-4c7c-40be-aefb-a9e5290bcef0",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-wifi-station"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-wifi-station\"\nwhen\n    has_field(\"unifi_body\") AND to_string($message.application_name) == \"hostapd\" AND\n    regex(\"^\\\\S+: STA [0-9a-fA-F:]{17} \", to_string($message.unifi_body)).matches == true\nthen\n    let m = regex(\"^(\\\\S+): STA ([0-9a-fA-F:]{17}) (IEEE 802\\\\.11|IEEE 802\\\\.1X|WPA|RADIUS): (.*)$\", to_string($message.unifi_body),\n                  [\"vap\", \"sta\", \"layer\", \"what\"]);\n    set_field(\"network_interface\", to_string(m[\"vap\"]));\n    set_field(\"vendor_unifi_client_mac\", lowercase(to_string(m[\"sta\"])));\n    set_field(\"vendor_unifi_wifi_layer\", to_string(m[\"layer\"]));\n    set_field(\"vendor_unifi_wifi_event\", to_string(m[\"what\"]));\n    set_field(\"event_category\", \"wifi\");\n    set_field(\"event_action\", \"wifi_station_event\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "9aedeb2b-d8c8-4215-928b-a2dd8e73fffd",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "unifi-10-ssh-unknown-user"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"unifi-10-ssh-unknown-user\"\nwhen\n    has_field(\"unifi_body\") AND to_string($message.application_name) == \"dropbear\" AND\n    starts_with(to_string($message.unifi_body), \"Login attempt for nonexistent user\")\nthen\n    let m = regex(\"from ([^ ]+):([0-9]+)\", to_string($message.unifi_body), [\"ip\", \"port\"]);\n    set_field(\"source_ip\", regex_replace(\"^\\\\[|\\\\]$\", to_string(m[\"ip\"]), \"\"));\n    set_field(\"source_port\", to_long(m[\"port\"]));\n    set_field(\"vendor_unifi_auth_reason\", \"unknown_user\");\n    set_field(\"event_category\", \"authentication\");\n    set_field(\"event_action\", \"ssh_login\");\n    set_field(\"event_outcome\", \"failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    }
+  ]
+}

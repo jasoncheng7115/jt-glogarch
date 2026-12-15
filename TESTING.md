@@ -959,6 +959,8 @@ failure.
 - [ ] Dashboard preview: the tab picker is readable when hovered and when active in both themes, and a pie or donut widget has its legend under the chart.
 - [ ] Sign in as a user with fewer permissions: the install preview lists what it could not read as not checked.
 - [ ] A library pack whose rule titles exist on the target cannot be installed, and the reason names them.
+- [ ] **Privacy gate (every release that ships `glogarch/jt_library/`, mandatory)**: `tests/test_pack_privacy_gate.py` runs `contrib/graylog-parsing/src/pack_privacy_gate.py` over every library pack and fails when the gate or its private denylist is missing; it also feeds the gate a probe pack to prove it still catches each kind of finding. Every string counts (titles, widget titles, queries, rule source, stream rules, alerts, descriptions, owner fields): no address outside the documentation ranges, no MAC, e-mail, site domain or URL, no credential, no site, host, account or customer name. (1.41.2: it found a person's account name in the owner field of two published dashboards.)
+- [ ] **Library refresh (every release)**: published packs that have a newer revision in contrib are brought up to it in the same release; new packs only with the owner's consent for that pack. For a rebuilt pack: its cases in `contrib/graylog-parsing/src/cases_<slug>.py` pass through `test_new_packs.py` on a throwaway Graylog 7.1 and 7.2 (installed from the JSON, all packs together), every alert fires once its threshold is crossed, `check_dashboard.py` shows 0 errors, and the all-packs isolation test passes in all four modes.
 
 ### Alerting — Graylog event definitions + notifications in bulk (v1.17.0)
 
@@ -1832,6 +1834,12 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] `tests/test_threat_intel.py`: Spamhaus DROP as JSON lines for IPv4 and IPv6 in one feed (both files must arrive), the new feeds offered but not selected by default, every feed has its description in three languages.
 - [ ] By hand on .36: suppress an IDS incident with a condition picked from its own suggestions (`source_ip` + port), Run now, check the incident disappears or shows the remaining count; the Graylog link of an incident older than Graylog's retention shows the hint; tick a new threat-intel list, Download now, check its count.
 - [ ] Real model on .36: with own addresses set, ask AI chat about the IDS alerts of the last day; the answer names the own traffic as known, not as an infection.
+
+### Security page language switch, hidden elements (v1.41.1)
+
+- [ ] `tests/test_static_sweeps.py::test_a_class_with_its_own_display_still_honours_is_hidden`: every class written together with `is-hidden` whose own later rule sets `display` has a `.x.is-hidden { display: none }` (the schedule-off note, search downloads and an empty sizing box showed).
+- [ ] `tests/test_static_sweeps.py::test_the_security_page_redraws_on_a_language_switch`: the security page listens for `langchange` and redraws the status, incidents, suppressions and the open tab, never the settings form.
+- [ ] By hand on .36: switch the language on /security (incidents tab open, suppression list unfolded): everything follows without a reload; with the schedule on, the "schedule is off" note is not shown.
 
 ## Upgrade Compatibility Test (mandatory)
 

@@ -740,3 +740,15 @@ async function secAnalyze() {
 }
 
 document.addEventListener('DOMContentLoaded', secInit);
+
+// applyI18n() reaches only data-i18n elements; the status strip, the incident table, the
+// suppression list and the open tab are written here, so a language switch redraws them
+// (the settings panel is left alone: redrawing it would drop unsaved edits).
+document.addEventListener('langchange', () => {
+    if (!document.getElementById('sec-status-card')) return;
+    secLoadOverview();
+    secLoad(Math.floor(_sec.offset / _sec.limit));
+    if (typeof supLoad === 'function' && document.getElementById('sec-supp-list')) supLoad();
+    const tab = document.querySelector('#sec-tabs .arch-tab.active')?.dataset.arg;
+    if (tab && tab !== 'incidents' && typeof secTab === 'function') secTab(tab);
+});

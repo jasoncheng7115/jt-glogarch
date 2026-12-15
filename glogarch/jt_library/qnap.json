@@ -1,10 +1,10 @@
 {
   "v": "1",
   "id": "2541a16a-cd49-54be-8234-697d9737abc3",
-  "rev": 2,
+  "rev": 3,
   "name": "QNAP NAS",
   "summary": "QNAP NAS 操作記錄看板",
-  "description": "QNAP NAS 操作記錄看板\n收集方式：Raw UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。",
+  "description": "QNAP NAS 操作記錄看板\n收集方式：Raw UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 請只把管線接到「只含這種設備記錄」的串流。qnap-00-gate 只認領其他套件沒認領的記錄，並寫入 parsed_by=qnap；其他套件已認領的記錄不會再處理。\n",
   "vendor": "Jason Cheng (Jason Tools)",
   "url": "",
   "server_version": "7.0.0",
@@ -258,7 +258,7 @@
         },
         "source": {
           "@type": "string",
-          "@value": "pipeline \"QNAP NAS - parse\"\nstage 0 match either\nrule \"qnap-00-passthrough\"\nrule \"qnap-10-qnapuser\"\nrule \"qnap-10-qnapsourceip\"\nrule \"qnap-10-qnapcomputername\"\nrule \"qnap-10-qnapconntype\"\nrule \"qnap-10-qnapaccres\"\nrule \"qnap-10-qnapaction\"\nrule \"qnap-10-split-7\"\nend"
+          "@value": "pipeline \"QNAP NAS - parse\"\nstage -28 match either\nrule \"qnap-00-gate\"\nstage 0 match either\nrule \"qnap-00-passthrough\"\nrule \"qnap-10-qnapuser\"\nrule \"qnap-10-qnapsourceip\"\nrule \"qnap-10-qnapcomputername\"\nrule \"qnap-10-qnapconntype\"\nrule \"qnap-10-qnapaccres\"\nrule \"qnap-10-qnapaction\"\nrule \"qnap-10-split-7\"\nend"
         },
         "connected_streams": []
       }
@@ -924,6 +924,34 @@
           "version": ">=4.3.5+32fa802"
         }
       ]
+    },
+    {
+      "id": "cc35a902-e9b4-520f-9908-96c098db2c47",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ],
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "qnap-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Claims what no other pack claimed (parsed_by): connect this pipeline to a stream of this device only."
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"qnap-00-gate\"\nwhen\n    !has_field(\"parsed_by\") OR\n    to_string($message.parsed_by) == \"qnap\"\nthen\n    set_field(\"parsed_by\", \"qnap\");\nend"
+        }
+      }
     }
   ]
 }

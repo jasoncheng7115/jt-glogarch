@@ -1,10 +1,10 @@
 {
   "v": "1",
   "id": "b795dbac-6e2c-53db-8131-6b0debd42696",
-  "rev": 2,
+  "rev": 3,
   "name": "FortiADC",
   "summary": "FortiADC 負載平衡與 DNS 看板",
-  "description": "FortiADC 負載平衡與 DNS 看板\n收集方式：Raw/Syslog UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：到 Streams 啟動串流。Graylog 建立的串流都是暫停狀態，啟動前管線和看板都沒有資料。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。",
+  "description": "FortiADC 負載平衡與 DNS 看板\n收集方式：Raw/Syslog UDP。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：到 Streams 啟動串流。Graylog 建立的串流都是暫停狀態，啟動前管線和看板都沒有資料。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 每筆記錄只會被一個套件處理：fortiadc-00-gate 認領本套件的記錄並寫入 parsed_by=fortiadc，其他套件先認領的記錄不會再處理。\n",
   "vendor": "Jason Cheng (Jason Tools)",
   "url": "",
   "server_version": "7.0.0",
@@ -1165,7 +1165,7 @@
         },
         "source": {
           "@type": "string",
-          "@value": "pipeline \"FortiADC - parse\"\nstage -1 match either\nrule \"fortiadc-00-gate\"\nstage 0 match either\nrule \"fortiadc-00-passthrough\"\nrule \"fortiadc-10-fortiadc-submod\"\nrule \"fortiadc-10-fortiadc-user\"\nrule \"fortiadc-10-fortiadc-ui\"\nrule \"fortiadc-10-fortiadc-action\"\nrule \"fortiadc-10-fortiadc-status\"\nrule \"fortiadc-10-fortiadc-logdesc\"\nrule \"fortiadc-10-fortiadc-cfgpath\"\nrule \"fortiadc-10-fortiadc-msg\"\nrule \"fortiadc-10-fortiadc-to-vd\"\nrule \"fortiadc-10-fortiadc-source\"\nrule \"fortiadc-10-fortiadc-reason\"\nrule \"fortiadc-10-fortiadc-cfgattr\"\nrule \"fortiadc-10-cisco-source-ip\"\nrule \"fortiadc-10-cisco-lineproto-updown\"\nrule \"fortiadc-10-cisco-link-updown\"\nrule \"fortiadc-10-cisco-username\"\nrule \"fortiadc-10-cisco-event-type\"\nrule \"fortiadc-10-cisco-username2\"\nrule \"fortiadc-10-cisco-event-type2\"\nrule \"fortiadc-10-cisco-source-ip2\"\nrule \"fortiadc-10-cisco-source-ip3\"\nrule \"fortiadc-10-cisco-username3\"\nrule \"fortiadc-10-sslvpn-src-dst-user-usr-msg\"\nrule \"fortiadc-10-sslvpn-duration\"\nrule \"fortiadc-10-sslvpn-bytes-packets\"\nrule \"fortiadc-10-sslvpn-throughput\"\nrule \"fortiadc-10-sslvpn-active\"\nrule \"fortiadc-10-sslvpn-agent\"\nrule \"fortiadc-10-sslvpn-nxclientipaddress\"\nrule \"fortiadc-10-sendmail-starttls\"\nrule \"fortiadc-10-sendmail-ralay\"\nrule \"fortiadc-10-sendmail-to\"\nrule \"fortiadc-10-sendmail-relay\"\nrule \"fortiadc-10-sendmail-stat\"\nrule \"fortiadc-10-sendmail-result\"\nrule \"fortiadc-10-sendmail-reject\"\nrule \"fortiadc-10-sendmail-from\"\nend"
+          "@value": "pipeline \"FortiADC - parse\"\nstage -88 match either\nrule \"fortiadc-00-gate\"\nstage 0 match either\nrule \"fortiadc-00-passthrough\"\nrule \"fortiadc-10-fortiadc-submod\"\nrule \"fortiadc-10-fortiadc-user\"\nrule \"fortiadc-10-fortiadc-ui\"\nrule \"fortiadc-10-fortiadc-action\"\nrule \"fortiadc-10-fortiadc-status\"\nrule \"fortiadc-10-fortiadc-logdesc\"\nrule \"fortiadc-10-fortiadc-cfgpath\"\nrule \"fortiadc-10-fortiadc-msg\"\nrule \"fortiadc-10-fortiadc-to-vd\"\nrule \"fortiadc-10-fortiadc-source\"\nrule \"fortiadc-10-fortiadc-reason\"\nrule \"fortiadc-10-fortiadc-cfgattr\"\nrule \"fortiadc-10-cisco-source-ip\"\nrule \"fortiadc-10-cisco-lineproto-updown\"\nrule \"fortiadc-10-cisco-link-updown\"\nrule \"fortiadc-10-cisco-username\"\nrule \"fortiadc-10-cisco-event-type\"\nrule \"fortiadc-10-cisco-username2\"\nrule \"fortiadc-10-cisco-event-type2\"\nrule \"fortiadc-10-cisco-source-ip2\"\nrule \"fortiadc-10-cisco-source-ip3\"\nrule \"fortiadc-10-cisco-username3\"\nrule \"fortiadc-10-sslvpn-src-dst-user-usr-msg\"\nrule \"fortiadc-10-sslvpn-duration\"\nrule \"fortiadc-10-sslvpn-bytes-packets\"\nrule \"fortiadc-10-sslvpn-throughput\"\nrule \"fortiadc-10-sslvpn-active\"\nrule \"fortiadc-10-sslvpn-agent\"\nrule \"fortiadc-10-sslvpn-nxclientipaddress\"\nrule \"fortiadc-10-sendmail-starttls\"\nrule \"fortiadc-10-sendmail-ralay\"\nrule \"fortiadc-10-sendmail-to\"\nrule \"fortiadc-10-sendmail-relay\"\nrule \"fortiadc-10-sendmail-stat\"\nrule \"fortiadc-10-sendmail-result\"\nrule \"fortiadc-10-sendmail-reject\"\nrule \"fortiadc-10-sendmail-from\"\nend"
         },
         "connected_streams": [
           {
@@ -2352,11 +2352,11 @@
         },
         "description": {
           "@type": "string",
-          "@value": "Only this pack's records: the same test as its stream rule."
+          "@value": "Claims this pack's records first (parsed_by); a record another pack claimed earlier is left alone."
         },
         "source": {
           "@type": "string",
-          "@value": "rule \"fortiadc-00-gate\"\nwhen\n    contains(to_string($message.message), \"-ADC-\")\nthen\nend"
+          "@value": "rule \"fortiadc-00-gate\"\nwhen\n    ((contains(to_string($message.message), \"-ADC-\")) AND !has_field(\"parsed_by\")) OR\n    to_string($message.parsed_by) == \"fortiadc\"\nthen\n    set_field(\"parsed_by\", \"fortiadc\");\nend\nend"
         }
       }
     }

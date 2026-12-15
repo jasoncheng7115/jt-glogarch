@@ -744,6 +744,8 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
 - [ ] 看板預覽：滑鼠停在 widget 上不會出現瀏覽器提示；點一下會開啟本程式的提示框，列出 widget 查詢條件、分頁查詢條件和欄位；查詢文字可以選取，按「複製」會放進剪貼簿；按 Esc、點其他地方、捲動、切換分頁或關閉預覽都會收起。兩種主題、約 1436 px 寬都要看。
 - [ ] 把有串流的公開套件分別裝到全新的 Graylog 7（預設 Message Processors 順序）和 Stream Rule Processor 在前的 Graylog：兩種都會解析，其他來源的記錄不會被加上它的欄位。
 - [ ] 看板預覽：分頁選擇在滑鼠停住和選取時，兩種主題都看得清楚；圓餅圖和環圈圖的圖例在圖的下方。
+- [ ] **隱私關卡（每次發版只要有帶 `glogarch/jt_library/` 就必做）**：`tests/test_pack_privacy_gate.py` 對套件庫每一包執行 `contrib/graylog-parsing/src/pack_privacy_gate.py`，找不到關卡或不公開的拒絕清單就失敗；另餵一個探測套件，確認每一類都還抓得到。所有字串都算（標題、widget 標題、查詢、規則原始碼、串流規則、告警、說明、owner 欄位）：不能有文件用網段以外的位址、MAC、e-mail、站台網域或 URL、憑證，以及站台、主機、帳號、客戶名稱。（1.41.2：在兩個已公開看板的 owner 欄位抓到個人帳號名稱。）
+- [ ] **套件庫更新（每次發版）**：contrib 有較新修訂版的已公開套件，在同一次發版一起更新；新套件要 owner 對那個套件同意才放。重新建置的套件：`contrib/graylog-parsing/src/cases_<slug>.py` 的案例在拋棄式 Graylog 7.1 與 7.2（從 JSON 安裝、所有套件一起裝）用 `test_new_packs.py` 全數通過，每條告警超過門檻都會觸發，`check_dashboard.py` 0 錯誤，全套件隔離測試四種組合都通過。
 - [ ] 以權限較少的帳號登入：安裝預覽會把無權讀取的項目列為未檢查。
 - [ ] 規則標題已存在於目標的套件無法安裝，且原因會列出這些標題。
 
@@ -1421,6 +1423,12 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 - [ ] `tests/test_threat_intel.py`：Spamhaus DROP 以 JSON 格式一次取得 IPv4 與 IPv6（兩個檔案都要成功）、新清單有提供但預設不勾選、每份清單都有三種語言的說明。
 - [ ] 在 .36 手動：從事件自己的建議條件（`source_ip` 加埠）抑制一筆 IDS 事件，按「立即執行」，確認事件消失或改為剩下的筆數；超過 Graylog 保留期限的事件，Graylog 連結旁出現提示；勾選一份新的威脅情資清單、按「立即下載」，確認筆數。
 - [ ] 在 .36 用真實模型：設定自家位址後，用智慧問答詢問最近一天的 IDS 告警，回答要把自家流量說成已知正常，而不是感染。
+
+### 資安頁切換語言、隱藏元素（v1.41.1）
+
+- [ ] `tests/test_static_sweeps.py::test_a_class_with_its_own_display_still_honours_is_hidden`：凡是會和 `is-hidden` 一起使用、且之後自己的規則又設定 `display` 的樣式，都要有 `.x.is-hidden { display: none }`（排程已停用說明、搜尋下載按鈕和空白的規格建議框曾因此顯示）。
+- [ ] `tests/test_static_sweeps.py::test_the_security_page_redraws_on_a_language_switch`：資安頁會監聽 `langchange`，重新繪製狀態列、事件、抑制規則和目前的分頁，但不重繪設定表單。
+- [ ] 在 .36 手動：在 /security 切換語言（開著事件分頁、展開抑制規則清單），全部不必重新整理就會換語言；排程開啟時不顯示「排程已停用」說明。
 
 ## 升級相容性測試（必要）
 

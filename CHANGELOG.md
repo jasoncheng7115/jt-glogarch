@@ -2,6 +2,26 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.2] - 2026-12-15
+
+### Added
+- **Five more content packs in the Jason Tools library**: Wazuh (rev 4), UniFi (rev 4), Nginx (rev 4), IIS (rev 4) and Hyper-V (rev 2). Each was rebuilt before publishing: parsing written against real logs or the product's standard format, a dashboard with several tabs, alerts, and a gate so a record is parsed by one pack only. They connect to the default stream and create no stream, so they work once installed.
+  - **Wazuh**: the whole alert is flattened (rule level and groups, agent, MITRE ATT&CK, addresses, compliance, file integrity, vulnerabilities, Windows Defender) with a severity grade; 8-tab dashboard with 97 widgets; alerts for bursts of critical alerts and for brute force.
+  - **UniFi**: device logs (clients joining, leaving and getting an address, association results, experience anomalies, DNS timeouts, SSH logins to the devices); revision 3 matched the word unifi, which the devices' own lines do not contain.
+  - **Nginx**: access logs (combined, or a suggested format with site name, X-Forwarded-For, response time and upstream) and error logs as nginx sends them over syslog.
+  - **IIS**: W3C lines in IIS's default field layout, from syslog, GELF or Beats; the record time is the line's own UTC time.
+  - **Hyper-V**: failover cluster resource failures and roles that fail to come online, VM power and storage events, and errors and warnings per Hyper-V component.
+
+### Changed
+- **Library packs brought up to their newest revisions**: Linux 登入與 SSH rev 4 (rewritten: SSH including sshd-session, invalid users, connections closed before login, PAM, sudo, su, sessions; GIM field names; three alerts), Proxmox VE rev 6 (authentication failures of pvedaemon, pveproxy and Proxmox Backup Server; corosync and watchdog-mux), FortiADC rev 3, FortiWAN rev 3, QNAP NAS rev 3 and Windows Active Directory rev 3 (gates that keep each record to one pack).
+- **Apache HTTP Server rev 2**: the dashboard's owner field carried the account name of the person who built it; it is now admin. Nothing else changed.
+
+## [1.41.1] - 2026-12-14
+
+### Fixed
+- **Switching the language on the Security Incidents page now redraws it**: the status strip, the incident table, the suppression list and the open tab stayed in the previous language until the page was reloaded. The settings panel is left as it is, so unsaved edits are kept.
+- **Three hidden elements no longer show**: the "schedule is off" note in the analysis settings appeared while the schedule was on, the archive search offered CSV/JSON downloads before any result, and the Hardware Sizing card showed an empty warning box when it had nothing to suggest. A stylesheet rule for each element set its own `display` after the shared hidden rule and won; each now has its own hidden rule, and a test checks every such class.
+
 ## [1.41.0] - 2026-12-14
 
 ### Added

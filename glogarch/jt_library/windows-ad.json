@@ -1,10 +1,10 @@
 {
   "v": "1",
   "id": "c1ac32e8-863f-5e57-bd56-31a654b67160",
-  "rev": 2,
+  "rev": 3,
   "name": "Windows Active Directory",
   "summary": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警",
-  "description": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警\n收集方式：GELF（Windows 事件記錄，例如 NXLog）。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。",
+  "description": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警\n收集方式：GELF（Windows 事件記錄，例如 NXLog）。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 請只把管線接到「只含這種設備記錄」的串流。windows-ad-00-gate 只認領其他套件沒認領的記錄，並寫入 parsed_by=windows-ad；其他套件已認領的記錄不會再處理。\n",
   "vendor": "Jason Cheng (Jason Tools)",
   "url": "",
   "server_version": "7.0.0",
@@ -90,7 +90,7 @@
         },
         "source": {
           "@type": "string",
-          "@value": "pipeline \"Windows Active Directory - parse\"\nstage 0 match either\nrule \"windows-ad-00-passthrough\"\nrule \"windows-ad-10-subjectusername-is-computer\"\nend"
+          "@value": "pipeline \"Windows Active Directory - parse\"\nstage -20 match either\nrule \"windows-ad-00-gate\"\nstage 0 match either\nrule \"windows-ad-00-passthrough\"\nrule \"windows-ad-10-subjectusername-is-computer\"\nend"
         },
         "connected_streams": []
       }
@@ -9078,7 +9078,7 @@
         },
         "source": {
           "@type": "string",
-          "@value": "pipeline \"AD Security - Off Hours Tagging\"\nstage 0 match either\n    rule \"AD - normalize and tag offhours\"\nstage 1 match either\n    rule \"AD-cat-account_create\"\n    rule \"AD-cat-account_delete\"\n    rule \"AD-cat-account_unlock\"\n    rule \"AD-cat-account_lockout\"\n    rule \"AD-cat-account_modify\"\n    rule \"AD-cat-group_create\"\n    rule \"AD-cat-group_delete\"\n    rule \"AD-cat-group_member_change\"\n    rule \"AD-cat-group_modify\"\n    rule \"AD-cat-stealth_priv\"\n    rule \"AD-cat-login_fail\"\n    rule \"AD-cat-domain_conn\"\n    rule \"AD-cat-replication\"\n    rule \"AD-cat-audit_tamper\"\n    rule \"AD-cat-priv_persist\"\n    rule \"AD-cat-trust_change\"\n    rule \"AD-cat-stealth_priv_kdc\"\n    rule \"AD-cat-domain_conn_gpo\"\n    rule \"AD-cat-special_priv\"\nend\n"
+          "@value": "pipeline \"AD Security - Off Hours Tagging\"\nstage -20 match either\nrule \"windows-ad-00-gate\"\nstage 0 match either\n    rule \"AD - normalize and tag offhours\"\nstage 1 match either\n    rule \"AD-cat-account_create\"\n    rule \"AD-cat-account_delete\"\n    rule \"AD-cat-account_unlock\"\n    rule \"AD-cat-account_lockout\"\n    rule \"AD-cat-account_modify\"\n    rule \"AD-cat-group_create\"\n    rule \"AD-cat-group_delete\"\n    rule \"AD-cat-group_member_change\"\n    rule \"AD-cat-group_modify\"\n    rule \"AD-cat-stealth_priv\"\n    rule \"AD-cat-login_fail\"\n    rule \"AD-cat-domain_conn\"\n    rule \"AD-cat-replication\"\n    rule \"AD-cat-audit_tamper\"\n    rule \"AD-cat-priv_persist\"\n    rule \"AD-cat-trust_change\"\n    rule \"AD-cat-stealth_priv_kdc\"\n    rule \"AD-cat-domain_conn_gpo\"\n    rule \"AD-cat-special_priv\"\nend\n"
         },
         "connected_streams": []
       },
@@ -10113,6 +10113,34 @@
           "version": ">=7.0.0"
         }
       ]
+    },
+    {
+      "id": "08c7a613-eef1-59d7-86e7-4fdcbc5c4610",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ],
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "windows-ad-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Claims what no other pack claimed (parsed_by): connect this pipeline to a stream of this device only."
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"windows-ad-00-gate\"\nwhen\n    !has_field(\"parsed_by\") OR\n    to_string($message.parsed_by) == \"windows-ad\"\nthen\n    set_field(\"parsed_by\", \"windows-ad\");\nend"
+        }
+      }
     }
   ]
 }
