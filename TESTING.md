@@ -455,6 +455,13 @@ nowhere) while the API, the flag and every unit test were fine. The rule:
 - [ ] All `/api/search*` endpoints answer 401 without a session
 - [ ] Page size clamped, retained hits capped, live searches pruned
 
+### Archive timeline (Archives page)
+
+- [ ] **Every day is drawn, however long the span** — a timeline of 30, 365, 2,666, 3,091 and
+      4,000 days gives every day a bar of positive width inside the view
+      (`tests/test_archive_timeline_long_span.py`, runs the real `app.js` in node). From about
+      2,667 days (7.3 years) a fixed gap made every width negative and the timeline was empty.
+
 ### Record search (Archives page)
 
 - [ ] **No time range = no search, enforced twice** — the button is genuinely

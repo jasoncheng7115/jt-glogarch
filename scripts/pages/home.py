@@ -491,6 +491,7 @@ PACKS = [("Apache HTTP Server", "Apache HTTP Server", "Apache HTTP Server"), ("B
          ("FortiADC", "FortiADC", "FortiADC"),
          ("FortiWAN", "FortiWAN", "FortiWAN"), ("Hyper-V and failover clusters", "Hyper-V 與容錯移轉叢集", "Hyper-V とフェールオーバークラスター"),
          ("IIS", "IIS", "IIS"), ("Linux SSH and sudo logins", "Linux 登入與 SSH", "Linux の SSH と sudo ログイン"),
+         ("Linux auditd", "Linux auditd", "Linux auditd"),
          ("Microsoft DNS Server", "Microsoft DNS Server", "Microsoft DNS Server"), ("NetFlow", "NetFlow", "NetFlow"),
          ("Nginx", "Nginx", "Nginx"),
          ("PCAP packet analysis", "PCAP 封包分析", "PCAP パケット分析"), ("Proxmox VE", "Proxmox VE", "Proxmox VE"),

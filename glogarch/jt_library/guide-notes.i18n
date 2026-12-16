@@ -35,6 +35,59 @@
       ]
     }
   },
+  "69dbe343-2e09-5e2c-9e15-00419e602def": {
+    "summary": {
+      "en": "Parses Linux auditd records (audit.log) into fields, with a dashboard for logins, sudo, account changes, audit rules and SELinux, and three alerts.",
+      "zh-TW": "把 Linux auditd 的稽核記錄（audit.log）拆成欄位，看板涵蓋登入、sudo、帳號異動、稽核規則與 SELinux，並附 3 條告警。",
+      "ja": "Linux auditd の監査レコード（audit.log）をフィールドに分解します。ログイン、sudo、アカウントの変更、監査ルール、SELinux のダッシュボードと 3 つのアラートがあります。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, for example the existing Syslog UDP input on 30514 (Syslog TCP when delivery must be guaranteed): auditd's syslog plugin (audisp-syslog, package audispd-plugins) hands the records to rsyslog, which forwards them",
+      "zh-TW": "Syslog UDP，例如既有的 Syslog UDP 30514（需要保證送達時改用 Syslog TCP）：由 auditd 的 syslog 外掛（audisp-syslog，套件 audispd-plugins）交給 rsyslog 轉送",
+      "ja": "Syslog UDP、例えば既存の Syslog UDP 30514（確実な配送が必要な場合は Syslog TCP）：auditd の syslog プラグイン（audisp-syslog、パッケージ audispd-plugins）がレコードを rsyslog に渡し、rsyslog が転送します"
+    },
+    "verify": "parsed_by:linux-auditd",
+    "notes": {
+      "en": [
+        "In /etc/audit/plugins.d/syslog.conf set active = yes and args = LOG_INFO LOG_LOCAL6, then forward facility local6 with rsyslog and end that rule with stop, so the records are not written to /var/log/messages a second time. Measured on Rocky 9 (audit 3.1.5) and Rocky 10 (audit 4.2.1): the plugin sends the program name audispd.",
+        "On RHEL, restart auditd with service auditd restart; systemctl restart auditd is refused. UDP needs no SELinux port registration. Over TCP with SELinux enforcing, rsyslog may only connect to registered syslog ports (601 and 20514 by default): register another port with semanage port -a -t syslogd_port_t -p tcp <port>. UDP has no delivery confirmation: records sent while Graylog is down are lost (audit.log still has them). Do not read audit.log with rsyslog imfile there: rsyslog is not allowed to read it.",
+        "auditd is verbose: one cron run alone writes about nine records. The records stay in the default index set like all others. To reduce the volume, change the audit rules (/etc/audit/rules.d/) rather than filtering in Graylog.",
+        "The account names of RHEL's ENRICHED format (UID=\"root\" AUID=\"alice\") become vendor_auditd_uid_name and vendor_auditd_auid_name when a record carries them; otherwise use user_name and the numeric vendor_auditd_auid. Records of one event (SYSCALL, PATH, CWD, PROCTITLE) share vendor_auditd_event_id.",
+        "auditd records from hosts listed in the mail pack's mail-00-gate are parsed by the mail pack, which claims them first.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "在 /etc/audit/plugins.d/syslog.conf 設 active = yes、args = LOG_INFO LOG_LOCAL6，再由 rsyslog 轉送 facility local6，並在那條規則最後加 stop，記錄才不會再寫一份到 /var/log/messages。Rocky 9（audit 3.1.5）與 Rocky 10（audit 4.2.1）實測：外掛送出的程式名是 audispd。",
+        "RHEL 重新啟動 auditd 要用 service auditd restart，systemctl restart auditd 會被拒絕。以 UDP 送出不必登錄 SELinux 埠；改用 TCP 且 SELinux enforcing 時，rsyslog 只能連到登錄過的 syslog 埠（預設 601、20514），其他埠請用 semanage port -a -t syslogd_port_t -p tcp <埠> 登錄。UDP 沒有送達確認：Graylog 停機期間送出的記錄會遺失（audit.log 仍有）。這種主機不要用 rsyslog imfile 讀 audit.log：rsyslog 沒有讀取權限。",
+        "auditd 的量很大，光是一次 cron 執行就約 9 筆。記錄與其他記錄一樣存在預設的 Index Set。要減量時優先調整稽核規則（/etc/audit/rules.d/），而不是在 Graylog 篩除。",
+        "RHEL ENRICHED 格式附加的帳號名稱（UID=\"root\" AUID=\"alice\"）在記錄裡有時會拆成 vendor_auditd_uid_name、vendor_auditd_auid_name；沒有時請看 user_name 與數字的 vendor_auditd_auid。同一事件的多筆記錄（SYSCALL、PATH、CWD、PROCTITLE）共用 vendor_auditd_event_id。",
+        "郵件套件 mail-00-gate 清單內主機的 auditd 記錄由郵件套件解析，因為它先認領。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "/etc/audit/plugins.d/syslog.conf で active = yes、args = LOG_INFO LOG_LOCAL6 を設定し、rsyslog で facility local6 を転送します。/var/log/messages に二重に書き込まれないよう、そのルールの最後に stop を付けてください。Rocky 9（audit 3.1.5）と Rocky 10（audit 4.2.1）で確認済みです。プラグインが送るプログラム名は audispd です。",
+        "RHEL では auditd を service auditd restart で再起動します。systemctl restart auditd は拒否されます。UDP で送る場合、SELinux のポート登録は不要です。TCP で送り SELinux が enforcing の場合、rsyslog は登録済みの syslog ポート（既定は 601 と 20514）にしか接続できません。他のポートは semanage port -a -t syslogd_port_t -p tcp <ポート> で登録してください。UDP には配送確認がないため、Graylog の停止中に送られたレコードは失われます（audit.log には残ります）。このようなホストでは rsyslog imfile で audit.log を読まないでください。rsyslog には読み取り権限がありません。",
+        "auditd はログ量が多く、cron が 1 回動くだけで約 9 件のレコードが出ます。レコードは他のレコードと同じく既定のインデックスセットに保存されます。量を減らすときは Graylog ではなく監査ルール（/etc/audit/rules.d/）で調整してください。",
+        "RHEL の ENRICHED 形式のアカウント名（UID=\"root\" AUID=\"alice\"）は、レコードに含まれている場合 vendor_auditd_uid_name と vendor_auditd_auid_name になります。含まれていない場合は user_name と数値の vendor_auditd_auid を使ってください。1 つのイベントのレコード（SYSCALL、PATH、CWD、PROCTITLE）は vendor_auditd_event_id が共通です。",
+        "メールパックの mail-00-gate に列挙されたホストの auditd レコードは、先に取得するメールパックが解析します。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 no longer creates the stream Linux auditd: the records stay in the default stream and the default index set, and the alerts search all streams, so nothing needs to be started after installing. Uninstalling the old revision also removes that stream. Revisions 2 and 3 changed only the description; the rules, dashboard and alerts are the same as revision 1.",
+        "Revision 5 changes only the wording of dashboard and alert titles (a full-width slash became \"/\"). The rules, searches and thresholds are the same as revision 4; there is no need to upgrade an installed revision 4."
+      ],
+      "zh-TW": [
+        "修訂版 4 不再建立串流「Linux auditd」：記錄留在預設串流與預設的 Index Set，告警不限串流，裝好不必再啟動任何串流。解除安裝舊版時，那個串流也會一起移除。修訂版 2、3 只改了描述；規則、看板與告警與修訂版 1 相同。",
+        "修訂版 5 只把看板與告警標題裡的全形斜線改成半形「/」。規則、查詢與門檻與修訂版 4 相同，已安裝修訂版 4 的不必升級。"
+      ],
+      "ja": [
+        "リビジョン 4 ではストリーム「Linux auditd」を作成しません。レコードは既定のストリームと既定のインデックスセットに残り、アラートはすべてのストリームを検索するため、インストール後にストリームを開始する必要はありません。旧リビジョンをアンインストールすると、そのストリームも削除されます。リビジョン 2 と 3 で変わったのは説明だけで、ルール、ダッシュボード、アラートはリビジョン 1 と同じです。",
+        "リビジョン 5 ではダッシュボードとアラートのタイトルにある全角スラッシュを「/」に変更しただけです。ルール、検索、しきい値はリビジョン 4 と同じで、インストール済みのリビジョン 4 をアップグレードする必要はありません。"
+      ]
+    }
+  },
   "3b503e57-987e-4fbe-9ccf-86788833dbad": {
     "summary": {
       "en": "Traffic dashboard using Graylog's NetFlow fields. No pipelines are involved.",

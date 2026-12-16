@@ -2,6 +2,14 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.4] - 2026-12-16
+
+### Added
+- **Linux auditd content pack (rev 5) in the Jason Tools library**. It parses audit.log records forwarded by auditd's syslog plugin (audisp-syslog) through rsyslog, or read by rsyslog imfile: logins and authentication results with account and source address, sudo commands, su, account and group changes, audit rule hits, failed system calls, SELinux denials, audit configuration changes, auditd stopping and anomaly events. Hexadecimal values (account, sudo command, process title) are decoded, and RHEL's ENRICHED account names are kept. Four-tab dashboard; alerts for bursts of authentication failures, account or group changes, and audit configuration changes or auditd stopping. It connects to the default stream, creates no stream, and claims its records first so other packs leave them alone. Revision 5 differs from revision 4 only in the wording of titles.
+
+### Fixed
+- **The archive timeline stayed empty for archives spanning more than about 7.3 years** (2,667 days). Each day's bar had a fixed gap taken off its width; past that span every width was negative and the browser drew nothing. A thin bar now keeps its whole width.
+
 ## [1.41.3] - 2026-12-15
 
 ### Added

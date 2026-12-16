@@ -1354,6 +1354,13 @@ function clearTimelineSelection() {
     loadArchives(1);
 }
 
+// Width of one day's bar on the archive timeline (viewBox units). A 0.3 gap
+// separates wide bars; a thin bar keeps its whole width: from about 2,667 days
+// (800 / 0.3) the gap made every width negative and the browser drew nothing.
+function tlBarWidth(barWidth) {
+    return barWidth > 2 ? barWidth - 0.3 : barWidth;
+}
+
 async function loadArchiveTimeline() {
     const el = document.getElementById('archive-timeline');
     if (!el) return;
@@ -1383,13 +1390,13 @@ async function loadArchiveTimeline() {
         for (let i = 0; i < totalDays; i++) {
             const dayStr = cur.toISOString().slice(0, 10);
             const item = dayMap[dayStr];
-            const x = (i * barWidth).toFixed(2);
+            const x = (i * barWidth).toFixed(3);
             if (item) {
                 const barH = Math.max(2, (item.messages / maxMessages) * h * 0.9);
                 const y = (h - barH).toFixed(2);
-                bars += `<rect class="tl-bar" data-day="${dayStr}" data-count="${item.count}" data-messages="${item.messages}" data-bytes="${item.bytes}" x="${x}" y="${y}" width="${(barWidth - 0.3).toFixed(2)}" height="${barH.toFixed(2)}" fill="var(--accent)" opacity="0.75" />`;
+                bars += `<rect class="tl-bar" data-day="${dayStr}" data-day-idx="${i}" data-count="${item.count}" data-messages="${item.messages}" data-bytes="${item.bytes}" x="${x}" y="${y}" width="${tlBarWidth(barWidth).toFixed(3)}" height="${barH.toFixed(2)}" fill="var(--accent)" opacity="0.75" />`;
             } else {
-                bars += `<rect class="tl-gap" data-day="${dayStr}" x="${x}" y="${h - 3}" width="${(barWidth - 0.3).toFixed(2)}" height="3" fill="var(--danger)" opacity="0.3" />`;
+                bars += `<rect class="tl-gap" data-day="${dayStr}" data-day-idx="${i}" x="${x}" y="${h - 3}" width="${tlBarWidth(barWidth).toFixed(3)}" height="3" fill="var(--danger)" opacity="0.3" />`;
             }
             cur.setDate(cur.getDate() + 1);
         }

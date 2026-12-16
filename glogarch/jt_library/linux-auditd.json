@@ -1,0 +1,4331 @@
+{
+  "v": "1",
+  "id": "69dbe343-2e09-5e2c-9e15-00419e602def",
+  "rev": 5,
+  "name": "Linux auditd",
+  "summary": "Linux auditd 稽核記錄解析、看板與告警",
+  "description": "Linux auditd（audit.log）解析、看板與告警。\n收集方式：auditd 的 syslog 外掛（audisp-syslog）經 rsyslog 送到 Syslog UDP Input（例如既有的 30514；需要保證送達時改用 Syslog TCP）。這個套件不會建立 Input，也不限定 Input（步驟見 Linux auditd 轉送 SOP）。也接受 rsyslog imfile 直接讀 audit.log 的格式。\n已在 Rocky 9（audit 3.1.5）、Rocky 10（audit 4.2.1）確認外掛送出的格式。\n不建立串流：記錄與其他記錄一樣留在預設串流與預設的 Index Set，管線接在預設串流，告警不限串流。裝好就會運作。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 每筆記錄只會被一個套件處理：linux-auditd-00-gate 認領本套件的記錄並寫入 parsed_by=linux-auditd，其他套件先認領的記錄不會再處理（郵件套件清單內主機的 auditd 由郵件套件解析）。\n",
+  "vendor": "Jason Cheng (Jason Tools)",
+  "url": "",
+  "created_at": "2026-12-16T00:56:38.000Z",
+  "server_version": "7.0.0",
+  "parameters": [],
+  "entities": [
+    {
+      "id": "0a07950f-982f-451c-9b68-1537bd632175",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-passthrough"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-passthrough\"\nwhen\n    to_string($message.parsed_by) == \"linux-auditd\"\nthen\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "b361d566-8478-47db-99b7-762fc9eca4eb",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-sec-anomaly"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-sec-anomaly\"\nwhen\n    starts_with(to_string($message.vendor_auditd_type), \"ANOM_\")\nthen\n    set_field(\"vendor_auditd_security_event\", \"anomaly\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "cf66c712-5fc1-4222-9893-b99c049c6369",
+      "type": {
+        "name": "event_definition",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "_scope": {
+          "@type": "string",
+          "@value": "DEFAULT"
+        },
+        "title": {
+          "@type": "string",
+          "@value": "Linux auditd - 帳號或群組異動"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "新增/刪除帳號或群組、變更密碼、鎖定或解鎖帳號。門檻 0 = 出現就記；應該要有對應的申請紀錄。"
+        },
+        "remediation_steps": null,
+        "updated_at": "2026-12-16T00:56:37.012Z",
+        "matched_at": null,
+        "priority": {
+          "@type": "integer",
+          "@value": 2
+        },
+        "alert": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "config": {
+          "type": "aggregation-v1",
+          "query": {
+            "@type": "string",
+            "@value": "vendor_auditd_security_event:account_change"
+          },
+          "query_parameters": [],
+          "filters": [],
+          "streams": [],
+          "stream_categories": [],
+          "group_by": [
+            "source"
+          ],
+          "series": [
+            {
+              "type": "count",
+              "id": "count-",
+              "field": null
+            }
+          ],
+          "conditions": {
+            "expression": {
+              "expr": ">",
+              "left": {
+                "expr": "number-ref",
+                "ref": "count-"
+              },
+              "right": {
+                "expr": "number",
+                "value": 0.0
+              }
+            }
+          },
+          "search_within_ms": 300000,
+          "execute_every_ms": 300000,
+          "use_cron_scheduling": false,
+          "cron_expression": null,
+          "cron_timezone": null,
+          "event_limit": 10
+        },
+        "field_spec": {},
+        "key_spec": [],
+        "notification_settings": {
+          "grace_period_ms": 600000,
+          "backlog_size": 20
+        },
+        "notifications": [],
+        "storage": [
+          {
+            "type": "persist-to-streams-v1",
+            "streams": [
+              "000000000000000000000002"
+            ]
+          }
+        ],
+        "is_scheduled": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "event_procedure": null,
+        "event_summary_template": null
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "27b33217-ea39-42c1-a311-62621ef6ddaf",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-acct-hex"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-acct-hex\"\nwhen\n    has_field(\"vendor_auditd_acct_hex\")\nthen\n    // 帳號名稱含空白或特殊字元時 auditd 改記十六進位\n    set_field(\"user_name\", base16_decode(to_string($message.vendor_auditd_acct_hex)));\n    remove_field(\"vendor_auditd_acct_hex\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "8139efef-083d-4899-8958-6d39b8f0c37a",
+      "type": {
+        "name": "pipeline",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "Linux auditd - parse"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "Linux auditd（audisp-syslog/audit.log）解析"
+        },
+        "source": {
+          "@type": "string",
+          "@value": "pipeline \"Linux auditd - parse\"\nstage -97 match either\nrule \"linux-auditd-00-gate\"\nstage 0 match either\nrule \"linux-auditd-10-parse\"\nstage 1 match either\nrule \"linux-auditd-20-passthrough\"\nrule \"linux-auditd-20-acct-hex\"\nrule \"linux-auditd-20-acct-unknown\"\nrule \"linux-auditd-20-action\"\nrule \"linux-auditd-20-cmd-hex\"\nrule \"linux-auditd-20-event-id\"\nrule \"linux-auditd-20-outcome-failure\"\nrule \"linux-auditd-20-outcome-success\"\nrule \"linux-auditd-20-proctitle-hex\"\nrule \"linux-auditd-20-sec-account-change\"\nrule \"linux-auditd-20-sec-anomaly\"\nrule \"linux-auditd-20-sec-audit-change\"\nrule \"linux-auditd-20-sec-auth-failed\"\nrule \"linux-auditd-20-sec-privileged-command\"\nrule \"linux-auditd-20-sec-selinux-denied\"\nrule \"linux-auditd-20-source-ip\"\nend"
+        },
+        "connected_streams": [
+          {
+            "@type": "string",
+            "@value": "000000000000000000000001"
+          }
+        ]
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "37b62a44-df27-472d-8985-30b702fc2ee1",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-outcome-failure"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-outcome-failure\"\nwhen\n    to_string($message.vendor_auditd_result) == \"failed\" OR to_string($message.vendor_auditd_result) == \"0\" OR\n    to_string($message.vendor_auditd_success) == \"no\"\nthen\n    set_field(\"event_outcome\", \"failure\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "e598d319-bdc9-4793-953e-bdb82195a5d8",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-sec-auth-failed"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-sec-auth-failed\"\nwhen\n    to_string($message.vendor_auditd_result) == \"failed\" AND\n    regex(\"^(USER_AUTH|USER_LOGIN|USER_ACCT|USER_ERR|USER_CHAUTHTOK)$\", to_string($message.vendor_auditd_type)).matches == true\nthen\n    set_field(\"vendor_auditd_security_event\", \"auth_failed\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "d93bcb74-518f-41b7-9583-4de285fe4a38",
+      "type": {
+        "name": "dashboard",
+        "version": "2"
+      },
+      "v": "1",
+      "data": {
+        "type": "DASHBOARD",
+        "title": {
+          "@type": "string",
+          "@value": "Linux auditd 稽核"
+        },
+        "summary": {
+          "@type": "string",
+          "@value": "Linux auditd：登入與驗證、sudo 與帳號異動、稽核規則、SELinux"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "auditd 經 Linux auditd - parse 管線拆欄位後的稽核看板 by Jason Tools"
+        },
+        "search": {
+          "queries": [
+            {
+              "id": "0f3a4b20-86f7-40db-9485-c6c0a01b8ffc",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:\"Linux auditd\""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "a7ae96c9-ca98-49e2-810d-b4e578b68a83",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_type"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "a99e4ab0-52d2-4933-b2b1-5538c1cfbe75",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "9dc4d492-c921-4801-b5ba-161c1c692241",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(source)",
+                      "field": "source"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_auditd_security_event"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "6acce489-4d4d-4b02-a3de-ec5811a6f7cb",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_security_event"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "a740efa1-166a-4220-966d-cc02530844ff",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "7bbcaa52-1671-45a8-a5ad-58bb1c65dedf",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_type"
+                      ],
+                      "limit": 12,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:account_change"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "67847ab8-5331-4109-b404-7f1de9f91fb0",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:privileged_command"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "fd9af8de-7ccb-435c-ac49-bb28d7489cd5",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_auditd_key"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "dc49076d-7f12-4980-80b7-3e0ea88edd75",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_key"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": ""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "433fc3fb-4773-4607-a67f-1b6863dcd1cd",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\""
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "a9e26894-ba75-4066-87ac-29fb5fd881bc",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:audit_change"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "4dc1e2c6-d55b-4149-b3d9-15a66ec20330",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "02c5c1ea-78ff-4db3-bc0f-b256a22a317a",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:\"Linux auditd\""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:auth_failed"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "32e502f0-7b58-494f-96e1-21ad27429e39",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "d6afd737-9099-478f-b664-00b52ee40cb2",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "user_name"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "2df0f0fd-06e9-425e-bb1e-a0d064f228a8",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed AND _exists_:source_ip"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f928310d-ef92-4f11-815c-18fe859b902c",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(source_ip)",
+                      "field": "source_ip"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:USER_LOGIN AND event_outcome:success AND _exists_:source_ip"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "b39f971c-afe7-4b61-8fd5-3a4cdf95dcec",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "user_name"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:(USER_AUTH OR USER_LOGIN OR USER_ACCT OR USER_ERR) AND event_outcome:success"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "d01f314b-e52f-4682-9847-587fc1e9aae2",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "942c03a2-810a-424b-8c78-816bbb854ff1",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "1af6260e-1512-466d-91de-f80cd5d05e79",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": false,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "time",
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "interval": {
+                        "type": "auto",
+                        "scaling": 0.6666666666666666
+                      }
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 10,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:auth_failed AND _exists_:user_name"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "1925d811-713c-4e7b-93e0-04e9efc4532b",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "card",
+                      "id": "card(user_name)",
+                      "field": "user_name"
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:(USER_AUTH OR USER_LOGIN OR USER_ACCT OR USER_ERR)"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "41ec4dd9-8f1b-47f2-bb73-f8bc4052f2ee",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_type"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "87505037-acf4-4abe-9db5-21f570b244ff",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:\"Linux auditd\""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:privileged_command"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "f60ff2c4-6f6c-46c4-863c-d227af97bf1b",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:privileged_command"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "10a7bfa2-373c-48b5-b755-15a79d279009",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_auid"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_cmd"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:account_change"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "cb575ba0-9c57-48cb-a300-4560db4e8e36",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:privileged_command"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "6980c3c7-51fc-4798-b556-2f4f08d20fdd",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "limit": 15,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:(USER_AUTH OR USER_ACCT) AND vendor_auditd_exe:(\"/usr/bin/su\" OR \"/usr/bin/sudo\")"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "2eb3f6f7-756e-499c-b2d3-af905148d66f",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "user_name"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                }
+              ]
+            },
+            {
+              "id": "b6b4a9f3-b93e-4dce-a587-f20c0cccd1a5",
+              "timerange": {
+                "from": 86400,
+                "type": "relative"
+              },
+              "filters": [],
+              "query": {
+                "type": "elasticsearch",
+                "query_string": "event_source_product:\"Linux auditd\""
+              },
+              "search_types": [
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "_exists_:vendor_auditd_key"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "14647256-e654-4c84-9be8-3d722ae3635c",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_key"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "limit": 25,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:selinux_denied"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "cb697b4c-9174-4d33-9c7b-ea73f1e12950",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_tcontext"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_security_event:selinux_denied"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "4be98dfb-0ecb-41c1-85cb-e905f0e99803",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_comm"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_tclass"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_avc_perm"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "vendor_auditd_type:SYSCALL AND event_outcome:failure"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "9dcfd620-fce7-4495-9e09-d1574b2bc0b6",
+                  "name": "chart",
+                  "series": [
+                    {
+                      "type": "count",
+                      "id": "count()",
+                      "field": null
+                    }
+                  ],
+                  "sort": [],
+                  "rollup": true,
+                  "type": "pivot",
+                  "row_groups": [
+                    {
+                      "type": "values",
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    },
+                    {
+                      "type": "values",
+                      "fields": [
+                        "source"
+                      ],
+                      "limit": 20,
+                      "skip_empty_values": true
+                    }
+                  ],
+                  "column_groups": [],
+                  "filter": null,
+                  "filters": [],
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:audit_change"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "5cac503b-e58a-49bd-916c-235bb8f92071",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                },
+                {
+                  "timerange": {
+                    "from": 86400,
+                    "type": "relative"
+                  },
+                  "query": {
+                    "type": "elasticsearch",
+                    "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:anomaly"
+                  },
+                  "streams": [],
+                  "stream_categories": [],
+                  "id": "0ceeb0e4-7c91-4a20-96c5-38ed31164810",
+                  "name": null,
+                  "limit": 150,
+                  "offset": 0,
+                  "decorators": [],
+                  "type": "messages",
+                  "filter": null,
+                  "filters": []
+                }
+              ]
+            }
+          ],
+          "parameters": [],
+          "requires": {},
+          "owner": "admin",
+          "created_at": "2026-12-16T00:56:34.569Z"
+        },
+        "properties": [],
+        "requires": {},
+        "state": {
+          "02c5c1ea-78ff-4db3-bc0f-b256a22a317a": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "2df0f0fd-06e9-425e-bb1e-a0d064f228a8": "驗證失敗",
+                "d01f314b-e52f-4682-9847-587fc1e9aae2": "驗證成功",
+                "1925d811-713c-4e7b-93e0-04e9efc4532b": "失敗的帳號數",
+                "f928310d-ef92-4f11-815c-18fe859b902c": "失敗的來源 IP 數",
+                "1af6260e-1512-466d-91de-f80cd5d05e79": "驗證失敗趨勢（依主機）",
+                "d6afd737-9099-478f-b664-00b52ee40cb2": "驗證失敗：帳號 × 來源 IP",
+                "942c03a2-810a-424b-8c78-816bbb854ff1": "驗證失敗：主機 × 程式",
+                "b39f971c-afe7-4b61-8fd5-3a4cdf95dcec": "登入成功：帳號 × 來源 IP（遠端登入）",
+                "41ec4dd9-8f1b-47f2-bb73-f8bc4052f2ee": "驗證結果（依記錄類型）",
+                "32e502f0-7b58-494f-96e1-21ad27429e39": "驗證失敗明細"
+              },
+              "tab": {
+                "title": "登入與驗證"
+              }
+            },
+            "widgets": [
+              {
+                "id": "d01f314b-e52f-4682-9847-587fc1e9aae2",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:(USER_AUTH OR USER_LOGIN OR USER_ACCT OR USER_ERR) AND event_outcome:success"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f928310d-ef92-4f11-815c-18fe859b902c",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed AND _exists_:source_ip"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(source_ip)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "2df0f0fd-06e9-425e-bb1e-a0d064f228a8",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "1925d811-713c-4e7b-93e0-04e9efc4532b",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed AND _exists_:user_name"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(user_name)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "942c03a2-810a-424b-8c78-816bbb854ff1",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "32e502f0-7b58-494f-96e1-21ad27429e39",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:auth_failed"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "vendor_auditd_type",
+                    "user_name",
+                    "source_ip",
+                    "vendor_auditd_exe",
+                    "vendor_auditd_terminal",
+                    "vendor_auditd_op"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "d6afd737-9099-478f-b664-00b52ee40cb2",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "user_name"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "1af6260e-1512-466d-91de-f80cd5d05e79",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 10
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "b39f971c-afe7-4b61-8fd5-3a4cdf95dcec",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:USER_LOGIN AND event_outcome:success AND _exists_:source_ip"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "user_name"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source_ip"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "41ec4dd9-8f1b-47f2-bb73-f8bc4052f2ee",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:(USER_AUTH OR USER_LOGIN OR USER_ACCT OR USER_ERR)"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_type"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": 15
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "2df0f0fd-06e9-425e-bb1e-a0d064f228a8": [
+                "2df0f0fd-06e9-425e-bb1e-a0d064f228a8"
+              ],
+              "d01f314b-e52f-4682-9847-587fc1e9aae2": [
+                "d01f314b-e52f-4682-9847-587fc1e9aae2"
+              ],
+              "1925d811-713c-4e7b-93e0-04e9efc4532b": [
+                "1925d811-713c-4e7b-93e0-04e9efc4532b"
+              ],
+              "f928310d-ef92-4f11-815c-18fe859b902c": [
+                "f928310d-ef92-4f11-815c-18fe859b902c"
+              ],
+              "1af6260e-1512-466d-91de-f80cd5d05e79": [
+                "1af6260e-1512-466d-91de-f80cd5d05e79"
+              ],
+              "d6afd737-9099-478f-b664-00b52ee40cb2": [
+                "d6afd737-9099-478f-b664-00b52ee40cb2"
+              ],
+              "942c03a2-810a-424b-8c78-816bbb854ff1": [
+                "942c03a2-810a-424b-8c78-816bbb854ff1"
+              ],
+              "b39f971c-afe7-4b61-8fd5-3a4cdf95dcec": [
+                "b39f971c-afe7-4b61-8fd5-3a4cdf95dcec"
+              ],
+              "41ec4dd9-8f1b-47f2-bb73-f8bc4052f2ee": [
+                "41ec4dd9-8f1b-47f2-bb73-f8bc4052f2ee"
+              ],
+              "32e502f0-7b58-494f-96e1-21ad27429e39": [
+                "32e502f0-7b58-494f-96e1-21ad27429e39"
+              ]
+            },
+            "positions": {
+              "2df0f0fd-06e9-425e-bb1e-a0d064f228a8": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "d01f314b-e52f-4682-9847-587fc1e9aae2": {
+                "col": 4,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "1925d811-713c-4e7b-93e0-04e9efc4532b": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "f928310d-ef92-4f11-815c-18fe859b902c": {
+                "col": 10,
+                "row": 1,
+                "height": 3,
+                "width": 3
+              },
+              "1af6260e-1512-466d-91de-f80cd5d05e79": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": "Infinity"
+              },
+              "d6afd737-9099-478f-b664-00b52ee40cb2": {
+                "col": 1,
+                "row": 8,
+                "height": 5,
+                "width": 6
+              },
+              "942c03a2-810a-424b-8c78-816bbb854ff1": {
+                "col": 7,
+                "row": 8,
+                "height": 5,
+                "width": 6
+              },
+              "b39f971c-afe7-4b61-8fd5-3a4cdf95dcec": {
+                "col": 1,
+                "row": 13,
+                "height": 5,
+                "width": 6
+              },
+              "41ec4dd9-8f1b-47f2-bb73-f8bc4052f2ee": {
+                "col": 7,
+                "row": 13,
+                "height": 5,
+                "width": 6
+              },
+              "32e502f0-7b58-494f-96e1-21ad27429e39": {
+                "col": 1,
+                "row": 18,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "0f3a4b20-86f7-40db-9485-c6c0a01b8ffc": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "433fc3fb-4773-4607-a67f-1b6863dcd1cd": "記錄數",
+                "9dc4d492-c921-4801-b5ba-161c1c692241": "主機數",
+                "a99e4ab0-52d2-4933-b2b1-5538c1cfbe75": "登入/驗證失敗",
+                "67847ab8-5331-4109-b404-7f1de9f91fb0": "帳號或群組異動",
+                "fd9af8de-7ccb-435c-ac49-bb28d7489cd5": "sudo 指令",
+                "4dc1e2c6-d55b-4149-b3d9-15a66ec20330": "稽核設定變更/停止",
+                "a7ae96c9-ca98-49e2-810d-b4e578b68a83": "記錄趨勢（依記錄類型）",
+                "7bbcaa52-1671-45a8-a5ad-58bb1c65dedf": "記錄類型分佈",
+                "a740efa1-166a-4220-966d-cc02530844ff": "各主機記錄數",
+                "6acce489-4d4d-4b02-a3de-ec5811a6f7cb": "資安標記",
+                "dc49076d-7f12-4980-80b7-3e0ea88edd75": "稽核規則 key",
+                "a9e26894-ba75-4066-87ac-29fb5fd881bc": "最新記錄"
+              },
+              "tab": {
+                "title": "總覽"
+              }
+            },
+            "widgets": [
+              {
+                "id": "67847ab8-5331-4109-b404-7f1de9f91fb0",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:account_change"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "4dc1e2c6-d55b-4149-b3d9-15a66ec20330",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:audit_change"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "7bbcaa52-1671-45a8-a5ad-58bb1c65dedf",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_type"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 12,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 12,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "9dc4d492-c921-4801-b5ba-161c1c692241",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "card(source)"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "a7ae96c9-ca98-49e2-810d-b4e578b68a83",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "timestamp"
+                      ],
+                      "type": "time",
+                      "config": {
+                        "interval": {
+                          "type": "auto",
+                          "scaling": 0.6666666666666666
+                        }
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_type"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "bar",
+                  "visualization_config": {
+                    "barmode": "stack",
+                    "axis_type": "linear",
+                    "axis_config": null
+                  },
+                  "formatting_settings": null,
+                  "rollup": false,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": 10
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "fd9af8de-7ccb-435c-ac49-bb28d7489cd5",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:privileged_command"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "a740efa1-166a-4220-966d-cc02530844ff",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "433fc3fb-4773-4607-a67f-1b6863dcd1cd",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": ""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "6acce489-4d4d-4b02-a3de-ec5811a6f7cb",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_auditd_security_event"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_security_event"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 10,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 10,
+                  "column_limit": 10
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "dc49076d-7f12-4980-80b7-3e0ea88edd75",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_auditd_key"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_key"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "a9e26894-ba75-4066-87ac-29fb5fd881bc",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\""
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "vendor_auditd_type",
+                    "user_name",
+                    "vendor_auditd_auid",
+                    "vendor_auditd_exe",
+                    "event_outcome",
+                    "source_ip",
+                    "vendor_auditd_key"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "a99e4ab0-52d2-4933-b2b1-5538c1cfbe75",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:auth_failed"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "numeric",
+                  "visualization_config": {
+                    "trend": false,
+                    "trend_preference": "NEUTRAL"
+                  },
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": null,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "433fc3fb-4773-4607-a67f-1b6863dcd1cd": [
+                "433fc3fb-4773-4607-a67f-1b6863dcd1cd"
+              ],
+              "9dc4d492-c921-4801-b5ba-161c1c692241": [
+                "9dc4d492-c921-4801-b5ba-161c1c692241"
+              ],
+              "a99e4ab0-52d2-4933-b2b1-5538c1cfbe75": [
+                "a99e4ab0-52d2-4933-b2b1-5538c1cfbe75"
+              ],
+              "67847ab8-5331-4109-b404-7f1de9f91fb0": [
+                "67847ab8-5331-4109-b404-7f1de9f91fb0"
+              ],
+              "fd9af8de-7ccb-435c-ac49-bb28d7489cd5": [
+                "fd9af8de-7ccb-435c-ac49-bb28d7489cd5"
+              ],
+              "4dc1e2c6-d55b-4149-b3d9-15a66ec20330": [
+                "4dc1e2c6-d55b-4149-b3d9-15a66ec20330"
+              ],
+              "a7ae96c9-ca98-49e2-810d-b4e578b68a83": [
+                "a7ae96c9-ca98-49e2-810d-b4e578b68a83"
+              ],
+              "7bbcaa52-1671-45a8-a5ad-58bb1c65dedf": [
+                "7bbcaa52-1671-45a8-a5ad-58bb1c65dedf"
+              ],
+              "a740efa1-166a-4220-966d-cc02530844ff": [
+                "a740efa1-166a-4220-966d-cc02530844ff"
+              ],
+              "6acce489-4d4d-4b02-a3de-ec5811a6f7cb": [
+                "6acce489-4d4d-4b02-a3de-ec5811a6f7cb"
+              ],
+              "dc49076d-7f12-4980-80b7-3e0ea88edd75": [
+                "dc49076d-7f12-4980-80b7-3e0ea88edd75"
+              ],
+              "a9e26894-ba75-4066-87ac-29fb5fd881bc": [
+                "a9e26894-ba75-4066-87ac-29fb5fd881bc"
+              ]
+            },
+            "positions": {
+              "433fc3fb-4773-4607-a67f-1b6863dcd1cd": {
+                "col": 1,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "9dc4d492-c921-4801-b5ba-161c1c692241": {
+                "col": 3,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "a99e4ab0-52d2-4933-b2b1-5538c1cfbe75": {
+                "col": 5,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "67847ab8-5331-4109-b404-7f1de9f91fb0": {
+                "col": 7,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "fd9af8de-7ccb-435c-ac49-bb28d7489cd5": {
+                "col": 9,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "4dc1e2c6-d55b-4149-b3d9-15a66ec20330": {
+                "col": 11,
+                "row": 1,
+                "height": 3,
+                "width": 2
+              },
+              "a7ae96c9-ca98-49e2-810d-b4e578b68a83": {
+                "col": 1,
+                "row": 4,
+                "height": 4,
+                "width": 8
+              },
+              "7bbcaa52-1671-45a8-a5ad-58bb1c65dedf": {
+                "col": 9,
+                "row": 4,
+                "height": 4,
+                "width": 4
+              },
+              "a740efa1-166a-4220-966d-cc02530844ff": {
+                "col": 1,
+                "row": 8,
+                "height": 5,
+                "width": 4
+              },
+              "6acce489-4d4d-4b02-a3de-ec5811a6f7cb": {
+                "col": 5,
+                "row": 8,
+                "height": 5,
+                "width": 4
+              },
+              "dc49076d-7f12-4980-80b7-3e0ea88edd75": {
+                "col": 9,
+                "row": 8,
+                "height": 5,
+                "width": 4
+              },
+              "a9e26894-ba75-4066-87ac-29fb5fd881bc": {
+                "col": 1,
+                "row": 13,
+                "height": 8,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "b6b4a9f3-b93e-4dce-a587-f20c0cccd1a5": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "14647256-e654-4c84-9be8-3d722ae3635c": "稽核規則命中（key × 程式）",
+                "9dcfd620-fce7-4495-9e09-d1574b2bc0b6": "系統呼叫失敗（程式 × 主機）",
+                "4be98dfb-0ecb-41c1-85cb-e905f0e99803": "SELinux 拒絕：程式 × 類別 × 權限",
+                "cb697b4c-9174-4d33-9c7b-ea73f1e12950": "SELinux 拒絕：目標 context",
+                "5cac503b-e58a-49bd-916c-235bb8f92071": "稽核設定變更、auditd 停止",
+                "0ceeb0e4-7c91-4a20-96c5-38ed31164810": "異常事件（ANOM_*）"
+              },
+              "tab": {
+                "title": "稽核規則與 SELinux"
+              }
+            },
+            "widgets": [
+              {
+                "id": "cb697b4c-9174-4d33-9c7b-ea73f1e12950",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:selinux_denied"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_tcontext"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "5cac503b-e58a-49bd-916c-235bb8f92071",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:audit_change"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "vendor_auditd_type",
+                    "vendor_auditd_op",
+                    "vendor_auditd_auid",
+                    "vendor_auditd_key",
+                    "event_outcome"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "4be98dfb-0ecb-41c1-85cb-e905f0e99803",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:selinux_denied"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_comm"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_tclass"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_avc_perm"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "14647256-e654-4c84-9be8-3d722ae3635c",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "_exists_:vendor_auditd_key"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_key"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 25,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 25,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "0ceeb0e4-7c91-4a20-96c5-38ed31164810",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:anomaly"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "vendor_auditd_type",
+                    "vendor_auditd_exe",
+                    "vendor_auditd_comm",
+                    "vendor_auditd_auid",
+                    "vendor_auditd_pid"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "9dcfd620-fce7-4495-9e09-d1574b2bc0b6",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_type:SYSCALL AND event_outcome:failure"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "14647256-e654-4c84-9be8-3d722ae3635c": [
+                "14647256-e654-4c84-9be8-3d722ae3635c"
+              ],
+              "9dcfd620-fce7-4495-9e09-d1574b2bc0b6": [
+                "9dcfd620-fce7-4495-9e09-d1574b2bc0b6"
+              ],
+              "4be98dfb-0ecb-41c1-85cb-e905f0e99803": [
+                "4be98dfb-0ecb-41c1-85cb-e905f0e99803"
+              ],
+              "cb697b4c-9174-4d33-9c7b-ea73f1e12950": [
+                "cb697b4c-9174-4d33-9c7b-ea73f1e12950"
+              ],
+              "5cac503b-e58a-49bd-916c-235bb8f92071": [
+                "5cac503b-e58a-49bd-916c-235bb8f92071"
+              ],
+              "0ceeb0e4-7c91-4a20-96c5-38ed31164810": [
+                "0ceeb0e4-7c91-4a20-96c5-38ed31164810"
+              ]
+            },
+            "positions": {
+              "14647256-e654-4c84-9be8-3d722ae3635c": {
+                "col": 1,
+                "row": 1,
+                "height": 6,
+                "width": 6
+              },
+              "9dcfd620-fce7-4495-9e09-d1574b2bc0b6": {
+                "col": 7,
+                "row": 1,
+                "height": 6,
+                "width": 6
+              },
+              "4be98dfb-0ecb-41c1-85cb-e905f0e99803": {
+                "col": 1,
+                "row": 7,
+                "height": 6,
+                "width": 6
+              },
+              "cb697b4c-9174-4d33-9c7b-ea73f1e12950": {
+                "col": 7,
+                "row": 7,
+                "height": 6,
+                "width": 6
+              },
+              "5cac503b-e58a-49bd-916c-235bb8f92071": {
+                "col": 1,
+                "row": 13,
+                "height": 6,
+                "width": "Infinity"
+              },
+              "0ceeb0e4-7c91-4a20-96c5-38ed31164810": {
+                "col": 1,
+                "row": 19,
+                "height": 6,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          },
+          "87505037-acf4-4abe-9db5-21f570b244ff": {
+            "selected_fields": null,
+            "static_message_list_id": null,
+            "titles": {
+              "widget": {
+                "10a7bfa2-373c-48b5-b755-15a79d279009": "sudo 指令：主機 × 執行者 × 指令",
+                "6980c3c7-51fc-4798-b556-2f4f08d20fdd": "sudo 結果",
+                "cb575ba0-9c57-48cb-a300-4560db4e8e36": "帳號或群組異動",
+                "2eb3f6f7-756e-499c-b2d3-af905148d66f": "切換身分（su/sudo）的驗證",
+                "f60ff2c4-6f6c-46c4-863c-d227af97bf1b": "sudo 指令明細"
+              },
+              "tab": {
+                "title": "特權與帳號"
+              }
+            },
+            "widgets": [
+              {
+                "id": "10a7bfa2-373c-48b5-b755-15a79d279009",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:privileged_command"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_auid"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_cmd"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "f60ff2c4-6f6c-46c4-863c-d227af97bf1b",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:privileged_command"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "vendor_auditd_auid",
+                    "vendor_auditd_auid_name",
+                    "vendor_auditd_cmd",
+                    "vendor_auditd_cwd",
+                    "vendor_auditd_terminal",
+                    "event_outcome"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "cb575ba0-9c57-48cb-a300-4560db4e8e36",
+                "type": "messages",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_security_event:account_change"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "fields": [
+                    "timestamp",
+                    "source",
+                    "vendor_auditd_type",
+                    "user_name",
+                    "vendor_auditd_op",
+                    "vendor_auditd_auid",
+                    "vendor_auditd_exe",
+                    "event_outcome"
+                  ],
+                  "units": {},
+                  "show_message_row": false,
+                  "show_summary": false,
+                  "decorators": [],
+                  "sort": [
+                    {
+                      "type": "pivot",
+                      "field": "timestamp",
+                      "direction": "Descending"
+                    }
+                  ]
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "2eb3f6f7-756e-499c-b2d3-af905148d66f",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "event_source_product:\"Linux auditd\" AND vendor_auditd_type:(USER_AUTH OR USER_ACCT) AND vendor_auditd_exe:(\"/usr/bin/su\" OR \"/usr/bin/sudo\")"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "source"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "user_name"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    },
+                    {
+                      "fields": [
+                        "vendor_auditd_exe"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [
+                    {
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 20,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "table",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 20,
+                  "column_limit": 20
+                },
+                "description": null,
+                "context": null
+              },
+              {
+                "id": "6980c3c7-51fc-4798-b556-2f4f08d20fdd",
+                "type": "aggregation",
+                "filter": null,
+                "filters": [],
+                "timerange": {
+                  "from": 86400,
+                  "type": "relative"
+                },
+                "query": {
+                  "type": "elasticsearch",
+                  "query_string": "vendor_auditd_security_event:privileged_command"
+                },
+                "streams": [],
+                "stream_categories": [],
+                "config": {
+                  "row_pivots": [
+                    {
+                      "fields": [
+                        "event_outcome"
+                      ],
+                      "type": "values",
+                      "config": {
+                        "limit": 15,
+                        "skip_empty_values": true
+                      }
+                    }
+                  ],
+                  "units": {},
+                  "column_pivots": [],
+                  "series": [
+                    {
+                      "config": {
+                        "name": null,
+                        "thresholds": []
+                      },
+                      "function": "count()"
+                    }
+                  ],
+                  "sort": [],
+                  "visualization": "pie",
+                  "visualization_config": null,
+                  "formatting_settings": null,
+                  "rollup": true,
+                  "event_annotation": false,
+                  "row_limit": 15,
+                  "column_limit": null
+                },
+                "description": null,
+                "context": null
+              }
+            ],
+            "widget_mapping": {
+              "10a7bfa2-373c-48b5-b755-15a79d279009": [
+                "10a7bfa2-373c-48b5-b755-15a79d279009"
+              ],
+              "6980c3c7-51fc-4798-b556-2f4f08d20fdd": [
+                "6980c3c7-51fc-4798-b556-2f4f08d20fdd"
+              ],
+              "cb575ba0-9c57-48cb-a300-4560db4e8e36": [
+                "cb575ba0-9c57-48cb-a300-4560db4e8e36"
+              ],
+              "2eb3f6f7-756e-499c-b2d3-af905148d66f": [
+                "2eb3f6f7-756e-499c-b2d3-af905148d66f"
+              ],
+              "f60ff2c4-6f6c-46c4-863c-d227af97bf1b": [
+                "f60ff2c4-6f6c-46c4-863c-d227af97bf1b"
+              ]
+            },
+            "positions": {
+              "10a7bfa2-373c-48b5-b755-15a79d279009": {
+                "col": 1,
+                "row": 1,
+                "height": 6,
+                "width": 8
+              },
+              "6980c3c7-51fc-4798-b556-2f4f08d20fdd": {
+                "col": 9,
+                "row": 1,
+                "height": 6,
+                "width": 4
+              },
+              "cb575ba0-9c57-48cb-a300-4560db4e8e36": {
+                "col": 1,
+                "row": 7,
+                "height": 6,
+                "width": "Infinity"
+              },
+              "2eb3f6f7-756e-499c-b2d3-af905148d66f": {
+                "col": 1,
+                "row": 13,
+                "height": 5,
+                "width": "Infinity"
+              },
+              "f60ff2c4-6f6c-46c4-863c-d227af97bf1b": {
+                "col": 1,
+                "row": 18,
+                "height": 7,
+                "width": "Infinity"
+              }
+            },
+            "formatting": {
+              "highlighting": []
+            },
+            "display_mode_settings": {
+              "positions": {}
+            }
+          }
+        },
+        "owner": "admin",
+        "created_at": "2026-12-16T00:56:34.000Z"
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "7be6f013-565f-4d69-bcbb-bfbcd38baec0",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-action"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-action\"\nwhen\n    has_field(\"vendor_auditd_type\")\nthen\n    set_field(\"event_action\", lowercase(to_string($message.vendor_auditd_type)));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "39dca603-9add-4521-84cd-ff6eb42e1c33",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-sec-privileged-command"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-sec-privileged-command\"\nwhen\n    to_string($message.vendor_auditd_type) == \"USER_CMD\"\nthen\n    set_field(\"vendor_auditd_security_event\", \"privileged_command\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "f5987047-d404-43d3-b1f3-a34f6dafc442",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-outcome-success"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-outcome-success\"\nwhen\n    to_string($message.vendor_auditd_result) == \"success\" OR to_string($message.vendor_auditd_result) == \"1\" OR\n    to_string($message.vendor_auditd_success) == \"yes\"\nthen\n    set_field(\"event_outcome\", \"success\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "4d972f2e-f164-4339-a4c6-af4411a3931e",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-proctitle-hex"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-proctitle-hex\"\nwhen\n    has_field(\"vendor_auditd_proctitle_hex\")\nthen\n    // 完整命令列：參數之間是 NUL，換成空白\n    set_field(\"vendor_auditd_proctitle\", regex_replace(\"\\\\x00\", base16_decode(to_string($message.vendor_auditd_proctitle_hex)), \" \"));\n    remove_field(\"vendor_auditd_proctitle_hex\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "3a24b538-0563-4e93-8934-f1e97fce95ae",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-source-ip"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-source-ip\"\nwhen\n    // to_ip() 遇到 \"?\" 會回傳預設位址，is_ip() 因此為真：先確認長得像 IPv4/IPv6\n    regex(\"^(?:[0-9]{1,3}(?:\\\\.[0-9]{1,3}){3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]*)$\", to_string($message.vendor_auditd_addr)).matches == true AND\n    is_ip(to_ip($message.vendor_auditd_addr))\nthen\n    set_field(\"source_ip\", to_string($message.vendor_auditd_addr));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "9cc86443-33f8-49b7-97e1-52e25b6f1a77",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-sec-account-change"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-sec-account-change\"\nwhen\n    regex(\"^(ADD_USER|DEL_USER|ADD_GROUP|DEL_GROUP|USER_MGMT|GRP_MGMT|ACCT_LOCK|ACCT_UNLOCK|GRP_CHAUTHTOK|ROLE_ASSIGN|ROLE_REMOVE)$\", to_string($message.vendor_auditd_type)).matches == true OR\n    (to_string($message.vendor_auditd_type) == \"USER_CHAUTHTOK\" AND to_string($message.vendor_auditd_result) == \"success\")\nthen\n    set_field(\"vendor_auditd_security_event\", \"account_change\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "1822323e-df63-48ea-94cb-e5c63c93cdd4",
+      "type": {
+        "name": "event_definition",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "_scope": {
+          "@type": "string",
+          "@value": "DEFAULT"
+        },
+        "title": {
+          "@type": "string",
+          "@value": "Linux auditd - 稽核設定變更或 auditd 停止"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "稽核規則被修改（CONFIG_CHANGE）或 auditd 停止（DAEMON_END/DAEMON_ABORT）。維護時會出現；其他時間出現要確認是不是有人在關掉稽核。門檻 0 = 出現就記。"
+        },
+        "remediation_steps": null,
+        "updated_at": "2026-12-16T00:56:37.403Z",
+        "matched_at": null,
+        "priority": {
+          "@type": "integer",
+          "@value": 3
+        },
+        "alert": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "config": {
+          "type": "aggregation-v1",
+          "query": {
+            "@type": "string",
+            "@value": "vendor_auditd_security_event:audit_change"
+          },
+          "query_parameters": [],
+          "filters": [],
+          "streams": [],
+          "stream_categories": [],
+          "group_by": [
+            "source"
+          ],
+          "series": [
+            {
+              "type": "count",
+              "id": "count-",
+              "field": null
+            }
+          ],
+          "conditions": {
+            "expression": {
+              "expr": ">",
+              "left": {
+                "expr": "number-ref",
+                "ref": "count-"
+              },
+              "right": {
+                "expr": "number",
+                "value": 0.0
+              }
+            }
+          },
+          "search_within_ms": 300000,
+          "execute_every_ms": 300000,
+          "use_cron_scheduling": false,
+          "cron_expression": null,
+          "cron_timezone": null,
+          "event_limit": 10
+        },
+        "field_spec": {},
+        "key_spec": [],
+        "notification_settings": {
+          "grace_period_ms": 600000,
+          "backlog_size": 20
+        },
+        "notifications": [],
+        "storage": [
+          {
+            "type": "persist-to-streams-v1",
+            "streams": [
+              "000000000000000000000002"
+            ]
+          }
+        ],
+        "is_scheduled": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "event_procedure": null,
+        "event_summary_template": null
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "ecd3203c-f7e2-49ad-989b-979f32ec151b",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-acct-unknown"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-acct-unknown\"\nwhen\n    to_string($message.user_name) == \"?\" OR to_string($message.user_name) == \"(unknown)\"\nthen\n    remove_field(\"user_name\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "47f41217-5609-45d7-8898-26c49cdd3157",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-sec-selinux-denied"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-sec-selinux-denied\"\nwhen\n    to_string($message.vendor_auditd_avc_result) == \"denied\" OR to_string($message.vendor_auditd_type) == \"SELINUX_ERR\"\nthen\n    set_field(\"vendor_auditd_security_event\", \"selinux_denied\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "8cda4a4b-05a0-456a-b121-5d89719d397f",
+      "type": {
+        "name": "event_definition",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "_scope": {
+          "@type": "string",
+          "@value": "DEFAULT"
+        },
+        "title": {
+          "@type": "string",
+          "@value": "Linux auditd - 登入/驗證失敗暴增"
+        },
+        "description": {
+          "@type": "string",
+          "@value": "同一台主機 5 分鐘內驗證失敗超過 10 次（USER_AUTH/USER_LOGIN/USER_ACCT 等 res=failed）。可能是密碼嘗試攻擊，也可能是排程或服務用了過期的密碼；看「登入與驗證」分頁的帳號與來源 IP。"
+        },
+        "remediation_steps": null,
+        "updated_at": "2026-12-16T00:56:36.645Z",
+        "matched_at": null,
+        "priority": {
+          "@type": "integer",
+          "@value": 3
+        },
+        "alert": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "config": {
+          "type": "aggregation-v1",
+          "query": {
+            "@type": "string",
+            "@value": "vendor_auditd_security_event:auth_failed"
+          },
+          "query_parameters": [],
+          "filters": [],
+          "streams": [],
+          "stream_categories": [],
+          "group_by": [
+            "source"
+          ],
+          "series": [
+            {
+              "type": "count",
+              "id": "count-",
+              "field": null
+            }
+          ],
+          "conditions": {
+            "expression": {
+              "expr": ">",
+              "left": {
+                "expr": "number-ref",
+                "ref": "count-"
+              },
+              "right": {
+                "expr": "number",
+                "value": 10.0
+              }
+            }
+          },
+          "search_within_ms": 300000,
+          "execute_every_ms": 300000,
+          "use_cron_scheduling": false,
+          "cron_expression": null,
+          "cron_timezone": null,
+          "event_limit": 10
+        },
+        "field_spec": {},
+        "key_spec": [],
+        "notification_settings": {
+          "grace_period_ms": 600000,
+          "backlog_size": 20
+        },
+        "notifications": [],
+        "storage": [
+          {
+            "type": "persist-to-streams-v1",
+            "streams": [
+              "000000000000000000000002"
+            ]
+          }
+        ],
+        "is_scheduled": {
+          "@type": "boolean",
+          "@value": true
+        },
+        "event_procedure": null,
+        "event_summary_template": null
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "34258bfa-d129-4e0e-8174-299067577480",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-event-id"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-event-id\"\nwhen\n    has_field(\"vendor_auditd_epoch\") AND has_field(\"vendor_auditd_serial\")\nthen\n    // 同一個事件的多筆記錄（SYSCALL、PATH、CWD、PROCTITLE…）共用這個值，用它把一次事件串起來\n    set_field(\"vendor_auditd_event_id\", concat(concat(to_string($message.vendor_auditd_epoch), \":\"), to_string($message.vendor_auditd_serial)));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "a74cac8c-e345-4f76-8839-5219110af7d4",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-cmd-hex"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-cmd-hex\"\nwhen\n    has_field(\"vendor_auditd_cmd_hex\")\nthen\n    // sudo 的指令（USER_CMD）含空白時記成十六進位\n    set_field(\"vendor_auditd_cmd\", base16_decode(to_string($message.vendor_auditd_cmd_hex)));\n    remove_field(\"vendor_auditd_cmd_hex\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "46e0f279-0bf2-4027-a123-5e08282df336",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-20-sec-audit-change"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-20-sec-audit-change\"\nwhen\n    regex(\"^(CONFIG_CHANGE|DAEMON_END|DAEMON_ABORT|DAEMON_CONFIG)$\", to_string($message.vendor_auditd_type)).matches == true\nthen\n    // 稽核規則被改、auditd 停止：可能是有人在關掉稽核\n    set_field(\"vendor_auditd_security_event\", \"audit_change\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "b2331bd0-26a5-46aa-bdd8-907547f79091",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-00-gate"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-00-gate\"\nwhen\n    (regex(\"(?s)^\\\\s*(?:[A-Za-z0-9._-]+ +)?(?:[A-Za-z0-9._/-]+(?:\\\\[[0-9]+\\\\])?:? +)?(?:node=[^ ]+ +)?type=[A-Z0-9_]+ +msg=audit\\\\([0-9]+\\\\.[0-9]+:[0-9]+\\\\):.*\", to_string($message.message)).matches == true AND !has_field(\"parsed_by\")) OR\n    to_string($message.parsed_by) == \"linux-auditd\"\nthen\n    set_field(\"parsed_by\", \"linux-auditd\");\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    },
+    {
+      "id": "c098aa5d-cf39-4617-9112-1e0ab89ff080",
+      "type": {
+        "name": "pipeline_rule",
+        "version": "1"
+      },
+      "v": "1",
+      "data": {
+        "title": {
+          "@type": "string",
+          "@value": "linux-auditd-10-parse"
+        },
+        "description": {
+          "@type": "string",
+          "@value": ""
+        },
+        "source": {
+          "@type": "string",
+          "@value": "rule \"linux-auditd-10-parse\"\nwhen\n    to_string($message.parsed_by) == \"linux-auditd\"\nthen\n    let m = regex(\"(?s)^\\\\s*(?:[A-Za-z0-9._-]+ +)?(?:[A-Za-z0-9._/-]+(?:\\\\[[0-9]+\\\\])?:? +)?((?:node=[^ ]+ +)?type=[A-Z0-9_]+ +msg=audit\\\\([0-9]+\\\\.[0-9]+:[0-9]+\\\\):.*)$\",\n                  to_string($message.message), [\"body\"]);\n    let b = to_string(m[\"body\"]);\n    set_field(\"event_source_vendor\", \"Linux\");\n    set_field(\"event_source_product\", \"Linux auditd\");\n    set_field(\"event_category\", \"host\");\n    set_fields(grok(pattern: \"^(?:node=(?<vendor_auditd_node>[^ ]+) +)?type=(?<vendor_auditd_type>[A-Z0-9_]+) +msg=audit\\\\((?<vendor_auditd_epoch>[0-9]+\\\\.[0-9]+):(?<vendor_auditd_serial>[0-9]+)\\\\)\",\n                    value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])res=(?<vendor_auditd_result>[a-z0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])success=(?<vendor_auditd_success>yes|no)\\\\b\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])acct=\\\"(?<user_name>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])acct=(?<vendor_auditd_acct_hex>[0-9A-F]+)(?:[ ']|$)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])exe=\\\"(?<vendor_auditd_exe>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])comm=\\\"(?<vendor_auditd_comm>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])key=\\\"(?<vendor_auditd_key>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])uid=(?<vendor_auditd_uid>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])auid=(?<vendor_auditd_auid>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])euid=(?<vendor_auditd_euid>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])ses=(?<vendor_auditd_ses>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])pid=(?<vendor_auditd_pid>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])ppid=(?<vendor_auditd_ppid>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])tty=(?<vendor_auditd_tty>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])terminal=(?<vendor_auditd_terminal>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])addr=(?<vendor_auditd_addr>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])hostname=(?<vendor_auditd_hostname>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])op=(?<vendor_auditd_op>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])grantors=(?<vendor_auditd_grantors>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])syscall=(?<vendor_auditd_syscall>[0-9]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])name=\\\"(?<vendor_auditd_path>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])cwd=\\\"(?<vendor_auditd_cwd>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])cmd=\\\"(?<vendor_auditd_cmd>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])cmd=(?<vendor_auditd_cmd_hex>[0-9A-F]+)(?:[ ']|$)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])proctitle=\\\"(?<vendor_auditd_proctitle>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])proctitle=(?<vendor_auditd_proctitle_hex>[0-9A-F]+)(?:\\\\s|$)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"avc: +(?<vendor_auditd_avc_result>denied|granted) +\\\\{ (?<vendor_auditd_avc_perm>[^}]*?) \\\\}\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])scontext=(?<vendor_auditd_scontext>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])tcontext=(?<vendor_auditd_tcontext>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])tclass=(?<vendor_auditd_tclass>[^\\\\s'\\\"]+)\", value: b, only_named_captures: true));\n    // RHEL 預設 log_format = ENRICHED：auditd 在原始記錄後面附上解讀過的大寫欄位（UID=\"root\" AUID=\"alice\" SYSCALL=execve）\n    set_fields(grok(pattern: \"(?<![\\\\w-])AUID=\\\"(?<vendor_auditd_auid_name>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])UID=\\\"(?<vendor_auditd_uid_name>[^\\\"]*)\\\"\", value: b, only_named_captures: true));\n    set_fields(grok(pattern: \"(?<![\\\\w-])SYSCALL=(?<vendor_auditd_syscall_name>[A-Za-z0-9_]+)\", value: b, only_named_captures: true));\nend"
+        }
+      },
+      "constraints": [
+        {
+          "type": "server-version",
+          "version": ">=7.0.0"
+        }
+      ]
+    }
+  ]
+}
