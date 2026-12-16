@@ -73,16 +73,23 @@ MCPG_DEFAULT = (
     # URLs, tokens or headers (checked on log4 2026-11-22).
     "list_event_definitions", "get_event_definition", "search_events",
     "get_event_source_messages", "list_event_notifications",
+    # since 1.12 these two answer with aggregations, no messages read: measured 2026-12-16 on a throwaway
+    # Graylog 7.2.3 with 1.14.1 and 400,000 messages over 24 h, 0.2-1.6 s and 1-3 requests per call,
+    # totals and every level equal to an exact /api/search/aggregate count
+    "get_log_statistics", "get_log_level_analysis",
 )
 # Tools with a time range that read no messages (the events index): the 31-day
 # limit of the aggregations, not max_range_hours ("which alerts fired this week").
 MCPG_LONG_RANGE = ("search_events", "aggregate_logs")   # 1.13.0 aggregate_logs: an aggregation, no messages
-# Offered only when an administrator ticks them: measured 2026-11-20 on Graylog 7.2.2
-# (1.10.2), each pulls messages for 120-140 s and returns partial results on a
-# timeout, after three export endpoints that fail on 7.2 - two minutes of paging
-# through a production Graylog for one question. count_messages / top_values
-# answer the same questions with one aggregation.
-MCPG_OPTIONAL = ("get_log_statistics", "analyze_error_patterns", "get_log_level_analysis")
+# Offered only when an administrator ticks it: it still reads messages (1.14.1, measured 2026-12-16 on
+# Graylog 7.2.3). Over 10,000 matches it reads only the OLDEST 30,000 (24 h: the first 1.6 h, 357 of
+# 4,753 errors); under 10,000 it slices the range into 20-second windows - a narrow 24-hour question
+# sent 7,171 requests and was still running after 10 minutes. It counts only text levels (error/fatal),
+# not syslog 0-3. count_messages / top_values answer the same questions with one aggregation.
+MCPG_OPTIONAL = ("analyze_error_patterns",)
+# One mcp_graylog call may run this long: every call shares one lock per event loop (its configuration
+# is module-global), so a call that pages for minutes held every other user's mcp_graylog tools.
+MCPG_CALL_SEC = 180
 # its debug tools: listed only with GRAYLOG_ENABLE_DEBUG_TOOLS=1 since 1.12, never offered here
 MCPG_NEVER = ("test_accurate_counting", "test_source_analysis_fix")
 MAX_LOOKBACK_HOURS = 24 * 31   # find_silent_sources' lookback_hours (an aggregation, no messages pulled)
@@ -429,7 +436,11 @@ def _mcpg_runner(name: str):
         async with _loop_lock():
             mod.graylog_config = conf
             try:
-                return await mod.execute_tool(name, dict(args))
+                try:
+                    return await asyncio.wait_for(mod.execute_tool(name, dict(args)), MCPG_CALL_SEC)
+                except asyncio.TimeoutError:
+                    raise RuntimeError(f"{name} did not finish within {MCPG_CALL_SEC} seconds and was stopped; "
+                                       "ask with a narrower time range, or use count_messages / top_values") from None
             finally:
                 mod.graylog_config = None
     return run

@@ -2,6 +2,18 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.6] - 2026-12-16
+
+### Changed
+- **AI chat: two mcp_graylog statistics tools are offered by default**: log statistics (`get_log_statistics`) and log level analysis (`get_log_level_analysis`). Since mcp_graylog 1.12 they answer with aggregations and read no messages; measured on Graylog 7.2.3 over 400,000 messages in 24 hours, each call took under 2 seconds and its totals and levels matched an exact count. A site that has never saved the AI tool list gets them at once. A site that has saved the list keeps exactly what it ticked, and an administrator can tick them in Settings.
+- **Error pattern analysis (`analyze_error_patterns`) stays opt-in**, with a clearer reason. It still reads messages: over 10,000 matches it analyses only the oldest 30,000, and for a narrow question it splits the range into 20-second windows, which can mean thousands of requests to Graylog. It also counts only text levels, not syslog levels 0-3.
+
+### Fixed
+- **One mcp_graylog tool call is stopped after 180 seconds.** All mcp_graylog calls take turns, so a call that kept paging through Graylog for minutes made every other user's mcp_graylog tools wait. The question gets an error that suggests a narrower time range or the aggregation tools.
+
+### Tests
+- The AI answer graphs (network behaviour and process trees) are tested at their edges: one node, a node with 149 children or 149 sources, a chain longer than the page's column limit, cycles, a self-loop, an edge naming a node that is not in the list, and counts of 0 and 10^15. Each graph must throw nothing, have no invalid coordinate or negative size, give every node one card with no two cards overlapping, and open with a view that has a size.
+
 ## [1.41.5] - 2026-12-16
 
 ### Fixed

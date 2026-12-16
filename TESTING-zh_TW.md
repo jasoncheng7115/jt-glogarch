@@ -347,6 +347,16 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
 - [ ] 所有 `/api/search*` 端點在未登入時皆回 401
 - [ ] 每頁筆數有上下限、保留命中數有上限、同時存活的搜尋會被清理
 
+### 預設提供的 mcp_graylog 工具
+
+- [ ] **`MCPG_DEFAULT` 裡每個 mcp_graylog 工具回答 24 小時的問題時，都不會一頁一頁讀取記錄**
+      （在約 40 萬筆記錄的拋棄式 Graylog 上量：時間、請求次數、總數與 `/api/search/aggregate` 比對）。
+      會翻頁讀記錄的工具留在 `MCPG_OPTIONAL`
+      （`tests/test_ai.py::test_the_aggregating_mcp_graylog_statistics_tools_are_on_by_default`）。
+- [ ] **單次 mcp_graylog 呼叫到 `MCPG_CALL_SEC` 會停止**，並釋放共用的鎖
+      （`tests/test_ai.py::test_one_mcp_graylog_call_is_stopped_at_its_time_limit`）。
+- [ ] 換新版 mcp_graylog 時，先重量選用工具，再決定要不要移動。
+
 ### 圖表要用實際會遇到的資料量畫
 
 - [ ] **頁面上每一個圖表都要吃過真實資料的極端值**（`tests/test_chart_extremes.py`，在 node 執行
@@ -358,6 +368,11 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
       *一個有 3,091 天歸檔的站台，歸檔時間軸整條空白（1.41.4 修正）：每根長條扣掉固定的 0.3，
       超過 2,667 天後寬度全是負值。小長條圖也是同一類問題：每根至少 1 單位寬，超過約 100 根時，
       最新的長條被擠出圖外。*
+- [ ] **智慧問答的關係圖（網路行為、處理程序樹）也要測極端情況**（`tests/test_graph_extremes.py`，
+      用模擬的 SVG DOM 執行 `ai_graph.js` 真正的繪圖程式）：只有 1 個節點、一個節點有 149 個子節點或
+      149 個來源、比頁面欄數上限更長的鏈、循環、自己連到自己、連線指向清單裡沒有的節點、
+      次數為 0 和 10^15。每張圖都要：不會丟出例外；沒有 NaN、Infinity、undefined；沒有負的尺寸；
+      每個節點剛好一張卡片，卡片不互相重疊；起始畫面有大小。
 - [ ] **新增圖表時，同一版就要在這支測試加上它和它的極端情況。**
 - [ ] 改過圖表後，要用測試裡最大的資料量在瀏覽器實際看一次（用模擬資料的頁面即可），
       不能只看寫程式時用的資料量。
@@ -1566,7 +1581,7 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 - [ ] 有沒有尺寸是「寬度分到的份額減掉固定值」或「設了最小值」？份額一變小兩者都會出錯：
   負的寬度不會畫，最小值會把最新的記號擠出圖外。
 - [ ] 沒有上限的清單用 `Math.max(...list)`、`Math.min(...list)`，超過約 10 萬筆會丟出例外。
-- [ ] 加進 `tests/test_chart_extremes.py` 了嗎？
+- [ ] 加進 `tests/test_chart_extremes.py`（圖表）或 `tests/test_graph_extremes.py`（關係圖）了嗎？
 
 ## 執行測試
 

@@ -455,6 +455,16 @@ nowhere) while the API, the flag and every unit test were fine. The rule:
 - [ ] All `/api/search*` endpoints answer 401 without a session
 - [ ] Page size clamped, retained hits capped, live searches pruned
 
+### mcp_graylog tools offered by default
+
+- [ ] **Every mcp_graylog tool in `MCPG_DEFAULT` answers a 24-hour question without reading messages page by
+      page** (measure on a throwaway Graylog with ~400,000 messages: time, number of requests, totals vs
+      `/api/search/aggregate`). A tool that pages messages stays in `MCPG_OPTIONAL`
+      (`tests/test_ai.py::test_the_aggregating_mcp_graylog_statistics_tools_are_on_by_default`).
+- [ ] **One mcp_graylog call stops at `MCPG_CALL_SEC`** and frees the shared lock
+      (`tests/test_ai.py::test_one_mcp_graylog_call_is_stopped_at_its_time_limit`).
+- [ ] A new mcp_graylog version: re-measure the opt-in tools before moving any of them.
+
 ### Charts at the sizes a site really has
 
 - [ ] **Every chart the pages draw is fed the edges of real data**
@@ -468,6 +478,12 @@ nowhere) while the API, the flag and every unit test were fine. The rule:
       *The archive timeline was empty at a site with 3,091 days of archives (fixed 1.41.4): a fixed
       0.3 gap made every bar width negative past 2,667 days. The bar sparkline had the same shape:
       a 1-unit floor pushed the newest bars out of the box past about 100 of them.*
+- [ ] **The AI answer graphs (network behaviour, process trees) at their edges**
+      (`tests/test_graph_extremes.py`, the real `ai_graph.js` drawing against a stand-in SVG DOM):
+      one node, one node with 149 children and 149 parents, a chain longer than the page's column
+      limit, cycles, a self-loop, an edge naming a node that is not in the list, counts of 0 and
+      10^15. Each graph: nothing throws, no NaN / Infinity / undefined, no negative size, one card
+      per node and no two cards overlapping, a starting view with a size.
 - [ ] **A new chart = a new entry in that test**, with its own extreme cases, in the same release.
 - [ ] After a chart change, look at it in a browser at the largest size the test draws (a page
       with mocked data is enough), not only at the size the change was written with.
@@ -2051,7 +2067,7 @@ much cheaper than the incident.
   the width? Both break once the share gets small: negative widths are not drawn, a floor pushes
   the newest marks out of the box.
 - [ ] `Math.max(...list)` / `Math.min(...list)` on a list without a cap throws past ~100k items.
-- [ ] Added to `tests/test_chart_extremes.py`?
+- [ ] Added to `tests/test_chart_extremes.py` (charts) or `tests/test_graph_extremes.py` (graphs)?
 
 ## Running Tests
 
