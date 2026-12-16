@@ -993,6 +993,26 @@ failure.
 - [ ] Sign in as a user with fewer permissions: the install preview lists what it could not read as not checked.
 - [ ] A library pack whose rule titles exist on the target cannot be installed, and the reason names them.
 - [ ] **Privacy gate (every release that ships `glogarch/jt_library/`, mandatory)**: `tests/test_pack_privacy_gate.py` runs `contrib/graylog-parsing/src/pack_privacy_gate.py` over every library pack and fails when the gate or its private denylist is missing; it also feeds the gate a probe pack to prove it still catches each kind of finding. Every string counts (titles, widget titles, queries, rule source, stream rules, alerts, descriptions, owner fields): no address outside the documentation ranges, no MAC, e-mail, site domain or URL, no credential, no site, host, account or customer name. (1.41.2: it found a person's account name in the owner field of two published dashboards.)
+- [ ] **Account fields by rule, not by list (mandatory)**: owner / creator_user_id / created_by / last_updated_by /
+      updated_by may hold only `admin` or nothing, in the pack gate, in every published JSON
+      (`tests/test_published_privacy.py`) and in the push gate (refused even with consent). A name list only knows
+      names someone already wrote down; `tests/test_pack_privacy_gate.py::test_an_account_name_nobody_listed_is_caught_too`
+      proves names that are on no list are caught.
+- [ ] **Every published file, not only packs (mandatory)**: `tests/test_published_privacy.py` reads everything under
+      `github/`: no customer or site name from the denylist's customer section, no e-mail except documentation domains
+      and our own addresses, owner fields as above. `contentpack-guard.py preflight` repeats the customer-name check at
+      every push. (1.41.7: a customer name was a search example on the Alerting page and in the CHANGELOG, and a staff
+      member's e-mail was an example in a code comment and a test id in TEST-RESULTS.md.)
+- [ ] **Every query a published pack carries names its field (mandatory)**: `tests/test_pack_queries_field_scoped.py`.
+      A bare word or phrase is searched in every field; past 2,048 fields OpenSearch refuses it and the widget or
+      alert silently does nothing (Graylog shows no notification). Fix the query (`message:"..."`, the parsed
+      field), never OpenSearch's settings. (1.41.7: 84 queries in Proxmox VE and Windows AD; on the log3/log4
+      cluster an alert failed every run for eight days.)
+- [ ] **Re-enabling or fixing a Graylog event definition that has not run for a while**: Graylog catches up every
+      missed window at once and notifies for each. Create a new definition (starts now) or disable notifications
+      first; never just fix the query of a long-failing alert. (2026-12-16: 785 catch-up events in minutes.)
+- [ ] Screenshots and videos cannot be read by these checks: look at every new image for names, addresses and
+      customer data before it is added.
 - [ ] **Library refresh (every release)**: published packs that have a newer revision in contrib are brought up to it in the same release; new packs only with the owner's consent for that pack. For a rebuilt pack: its cases in `contrib/graylog-parsing/src/cases_<slug>.py` pass through `test_new_packs.py` on a throwaway Graylog 7.1 and 7.2 (installed from the JSON, all packs together), every alert fires once its threshold is crossed, `check_dashboard.py` shows 0 errors, and the all-packs isolation test passes in all four modes.
 
 ### Alerting — Graylog event definitions + notifications in bulk (v1.17.0)

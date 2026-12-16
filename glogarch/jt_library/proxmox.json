@@ -1,7 +1,7 @@
 {
   "v": "1",
   "id": "930fe3f6-4d14-54fc-8198-386f26083ded",
-  "rev": 6,
+  "rev": 7,
   "name": "Proxmox VE",
   "summary": "Proxmox VE 管線與主機看板",
   "description": "Proxmox VE 管線與主機看板\n收集方式：Syslog UDP。這個套件不會建立 Input，請自行建立並把 PVE 節點的 syslog 指向它。\n★ 請只把管線接到「只含這種設備記錄」的串流。pve-00-gate 只認領其他套件沒認領的記錄，並寫入 parsed_by=proxmox；其他套件已認領的記錄不會再處理。\nVM 名稱（VMNAME）由 lookup table getpvevmlist 查 VMID 而來，套件不含這個表；沒有這個表時 VMNAME 是空的，其他解析照常。\nPVE 記錄以程序名（pvedaemon、pvescheduler、pveproxy 等）辨識；pve_identify_by_source 另以主機名開頭 host-、pc-pve 或含 -pve 辨識，主機名不同時可依自己的命名修改這條規則。\n",
@@ -342,7 +342,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "\"state changed from 'unknown' => 'fence'\""
+                    "query_string": "message:\"state changed from 'unknown' => 'fence'\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -382,7 +382,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is down\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -732,7 +732,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is down\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -946,7 +946,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is up\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -966,7 +966,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is up\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1137,7 +1137,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "\"state changed from 'unknown' => 'fence'\""
+                    "query_string": "message:\"state changed from 'unknown' => 'fence'\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1236,7 +1236,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is up\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1256,7 +1256,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is down\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1326,7 +1326,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is up\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -1691,7 +1691,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "app:pve AND corosync AND message:\"is down\""
+                    "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -2133,7 +2133,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is down\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -2390,7 +2390,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "\"state changed from 'unknown' => 'fence'\""
+                  "query_string": "message:\"state changed from 'unknown' => 'fence'\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -2424,7 +2424,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is up\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -2564,7 +2564,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is up\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -2999,7 +2999,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is down\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -3793,7 +3793,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "\"state changed from 'unknown' => 'fence'\""
+                  "query_string": "message:\"state changed from 'unknown' => 'fence'\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -3870,7 +3870,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is down\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -4290,7 +4290,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is down\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is down\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -4356,7 +4356,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is up\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -4833,7 +4833,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "app:pve AND corosync AND message:\"is up\""
+                  "query_string": "app:pve AND pve_app:corosync AND message:\"is up\""
                 },
                 "streams": [],
                 "stream_categories": [],

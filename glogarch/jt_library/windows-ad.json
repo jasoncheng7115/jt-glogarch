@@ -1,7 +1,7 @@
 {
   "v": "1",
   "id": "c1ac32e8-863f-5e57-bd56-31a654b67160",
-  "rev": 3,
+  "rev": 4,
   "name": "Windows Active Directory",
   "summary": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警",
   "description": "AD 異動、登入、群組、使用者、電腦、DNS 物件看板與非上班時間告警\n收集方式：GELF（Windows 事件記錄，例如 NXLog）。這個套件不會建立 Input，請自行建立並把來源指向它。\n★ 安裝後必做：把管線接到存放這類記錄的串流。沒有接串流的管線不會處理任何記錄。全新安裝的 Graylog 7 預設先執行管線、後分配串流，這時接在自建串流上的管線不會運作：請到 System → Configurations → Message Processors，把 Stream Rule Processor 移到 Pipeline Processor 前面。\n告警預設不掛通知，事件只會寫進 Graylog；需要通知請自行加上。\n★ 請只把管線接到「只含這種設備記錄」的串流。windows-ad-00-gate 只認領其他套件沒認領的記錄，並寫入 parsed_by=windows-ad；其他套件已認領的記錄不會再處理。\n",
@@ -3205,7 +3205,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3235,7 +3235,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3280,7 +3280,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3327,7 +3327,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3357,7 +3357,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3402,7 +3402,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3443,7 +3443,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3488,7 +3488,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3531,7 +3531,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                    "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3561,7 +3561,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3606,7 +3606,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -3636,7 +3636,7 @@
                   },
                   "query": {
                     "type": "elasticsearch",
-                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                    "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                   },
                   "streams": [],
                   "stream_categories": [],
@@ -7582,7 +7582,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7632,7 +7632,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7672,7 +7672,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7725,7 +7725,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7778,7 +7778,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7831,7 +7831,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7884,7 +7884,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7924,7 +7924,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -7977,7 +7977,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND deleted AND NOT (SubjectUserName:*\"$\" OR SubjectUserName:SYSTEM)"
+                  "query_string": "((EventID:5136 AND AttributeLDAPDisplayName:dNSTombstoned) OR (EventID:5141)) AND ObjectClass:dnsNode AND message:deleted AND NOT (SubjectUserName:/.*[$]/ OR SubjectUserName:SYSTEM)"
                 },
                 "streams": [],
                 "stream_categories": [],
@@ -8030,7 +8030,7 @@
                 },
                 "query": {
                   "type": "elasticsearch",
-                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:*\"$\")"
+                  "query_string": "EventID:5137 AND ObjectClass:dnsNode AND message:created AND NOT (SubjectUserName:SYSTEM OR SubjectUserName:\"-\" OR SubjectUserName:/.*[$]/)"
                 },
                 "streams": [],
                 "stream_categories": [],

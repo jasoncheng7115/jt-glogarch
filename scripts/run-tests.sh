@@ -185,6 +185,14 @@ ${VERSION_CHECK}
 \`\`\`
 EOF
 
+# The results file is published too, and it holds test names and failure output: the same customer-name and
+# e-mail rules as tests/test_published_privacy.py, on the file just written (pytest saw the previous one).
+PRIV_OUT=$(python3 tests/test_published_privacy.py "$RESULT_FILE" 2>&1) || {
+    EXIT_CODE=1; STATUS="❌ FAILED"
+    sed -i "s/^| \*\*Status\*\* | .* |$/| **Status** | ❌ FAILED (personal or customer data in this file) |/" "$RESULT_FILE"
+    echo ""; echo "Published-privacy check of ${RESULT_FILE} FAILED (do not publish it):"; echo "$PRIV_OUT" | head -20
+}
+
 echo ""
 echo "${STATUS}: ${PASSED} ${FAILED:+/ $FAILED} ${SKIPPED:+/ $SKIPPED} ${DURATION}"
 echo "Results written to ${RESULT_FILE}"

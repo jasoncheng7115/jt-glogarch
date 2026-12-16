@@ -7,7 +7,7 @@ name on its own, lookup ...; CamelCase like TargetUserName split first), never a
 sizes or times. Values: `jason`, `jason@corp.example`, `CORP\\jason`, `CORP+jason` (Graylog's
 Windows domain separator), `jason@REALM`, `root(uid=0)`, display names `Jason Cheng`. A search
 term matches a value when it is the value's account part, or a whole word of a display name -
-never the domain (jason does not match alice@example.com) and never a longer word (jason does
+never the domain (jason does not match amy@jason.example) and never a longer word (jason does
 not match jason2)."""
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def term_of(value) -> str:
 
 def matches(term: str, value) -> bool:
     """`jason` matches jason, jason@corp, CORP\\jason, jason.cheng (first part of a login) and a display
-    name with the word Jason; not jason2, not alice@example.com, not bounce+x-jason (mail-generated)."""
+    name with the word Jason; not jason2, not amy@jason.example, not bounce+x-jason (mail-generated)."""
     t = str(term or "").strip().lower()
     if len(t) < 2:
         return False

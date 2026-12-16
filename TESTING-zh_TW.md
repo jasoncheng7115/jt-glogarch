@@ -775,6 +775,21 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
 - [ ] 把有串流的公開套件分別裝到全新的 Graylog 7（預設 Message Processors 順序）和 Stream Rule Processor 在前的 Graylog：兩種都會解析，其他來源的記錄不會被加上它的欄位。
 - [ ] 看板預覽：分頁選擇在滑鼠停住和選取時，兩種主題都看得清楚；圓餅圖和環圈圖的圖例在圖的下方。
 - [ ] **隱私關卡（每次發版只要有帶 `glogarch/jt_library/` 就必做）**：`tests/test_pack_privacy_gate.py` 對套件庫每一包執行 `contrib/graylog-parsing/src/pack_privacy_gate.py`，找不到關卡或不公開的拒絕清單就失敗；另餵一個探測套件，確認每一類都還抓得到。所有字串都算（標題、widget 標題、查詢、規則原始碼、串流規則、告警、說明、owner 欄位）：不能有文件用網段以外的位址、MAC、e-mail、站台網域或 URL、憑證，以及站台、主機、帳號、客戶名稱。（1.41.2：在兩個已公開看板的 owner 欄位抓到個人帳號名稱。）
+- [ ] **帳號欄位用規則檢查，不靠名單（必做）**：owner、creator_user_id、created_by、last_updated_by、updated_by
+      只能是 `admin` 或空白。套件關卡、所有公開的 JSON（`tests/test_published_privacy.py`）、推送閘門（有同意也拒絕）
+      三處都檢查。名單只認得已經寫下的名字；
+      `tests/test_pack_privacy_gate.py::test_an_account_name_nobody_listed_is_caught_too` 證明名單上沒有的名字也抓得到。
+- [ ] **所有公開檔案都要查，不只套件（必做）**：`tests/test_published_privacy.py` 讀 `github/` 底下所有檔案：
+      不能有拒絕清單「客戶與案場」段的名稱；e-mail 只能是文件用網域和我們自己的地址；owner 欄位同上。
+      `contentpack-guard.py preflight` 每次推送前再查一次客戶名稱。（1.41.7：告警管理頁的搜尋範例和 CHANGELOG
+      出現客戶名稱，程式註解的範例和 TEST-RESULTS.md 的測試名稱出現員工 e-mail。）
+- [ ] **已公開套件的每個查詢都要指定欄位（必做）**：`tests/test_pack_queries_field_scoped.py`。沒有指定欄位的詞或片語
+      會在所有欄位中搜尋；欄位超過 2,048 個時 OpenSearch 會拒絕，元件或告警無聲無息地失效（Graylog 不會顯示通知）。
+      要修的是查詢（`message:"..."`、解析出的欄位），不是 OpenSearch 設定。（1.41.7：Proxmox VE 與 Windows AD
+      共 84 個查詢；log3/log4 叢集上一條告警連續八天每次執行都失敗。）
+- [ ] **重新啟用或修好一條很久沒成功執行的 Graylog 告警時**：Graylog 會一次補跑所有漏掉的時段，每段都發通知。
+      要改建一條新的定義（從現在開始），或先關掉通知；不能只改壞掉的告警的查詢就放著。（2026-12-16：幾分鐘內補出 785 個事件。）
+- [ ] 截圖和影片這些檢查讀不到：每張新圖加入前都要親自看過，確認沒有人名、位址和客戶資料。
 - [ ] **套件庫更新（每次發版）**：contrib 有較新修訂版的已公開套件，在同一次發版一起更新；新套件要 owner 對那個套件同意才放。重新建置的套件：`contrib/graylog-parsing/src/cases_<slug>.py` 的案例在拋棄式 Graylog 7.1 與 7.2（從 JSON 安裝、所有套件一起裝）用 `test_new_packs.py` 全數通過，每條告警超過門檻都會觸發，`check_dashboard.py` 0 錯誤，全套件隔離測試四種組合都通過。
 - [ ] 以權限較少的帳號登入：安裝預覽會把無權讀取的項目列為未檢查。
 - [ ] 規則標題已存在於目標的套件無法安裝，且原因會列出這些標題。

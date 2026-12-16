@@ -2,6 +2,18 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.7] - 2026-12-16
+
+### Fixed
+- **Two library content packs had dashboard queries that fail on a Graylog with many fields.** A word with no field is searched in every field, and OpenSearch refuses that once an index has more than 2,048 fields, so those widgets drew nothing. Proxmox VE rev 7: the corosync link widgets now search `pve_app:corosync`, and the fencing widget searches the message field. Windows Active Directory rev 4: the DNS record created / deleted widgets search the message field, and the machine-account exclusion is written as `SubjectUserName:/.*[$]/`; before, it excluded every event that had a SubjectUserName, so those widgets were always empty. Only these queries changed. The Windows AD queries were checked for syntax but not against live domain-controller data.
+- **AI chat: a searched word that was found in no field is now searched in the message field**, never as a bare word, in its "Open in Graylog" link, its alert and the case evidence query.
+
+### Changed
+- The search help on the Alerting page uses a neutral example.
+
+### Tests
+- **Personal and customer data is checked in every published file, not only in content packs.** Before each release a test reads the whole published tree: no customer or site name, no e-mail address except documentation domains and the project's own, and in every JSON file the owner and creator fields may hold only the stock `admin` account or nothing. The owner-field rule also applies in the content pack check and when pushing, so an account name that no list knows is still caught. The same customer-name check runs before every push.
+
 ## [1.41.6] - 2026-12-16
 
 ### Changed
@@ -892,7 +904,7 @@ All notable changes to jt-glogarch will be documented in this file.
   - **Find them**: quick filters (enabled with no notification, no notification,
     pointing at a deleted notification, enabled, disabled, never matched, no match in 90
     days, high priority), title-tag chips read from the naming people already use
-    (`[CheckPoint] [HQ] …`, `CubeCOS - …`), and a search box where spaces mean
+    (`[CheckPoint] [Site-A] …`, `CubeCOS - …`), and a search box where spaces mean
     AND: `checkpoint -test notif:Zulip -notif:Email tag:F5 prio:3 state:disabled`,
     `"exact phrase"`, `notif:none`. Filters live in the URL.
   - **Select them**: per row, shift-click for a range, the page, or every

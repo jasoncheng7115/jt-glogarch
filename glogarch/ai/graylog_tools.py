@@ -333,7 +333,9 @@ def call_search(c: dict, with_streams: bool = True) -> str | None:
         if found:
             q = found[0] if len(found) == 1 else "(" + ") OR (".join(found) + ")"
         else:
-            q = _rewritten(c, and_(q, _quote(word.strip())))
+            # never a bare word: a word with no field is searched in every field, which a Graylog with
+            # more than 2,048 fields refuses (the log3/log4 cluster has 3,454); the message is where it is sought
+            q = _rewritten(c, and_(q, "message:" + _quote(word.strip())))
     return narrow(c, q) if with_streams else q
 
 
