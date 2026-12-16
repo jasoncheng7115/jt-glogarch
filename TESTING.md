@@ -455,12 +455,22 @@ nowhere) while the API, the flag and every unit test were fine. The rule:
 - [ ] All `/api/search*` endpoints answer 401 without a session
 - [ ] Page size clamped, retained hits capped, live searches pruned
 
-### Archive timeline (Archives page)
+### Charts at the sizes a site really has
 
-- [ ] **Every day is drawn, however long the span** — a timeline of 30, 365, 2,666, 3,091 and
-      4,000 days gives every day a bar of positive width inside the view
-      (`tests/test_archive_timeline_long_span.py`, runs the real `app.js` in node). From about
-      2,667 days (7.3 years) a fixed gap made every width negative and the timeline was empty.
+- [ ] **Every chart the pages draw is fed the edges of real data**
+      (`tests/test_chart_extremes.py`, runs the real drawing code of `app.js`, `overview.js`,
+      `ai_export.js` in node): one point, all zero, values up to 10^15, the same instant on every
+      row, the longest span a site can have (the archive timeline up to 20,500 days, i.e. an archive
+      dated 1970), the most points a chart takes. Each drawing: no NaN / Infinity / undefined in an
+      attribute, no negative width / height / radius, one mark per data point, every mark inside the
+      drawing, nothing throws. Covered: dashboard sparklines (line and bars), archive timeline,
+      System Logs operations per day, security overview, AI answer timelines (span / events / series).
+      *The archive timeline was empty at a site with 3,091 days of archives (fixed 1.41.4): a fixed
+      0.3 gap made every bar width negative past 2,667 days. The bar sparkline had the same shape:
+      a 1-unit floor pushed the newest bars out of the box past about 100 of them.*
+- [ ] **A new chart = a new entry in that test**, with its own extreme cases, in the same release.
+- [ ] After a chart change, look at it in a browser at the largest size the test draws (a page
+      with mocked data is enough), not only at the size the change was written with.
 
 ### Record search (Archives page)
 
@@ -1875,7 +1885,7 @@ a config default, the scheduler, or any code that reinterprets stored state.
 
 Every item below has actually shipped as a bug in this project — the incident is
 cited so the check is concrete rather than abstract. Walk this list for any
-change to export, import, de-duplication, storage or progress reporting. It is
+change to export, import, de-duplication, storage, progress reporting or a chart. It is
 much cheaper than the incident.
 
 ### 1. Scale — does the cost grow with the DATA, or with the WORK?
@@ -2030,6 +2040,18 @@ much cheaper than the incident.
   is not testing the feature.
 - [ ] Does the test clean up after itself? Leftover state changes the next run's
   code path — and hid a first-import bug for several releases.
+
+### 10. Charts and drawings
+
+- [ ] Is the chart drawn with the LARGEST data a site can have, not the size it was written with?
+  Years of days, thousands of points, one point, all zero, huge values, identical timestamps.
+  *A fixed gap per bar went negative past 2,667 days and the archive timeline stayed empty at a
+  site with eight years of archives (1.41.4).*
+- [ ] Does any size come from a fixed constant subtracted from, or a floor imposed on, a share of
+  the width? Both break once the share gets small: negative widths are not drawn, a floor pushes
+  the newest marks out of the box.
+- [ ] `Math.max(...list)` / `Math.min(...list)` on a list without a cap throws past ~100k items.
+- [ ] Added to `tests/test_chart_extremes.py`?
 
 ## Running Tests
 

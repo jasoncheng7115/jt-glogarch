@@ -335,17 +335,19 @@ function buildSparkSVG(data, color, unit, fromMin) {
 // Small bars (jobs per hour, integrity checks): `ok` in the card's colour, `failed` stacked on top in red.
 function buildSparkBars(items, color, title) {
     if (!items || !items.length) return '';
-    const w = 200, h = 50, n = items.length, gap = n > 30 ? 1 : 2;
-    const bw = Math.max(1, (w - gap * (n - 1)) / n);
+    // the gap shrinks with the count and no bar is widened past its share: a 1-unit floor
+    // pushed the newest bars out of the 200-unit box from about 100 of them
+    const w = 200, h = 50, n = items.length, gap = n > 100 ? 0 : n > 30 ? 1 : 2;
+    const bw = (w - gap * (n - 1)) / n;
     const max = Math.max(...items.map(x => (x.ok || 0) + (x.failed || 0)), 1);
     return `<svg class="sparkline-svg spark-bars" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">` + items.map((x, i) => {
-        const ok = x.ok || 0, bad = x.failed || 0, x0 = (i * (bw + gap)).toFixed(1);
+        const ok = x.ok || 0, bad = x.failed || 0, x0 = (i * (bw + gap)).toFixed(2);
         const hOk = ok / max * h * 0.9, hBad = bad / max * h * 0.9;
-        const base = (ok + bad) ? '' : `<rect x="${x0}" y="${h - 1}" width="${bw.toFixed(1)}" height="1" fill="${color}" opacity="0.35"/>`;
+        const base = (ok + bad) ? '' : `<rect x="${x0}" y="${h - 1}" width="${bw.toFixed(2)}" height="1" fill="${color}" opacity="0.35"/>`;
         return `<g><title>${esc(title(x))}</title>${base}`
-            + (ok ? `<rect x="${x0}" y="${(h - hOk).toFixed(1)}" width="${bw.toFixed(1)}" height="${hOk.toFixed(1)}" fill="${color}" opacity="0.75"/>` : '')
-            + (bad ? `<rect x="${x0}" y="${(h - hOk - hBad).toFixed(1)}" width="${bw.toFixed(1)}" height="${hBad.toFixed(1)}" fill="#e53935"/>` : '')
-            + `<rect x="${x0}" y="0" width="${bw.toFixed(1)}" height="${h}" fill="transparent"/></g>`;
+            + (ok ? `<rect x="${x0}" y="${(h - hOk).toFixed(1)}" width="${bw.toFixed(2)}" height="${hOk.toFixed(1)}" fill="${color}" opacity="0.75"/>` : '')
+            + (bad ? `<rect x="${x0}" y="${(h - hOk - hBad).toFixed(1)}" width="${bw.toFixed(2)}" height="${hBad.toFixed(1)}" fill="#e53935"/>` : '')
+            + `<rect x="${x0}" y="0" width="${bw.toFixed(2)}" height="${h}" fill="transparent"/></g>`;
     }).join('') + '</svg>';
 }
 

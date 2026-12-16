@@ -2,6 +2,14 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.5] - 2026-12-16
+
+### Fixed
+- **Bar sparklines on the dashboard no longer push their newest bars out of the card** past about 100 bars. Each bar was at least one unit wide, so a long series ran past the drawing's right edge. The gap between bars now shrinks with the count, and no bar is wider than its share. The cards draw 24 and 20 bars today, so nothing showed yet.
+
+### Tests
+- Every chart the pages draw is now tested with the edges of real data: one point, all zero, very large values, identical times, the longest span a site can have (20,500 days), and the most points a chart takes. Each drawing must have no invalid coordinate, no negative size, one mark per data point and every mark inside it. Covered: dashboard sparklines, the archive timeline, System Logs operations per day, the security overview and the AI answer timelines. The test checklist gains a section and a design-review item for charts.
+
 ## [1.41.4] - 2026-12-16
 
 ### Added
