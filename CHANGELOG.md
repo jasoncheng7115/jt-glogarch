@@ -2,6 +2,15 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.41.8] - 2026-12-17
+
+### Added
+- **Samba file server auditing joins the content pack library (rev 4).** It parses the three kinds of Samba audit records (file operations from `vfs_full_audit`, logins, share-level refusals) into fields and ships a dashboard with seven tabs and eleven alerts. New in rev 4:
+  - **Mass copying**: reading (`pread_send`, with the path) and copying inside the same server (`offload_read_send`, the way Windows Explorer and macOS Finder copy within one server; one record per file, Samba records no path). Alerts for mass reading, mass reading outside business hours and mass server-side copying count distinct files per account. These two operations have to be added to `full_audit:success`; the pack's guide says how and what volume to expect.
+  - **Signs of ransomware encryption**: files renamed or written with a common ransomware extension, and "how to decrypt" notes. One alert fires on the first such file; others cover mass renaming and mass writing.
+  - **Business hours** (08:00 to 18:00 Taipei time, Monday to Friday) are now worked out by the pack itself. In rev 3 the alert for mass deletion outside business hours read a field the pack never set, so it never fired.
+  - Measured with Samba 4.22.11; every alert was triggered on a test Graylog 7.2.3, and the pack was installed next to all other library packs without either side changing the other's records.
+
 ## [1.41.7] - 2026-12-16
 
 ### Fixed

@@ -797,5 +797,64 @@
       "zh-TW": "GELF（Windows 事件記錄）",
       "ja": "GELF（Windows イベントログ）"
     }
+  },
+  "da7a02aa-4c65-4cad-8ee3-99ee71fa2c2a": {
+    "summary": {
+      "en": "Audits a Linux Samba file server: file operations, logins and share-level refusals, with a dashboard of seven tabs and eleven alerts, including mass copying, mass deletion and signs of ransomware encryption.",
+      "zh-TW": "稽核 Linux 上的 Samba 檔案伺服器：檔案操作、登入與分享層拒絕。看板 7 個分頁，附 11 條告警，包括大量複製、大量刪除與勒索加密跡象。",
+      "ja": "Linux の Samba ファイルサーバーを監査します。ファイル操作、ログイン、共有レベルの拒否を記録します。7 タブのダッシュボードと 11 のアラートがあり、大量コピー、大量削除、ランサムウェアによる暗号化の兆候も検知します。"
+    },
+    "collect": {
+      "en": "Syslog over UDP, with vfs_full_audit and “logging = syslog@3 file” in smb.conf",
+      "zh-TW": "Syslog UDP，smb.conf 要設定 vfs_full_audit 與「logging = syslog@3 file」",
+      "ja": "Syslog UDP（smb.conf に vfs_full_audit と「logging = syslog@3 file」を設定）"
+    },
+    "verify": "_exists_:smb_parsed",
+    "notes": {
+      "en": [
+        "Mass copying needs two more operations in full_audit:success: pread_send (reading: copying out, downloading, opening; with the path) and offload_read_send (copying inside the same server, as Windows Explorer and macOS Finder do; one record per file, without the path). Measured on Samba 4.22.11: a 20 KB file is 1 record, a 10 MB file 2. Mass writing needs pwrite_send. Do not add openat: it is written for every folder listing.",
+        "Business hours are 08:00 to 18:00 Taipei time, Monday to Friday (rules smb-53-hour and smb-54-off-hours). Change those two rules for another time zone or schedule. Backup software, virus scans and search indexing also read many files: exclude their accounts in the alert query with AND NOT user_name:<account>.",
+        "full_audit:prefix should be %u|%I|%m|%S. Without %m (%u|%I|%S) records still parse, but the client computer name is missing.",
+        "A wrong operation name in full_audit makes every connection to the share fail. Samba 4.22 uses mkdirat, renameat and unlinkat, not mkdir, rename and unlink. Try the settings on a test share and connect with smbclient first.",
+        "An attempt to delete or open a file without permission leaves no record: Samba refuses it before the audit layer. Covering that needs auditd on the file system.",
+        "Each record is handled by one pack only: this pack's gate rule (*-00-gate) writes parsed_by with the pack's name, and a record another pack claimed first is left alone. Search parsed_by:<name> to see what a pack handled."
+      ],
+      "zh-TW": [
+        "大量複製偵測要在 full_audit:success 再加兩個操作：pread_send（讀取：複製出去、下載、開檔，帶路徑）與 offload_read_send（同一台伺服器內的複製，Windows 檔案總管、macOS Finder 會這樣做；每個檔案 1 筆，沒有路徑）。Samba 4.22.11 實測：20 KB 的檔案 1 筆，10 MB 的檔案 2 筆。大量寫入要加 pwrite_send。不要加 openat：每次瀏覽目錄都會記。",
+        "上班時間以台北時間 08:00 到 18:00、週一到週五計（規則 smb-53-hour、smb-54-off-hours），其他時區或班表要改這兩條規則。備份軟體、防毒掃描、搜尋索引也會大量讀取，可在告警查詢加上 AND NOT user_name:<帳號> 排除。",
+        "full_audit:prefix 建議設為 %u|%I|%m|%S。少了 %m（%u|%I|%S）也能解析，只是沒有用戶端電腦名稱。",
+        "full_audit 只要有一個操作名稱寫錯，該分享的所有連線都會失敗。Samba 4.22 用的是 mkdirat、renameat、unlinkat，不是 mkdir、rename、unlink。請先在測試分享套用，並用 smbclient 實際連線確認。",
+        "沒有權限卻想刪除或開啟檔案的動作不會留下任何記錄，因為 Samba 在稽核層之前就拒絕了。要涵蓋這部分需要在檔案系統層使用 auditd。",
+        "每筆記錄只會被一個套件處理：本套件的閘門規則（*-00-gate）會寫入 parsed_by＝套件名稱，其他套件先認領的記錄不會再處理。可用 parsed_by:<名稱> 查某個套件處理了哪些記錄。"
+      ],
+      "ja": [
+        "大量コピーの検知には full_audit:success に 2 つの操作を追加します。pread_send（読み取り：コピー、ダウンロード、オープン。パス付き）と offload_read_send（同じサーバー内でのコピー。Windows エクスプローラーや macOS Finder が使います。ファイルごとに 1 件、パスなし）です。Samba 4.22.11 で実測したところ、20 KB のファイルは 1 件、10 MB のファイルは 2 件でした。大量書き込みには pwrite_send が必要です。openat は追加しないでください。フォルダーを表示するたびに記録されます。",
+        "業務時間は台北時間の月曜から金曜、08:00 から 18:00 です（ルール smb-53-hour、smb-54-off-hours）。別のタイムゾーンや勤務時間にはこの 2 つのルールを変更してください。バックアップソフト、ウイルススキャン、検索インデックスも大量に読み取ります。アラートのクエリに AND NOT user_name:<アカウント> を加えて除外できます。",
+        "full_audit:prefix は %u|%I|%m|%S をお勧めします。%m がない（%u|%I|%S）場合も解析できますが、クライアントのコンピューター名は記録されません。",
+        "full_audit の操作名を 1 つでも間違えると、その共有への接続がすべて失敗します。Samba 4.22 では mkdir、rename、unlink ではなく mkdirat、renameat、unlinkat を使います。先にテスト用の共有で設定し、smbclient で接続を確認してください。",
+        "権限のないファイルの削除やオープンの試みは記録されません。Samba が監査層より前で拒否するためです。記録するにはファイルシステムレベルの auditd が必要です。",
+        "各レコードは 1 つのパックだけが処理します。このパックのゲートルール（*-00-gate）が parsed_by にパック名を書き込み、他のパックが先に取得したレコードは処理しません。parsed_by:<名前> で検索すると、そのパックが処理したレコードを確認できます。"
+      ]
+    },
+    "upgrade": {
+      "en": [
+        "Revision 4 adds the tabs Mass copying and Signs of ransomware encryption and six alerts (mass reading, mass reading outside business hours, mass server-side copying, suspected ransomware encryption, mass renaming, mass writing). It also fixes the revision 3 alert for mass deletion outside business hours, which never fired: the field it reads was not set by revision 3. Uninstall revision 3 first; changed thresholds and attached notifications are removed with it.",
+        "Revision 3 fixes records that stayed in the default stream with only a few Samba fields, which happened when another pack connected to the default stream (the firewall pack, for example) took the “host program:” prefix off the message first. Records already stored are not parsed again.",
+        "The pipeline is now connected to the default stream only and puts the records into Samba (File Server) itself. Do not connect it to that stream again, or every record is parsed twice.",
+        "This revision adds the gate rule that claims records (parsed_by). Uninstall the previous revision first; rules you edited (host names in a gate, for example) have to be edited again."
+      ],
+      "zh-TW": [
+        "修訂版 4 新增「大量複製偵測」「勒索加密跡象」兩個分頁與 6 條告警（大量讀取、非上班時間大量讀取、伺服器端大量複製、疑似勒索加密、大量改名、大量寫入），並修正修訂版 3 的「非上班時間大量刪除」：它查的欄位修訂版 3 沒有產生，所以從未觸發。請先解除安裝修訂版 3；改過的門檻與掛上的通知會一起刪除。",
+        "修訂版 3 修正的是：同樣接在預設串流的其他套件（例如防火牆套件）先把訊息開頭的「主機 程式:」拿掉時，記錄只留在預設串流、只有少數幾個 Samba 欄位。已經寫入的記錄不會重新解析。",
+        "管線現在只接預設串流，由它自己把記錄分進 Samba (File Server)。不要再把管線接到那個串流，否則每筆記錄會解析兩次。",
+        "此修訂版加上認領記錄的閘門規則（parsed_by）。請先解除安裝前一版；您改過的規則（例如閘門裡的主機名）要重新修改。"
+      ],
+      "ja": [
+        "リビジョン 4 では「大量コピーの検知」「ランサムウェア暗号化の兆候」の 2 タブと 6 つのアラート（大量読み取り、業務時間外の大量読み取り、サーバー側での大量コピー、ランサムウェア暗号化の疑い、大量の名前変更、大量書き込み）を追加しました。リビジョン 3 の「業務時間外の大量削除」も修正しています。参照するフィールドをリビジョン 3 が設定していなかったため、一度も発報していませんでした。先にリビジョン 3 をアンインストールしてください。変更したしきい値や設定した通知も一緒に削除されます。",
+        "リビジョン 3 では、デフォルトストリームに接続された別のパック（ファイアウォールのパックなど）が先にメッセージ先頭の「ホスト プログラム:」を取り除いた場合に、レコードがデフォルトストリームに残り、Samba のフィールドが少ししか付かなかった問題を修正しています。保存済みのレコードは再解析されません。",
+        "パイプラインはデフォルトストリームにのみ接続し、レコードを自分で Samba (File Server) に振り分けます。そのストリームに再接続しないでください。接続するとすべてのレコードが 2 回解析されます。",
+        "このリビジョンでは、レコードを取得するゲートルール（parsed_by）を追加しています。先に前のリビジョンをアンインストールしてください。変更したルール（ゲート内のホスト名など）は再度変更が必要です。"
+      ]
+    }
   }
 }
