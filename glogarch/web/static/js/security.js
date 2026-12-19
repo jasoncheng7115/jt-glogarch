@@ -226,8 +226,8 @@ function secRow(i) {
     const by = i.status_by ? `<div class="text-muted fs-08">${esc(i.status_by)}</div>` : '';
     return `<tr class="sec-row sec-row-${esc(i.severity)}">
         <td class="sec-sev-cell">${secSevBadge(i.severity)}</td>
-        <td class="sec-det"><span class="sec-det-name">${esc(secDetTitle(i.detector, i.detector_title))}</span>${secAttackChips(i.attack)}</td>
-        <td class="sec-entity"><code>${esc(i.entity)}</code>${ext}${isNew}${assetTag(i.asset)}${typeof ipamTag === 'function' ? ipamTag((i.metrics || {}).ipam) : ''}${typeof personTag === 'function' ? personTag((i.metrics || {}).person) : ''}${tiTags(i.threat_intel)}<div class="text-muted fs-08">${esc(i.entity_field)}</div>${(i.cases || []).map(c => `<button type="button" class="case-badge" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}">${icon('log', 12)} #${esc(String(c.id))} ${esc(t('case_st_' + c.status))}</button>`).join('')}</td>
+        <td class="sec-det"><button type="button" class="sec-det-name sec-filter-link" data-act="secFilterBy" data-args="${esc(JSON.stringify(['detector', i.detector]))}" title="${esc(t('sec_filter_det'))}">${esc(secDetTitle(i.detector, i.detector_title))}</button>${secAttackChips(i.attack)}</td>
+        <td class="sec-entity"><button type="button" class="sec-filter-link" data-act="secFilterBy" data-args="${esc(JSON.stringify(['q', i.entity]))}" title="${esc(t('sec_filter_ent'))}"><code>${esc(i.entity)}</code></button>${ext}${isNew}${assetTag(i.asset)}${typeof ipamTag === 'function' ? ipamTag((i.metrics || {}).ipam) : ''}${typeof personTag === 'function' ? personTag((i.metrics || {}).person) : ''}${tiTags(i.threat_intel)}<div class="text-muted fs-08">${esc(i.entity_field)}</div>${(i.cases || []).map(c => `<button type="button" class="case-badge" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}">${icon('log', 12)} #${esc(String(c.id))} ${esc(t('case_st_' + c.status))}</button>`).join('')}</td>
         <td>${secStats(i.metrics)}<div class="text-muted fs-08">${esc(t('sec_peak').replace('{n}', formatNumber(i.peak_count)))} · ${esc(t('sec_runs').replace('{n}', formatNumber(i.runs)))}</div></td>
         <td>${secDT(i.first_seen)}</td>
         <td>${secDT(i.last_seen)}${secGone(i)}</td>
@@ -251,6 +251,22 @@ function _secFilters() {
     const v = id => (document.getElementById(id) || {}).value || '';
     return {status: v('sec-f-status'), severity: v('sec-f-severity'), detector: v('sec-f-detector'),
             days: v('sec-f-days'), q: v('sec-f-q').trim()};
+}
+
+// a detection or a source/target in the table becomes the list's filter (shown in the filter bar,
+// where it can be changed or cleared like one picked there)
+function secFilterBy(kind, value) {
+    const id = kind === 'detector' ? 'sec-f-detector' : 'sec-f-q';
+    const el = document.getElementById(id);
+    if (!el || value == null) return;
+    if (kind === 'detector' && !Array.from(el.options).some(o => o.value === value)) {
+        el.insertAdjacentHTML('beforeend', `<option value="${esc(value)}">${esc(secDetTitle(value, (_sec.rows && Object.values(_sec.rows).find(r => r.detector === value) || {}).detector_title))}</option>`);
+    }
+    el.value = String(value);
+    clearTimeout(_sec.searchTimer);
+    secLoad();
+    const bar = document.getElementById('sec-f-q');
+    if (bar) bar.scrollIntoView({block: 'nearest', behavior: 'smooth'});
 }
 
 function secSearch() {

@@ -511,8 +511,9 @@ ai:
 `web.allowed_graylog_roles` 檢查 token 的角色，並以 `X-Graylog-Server` 標頭選擇伺服器（未指定則用預設伺服器）；
 每個 token 每分鐘 120 次請求。不論來自智慧問答或 MCP，每次工具呼叫都以 `ai_tool_call` 記入稽核。
 對話只保存問題、答案和用到的工具名稱，不保存工具查回的資料。mcp_graylog 的兩個除錯工具、大量匯出工具和內容套件
-詳細資料一律不開放；`find_silent_sources` 最多回溯 31 天。`get_log_statistics`、`analyze_error_patterns` 與
-`get_log_level_analysis` 只有列在 `mcp_graylog_tools` 裡才開放（每次呼叫會拉取記錄長達兩分鐘，在 7.2.2 實測）。
+詳細資料一律不開放；`find_silent_sources` 最多回溯 31 天。`get_log_statistics`、`get_log_level_analysis` 與
+`analyze_error_patterns` 預設開放：它們用彙總查詢計算整段時間的筆數，不逐筆讀取記錄。先前已儲存的
+`mcp_graylog_tools` 清單維持原樣，所以新加入預設的工具，在這類站台要勾選後才會提供。
 查詢只有 `*` 或 `*:*` 時，送給 mcp_graylog 的是空白查詢；其他以萬用字元開頭的查詢一律拒絕。
 
 資安事件的 AI 分析（`analysis_enabled`）使用偵測所用的伺服器連線讀取 Graylog，以針對該事件的固定查詢（最多該事件

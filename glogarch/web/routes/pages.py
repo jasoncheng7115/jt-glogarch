@@ -447,6 +447,16 @@ def packs_page(request: Request):
     return _render("index.html", request, {"page": "packs"})
 
 
+@router.get("/cluster-ops", response_class=HTMLResponse)
+def cluster_ops_page(request: Request):
+    """Cluster Ops: Graylog write failures, their senders, field type conflicts (added 1.42)."""
+    if _is_unconfigured(request):
+        return RedirectResponse(url="/setup", status_code=303)
+    if not _is_logged_in(request):
+        return _to_login(request)
+    return _render("index.html", request, {"page": "cluster-ops"})
+
+
 @router.get("/alerting", response_class=HTMLResponse)
 def alerting_page(request: Request):
     """Graylog event definitions + notifications, managed in bulk."""

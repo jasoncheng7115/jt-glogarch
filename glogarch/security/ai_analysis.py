@@ -32,6 +32,7 @@ from glogarch.ai.chat import LANG_NAMES, data_block, language_rule
 from glogarch.ai.graylog_tools import Ctx, _count, _sample, _top_values
 from glogarch.security.fieldmap import FieldMap
 from glogarch.security.attack import techniques_for
+from glogarch.security.detectors import silent_baseline
 from glogarch.security.risk import match_asset
 from glogarch.security.threat_intel import describe, matcher_for
 from glogarch.security.engine import EMPTY, lucene_quote
@@ -133,6 +134,10 @@ def incident_window(inc: dict, window_minutes: int) -> tuple[datetime, datetime]
     most the last MAX_WINDOW_HOURS of it (an incident can stay open for days)."""
     last = parse_db_ts(inc.get("last_seen")) or datetime.utcnow()
     first = parse_db_ts(inc.get("first_seen")) or last
+    if inc.get("detector") == "source_silent":
+        # it sent nothing after `first`: the evidence is what it sent before it went quiet
+        b_from, b_to = silent_baseline(first)
+        return b_from.replace(tzinfo=timezone.utc), (b_to + timedelta(minutes=1)).replace(tzinfo=timezone.utc)
     t_to = last + timedelta(minutes=1)
     t_from = max(first - timedelta(minutes=int(window_minutes)), t_to - timedelta(hours=MAX_WINDOW_HOURS))
     return t_from.replace(tzinfo=timezone.utc), t_to.replace(tzinfo=timezone.utc)

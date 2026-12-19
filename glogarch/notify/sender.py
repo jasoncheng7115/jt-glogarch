@@ -617,6 +617,20 @@ _MSG = {
         "sec_dg_runs": "Analysis runs: {ok} ok, {partial} partial, {error} failed, {skipped} skipped",
         "sec_dg_attack": "ATT&CK techniques watched: {w} of {t}",
         "sec_dg_sep": ", ", "sec_dg_item": "{name} ({n})",
+        "ops_src_title": "⚠️ Graylog rejected values of field {field}",
+        "ops_src_body": ("Server {server}: {n} message(s) were not stored: field {field} is typed {ftype} "
+                         "in the current index and these values do not fit it."),
+        "ops_src_line": "Sent by: {who} ({conf})",
+        "ops_src_unknown": "Sender: could not be determined from the messages that did get in",
+        "ops_src_value": "Rejected value: {value}",
+        "ops_src_setter": "Typed {ftype} by values from: {who}",
+        "ops_conf_certain": "same value seen", "ops_conf_likely": "likely",
+        "ops_digest_title": "Graylog write failures on {day}",
+        "ops_digest_body": "Server {server}: {n} message(s) were not stored on {day}.",
+        "ops_digest_field": "{field} ({ftype}): {n}",
+        "ops_digest_kind_field_limit": "Too many fields in the index: {n}",
+        "ops_digest_kind_node_unavailable": "OpenSearch node unavailable: {n}",
+        "ops_digest_kind_other": "Other errors: {n}",
         "sec_failing_title": "❌ Security analysis is not running",
         "sec_failing_body": ("The last {n} runs on server {server} failed, so no incidents are being detected.\n"
                              "Last error: {error}"),
@@ -737,6 +751,20 @@ _MSG = {
         "sec_dg_runs": "分析執行：成功 {ok}、部分成功 {partial}、失敗 {error}、略過 {skipped}",
         "sec_dg_attack": "監看中的 ATT&CK 技術：{t} 項中 {w} 項",
         "sec_dg_sep": "、", "sec_dg_item": "{name}（{n}）",
+        "ops_src_title": "⚠️ Graylog 拒收欄位 {field} 的值",
+        "ops_src_body": ("伺服器 {server}：有 {n} 則訊息沒有寫進去。欄位 {field} 在目前的索引是 {ftype} 型別，"
+                         "這些值不符合。"),
+        "ops_src_line": "送來的來源：{who}（{conf}）",
+        "ops_src_unknown": "送來的來源：從已寫入的訊息判斷不出來",
+        "ops_src_value": "被拒收的值：{value}",
+        "ops_src_setter": "型別 {ftype} 是由這些來源的值決定：{who}",
+        "ops_conf_certain": "看到相同的值", "ops_conf_likely": "高度可能",
+        "ops_digest_title": "Graylog {day} 的寫入失敗",
+        "ops_digest_body": "伺服器 {server}：{day} 共有 {n} 則訊息沒有寫進去。",
+        "ops_digest_field": "{field}（{ftype}）：{n} 則",
+        "ops_digest_kind_field_limit": "索引欄位數超過上限：{n} 則",
+        "ops_digest_kind_node_unavailable": "OpenSearch 節點無法使用：{n} 則",
+        "ops_digest_kind_other": "其他錯誤：{n} 則",
         "sec_failing_title": "❌ 資安事件分析沒有在運作",
         "sec_failing_body": ("伺服器 {server} 最近 {n} 次分析都失敗，目前沒有在偵測資安事件。\n"
                              "最後的錯誤：{error}"),
@@ -859,6 +887,20 @@ _MSG = {
         "sec_dg_runs": "分析の実行：成功 {ok}、一部成功 {partial}、失敗 {error}、スキップ {skipped}",
         "sec_dg_attack": "監視中の ATT&CK 手法：{t} 件中 {w} 件",
         "sec_dg_sep": "、", "sec_dg_item": "{name}（{n}）",
+        "ops_src_title": "⚠️ Graylog がフィールド {field} の値を拒否しました",
+        "ops_src_body": ("サーバー {server}：{n} 件のメッセージが保存されませんでした。フィールド {field} は現在のインデックスで "
+                         "{ftype} 型のため、これらの値は入りません。"),
+        "ops_src_line": "送信元：{who}（{conf}）",
+        "ops_src_unknown": "送信元：保存されたメッセージからは特定できません",
+        "ops_src_value": "拒否された値：{value}",
+        "ops_src_setter": "{ftype} 型を決めた値の送信元：{who}",
+        "ops_conf_certain": "同じ値を確認", "ops_conf_likely": "可能性が高い",
+        "ops_digest_title": "Graylog {day} の書き込み失敗",
+        "ops_digest_body": "サーバー {server}：{day} に {n} 件のメッセージが保存されませんでした。",
+        "ops_digest_field": "{field}（{ftype}）：{n} 件",
+        "ops_digest_kind_field_limit": "インデックスのフィールド数が上限超過：{n} 件",
+        "ops_digest_kind_node_unavailable": "OpenSearch ノード利用不可：{n} 件",
+        "ops_digest_kind_other": "その他のエラー：{n} 件",
         "sec_failing_title": "❌ セキュリティ分析が動作していません",
         "sec_failing_body": ("サーバー {server} の直近 {n} 回の分析がすべて失敗したため、インシデントを検出できていません。\n"
                              "最後のエラー：{error}"),
@@ -1324,3 +1366,50 @@ async def notify_security_failing(server: str, runs: int, error: str):
     return await send_notification(
         NotifyEvent.ERROR, _t("sec_failing_title"),
         _t("sec_failing_body", server=server, n=runs, error=sanitize(error)[:300]))
+
+
+def _ops_who(s: dict) -> str:
+    inp, src = s.get("input") or "", s.get("source") or ""
+    return _plain(f"{src} / {inp}" if inp else src, 80)
+
+
+async def notify_ops_sources(server: str, r: dict, fresh: list, count: int):
+    """Cluster Ops (1.42): a field's values were rejected and a sender not reported before was
+    found (or none could be found, said once). Routed like the other operational warnings."""
+    field, ftype = r.get("field", ""), r.get("ftype", "")
+    lines = [_t("ops_src_body", server=server, n=count or "?", field=_plain(field, 80), ftype=_plain(ftype, 20))]
+    srcs = [s for s in r.get("sources") or [] if f"{s.get('input')}|{s.get('source')}" in fresh]
+    for s in srcs[:5]:
+        lines.append(_t("ops_src_line", who=_ops_who(s), conf=_t("ops_conf_" + s.get("confidence", "likely"))))
+    if not srcs:
+        lines.append(_t("ops_src_unknown"))
+    for v in (r.get("values") or [])[:2]:
+        lines.append(_t("ops_src_value", value=_plain(v, 80)))
+    if r.get("setters"):
+        lines.append(_t("ops_src_setter", ftype=_plain(ftype, 20),
+                        who=", ".join(_ops_who(s) for s in r["setters"][:3])))
+    url = _link("/cluster-ops")
+    if url:
+        lines.append(url)
+    return await send_notification(NotifyEvent.ERROR, _t("ops_src_title", field=_plain(field, 60)),
+                                   "\n".join(lines), rich=True)
+
+
+async def notify_ops_digest(server: str, day: str, rows: list[dict]):
+    """Cluster Ops (1.42): one summary of a day's write failures."""
+    total = sum(int(r.get("count") or 0) for r in rows)
+    lines = [_t("ops_digest_body", server=server, day=day, n=total)]
+    for r in rows[:15]:
+        if r.get("kind") == "field_type":
+            line = "- " + _t("ops_digest_field", field=_plain(r["field"], 60), ftype=_plain(r.get("ftype", ""), 20),
+                             n=r["count"])
+            if r.get("sources"):
+                line += " — " + ", ".join(_ops_who(s) for s in r["sources"][:3])
+            lines.append(line)
+        else:
+            lines.append("- " + _t("ops_digest_kind_" + (r.get("kind") if r.get("kind") in
+                                   ("field_limit", "node_unavailable") else "other"), n=r["count"]))
+    url = _link("/cluster-ops")
+    if url:
+        lines.append(url)
+    return await send_notification(NotifyEvent.ERROR, _t("ops_digest_title", day=day), "\n".join(lines), rich=True)

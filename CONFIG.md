@@ -546,8 +546,9 @@ minute per token. Every tool call, from the chat or MCP, is in the audit log as 
 Conversations keep the questions, the answers and the names of the tools used, not tool results.
 mcp_graylog is never offered its two debug tools, the bulk export or the content pack details;
 `find_silent_sources` may look back at most 31 days. `get_log_statistics`,
-`analyze_error_patterns` and `get_log_level_analysis` are offered only when listed in
-`mcp_graylog_tools` (each pulls messages for up to two minutes per call, measured on 7.2.2).
+`get_log_level_analysis` and `analyze_error_patterns` are on by default: they answer with
+aggregations (counts over the whole range), not by reading messages. An `mcp_graylog_tools` list
+saved earlier is kept as it is, so a tool added to the defaults is offered there only once ticked.
 A query of only `*` or `*:*` is sent to mcp_graylog as an empty query; another leading wildcard
 is refused.
 

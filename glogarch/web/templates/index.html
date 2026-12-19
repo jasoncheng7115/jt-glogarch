@@ -28,6 +28,7 @@
             <li><a href="/reports" class="{% if page == 'reports' %}active{% endif %}" data-i18n="nav_reports" data-icon="report"><span>Reports</span></a></li>
             <li><a href="/alerting" class="{% if page == 'alerting' %}active{% endif %}" data-i18n="nav_alerting" data-icon="warning"><span>Alerting</span></a></li>
             <li><a href="/security" class="{% if page == 'security' %}active{% endif %}" data-i18n="nav_security" data-icon="shield"><span>Security Incidents</span></a></li>
+            <li><a href="/cluster-ops" class="{% if page == 'cluster-ops' %}active{% endif %}" data-i18n="nav_cluster_ops" data-icon="server"><span>Graylog Ops</span></a></li>
             {% endif %}
             <li><a href="/ai-chat" class="{% if page == 'ai-chat' %}active{% endif %}" data-i18n="nav_ai_chat" data-icon="chat"><span>AI Chat</span></a></li>
             {% if access != 'ai' %}
@@ -1557,6 +1558,46 @@
             </div>
         </div>
 
+        {% elif page == 'cluster-ops' %}
+        <h1 data-i18n="page_cluster_ops" data-icon="server">Graylog Ops</h1>
+
+        <div class="card mb15 al-toolbar">
+            <div class="al-bar">
+                <div class="al-bar-left">
+                    <label class="al-inline-label" for="ops-server" data-i18n="al_server">Graylog</label>
+                    <select id="ops-server" data-act-change="opsServerChange"></select>
+                    <span class="al-who" id="ops-status"><span class="spinner-text" data-i18n="loading">Loading</span></span>
+                </div>
+                <div class="al-bar-right">
+                    <button class="btn-secondary btn-sm" data-act="opsReload" data-i18n="btn_refresh" data-icon="refresh">Refresh</button>
+                    <button class="btn-primary btn-sm" id="ops-check-btn" data-act="opsCheckNow" data-i18n="ops_check_now" data-icon="play">Check now</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="ops-body"></div>
+
+        <div id="ops-signin-modal" class="modal-overlay hidden pk-top">
+            <div class="modal-card">
+                <button type="button" class="pk-modal-x" data-act="opsCloseSignin" data-i18n-title="pk_close" aria-label="Close" title="Close"></button>
+                <h3 data-i18n="al_signin_title" data-icon="lock">Sign in to Graylog</h3>
+                <p class="u028" id="ops-signin-why"></p>
+                <div class="form-group">
+                    <label data-i18n="monitor_username">Username</label>
+                    <input type="text" id="ops-signin-user" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label data-i18n="monitor_password">Password</label>
+                    <input type="password" id="ops-signin-pass" autocomplete="off">
+                </div>
+                <div class="u048">
+                    <button class="btn-primary" data-act="opsSignin" data-i18n="btn_login" data-icon="login">Login</button>
+                    <button class="btn-secondary" data-act="opsCloseSignin" data-i18n="btn_cancel" data-icon="close">Cancel</button>
+                    <span id="ops-signin-result"></span>
+                </div>
+            </div>
+        </div>
+
         {% elif page == 'alerting' %}
         <h1 data-i18n="page_alerting" data-icon="warning">Alerting</h1>
 
@@ -1893,6 +1934,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/app.js?v={{ version }}"></script>
     <script src="/static/js/alerting.js?v={{ version }}"></script>
     <script src="/static/js/packs.js?v={{ version }}"></script>
+    <script src="/static/js/ops.js?v={{ version }}"></script>
     <script src="/static/js/security.js?v={{ version }}"></script>
     <script src="/static/js/cases.js?v={{ version }}"></script>
     <script src="/static/js/risk.js?v={{ version }}"></script>

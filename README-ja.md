@@ -1,4 +1,4 @@
-# jt-glogarch v1.41.8
+# jt-glogarch v1.42.0
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.41.8-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.42.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -185,6 +185,10 @@ Telegram・Discord・Slack・Microsoft Teams・Nextcloud Talk・Zulip・標準 W
 
 - Jason Tools ライブラリに組み込み（v1.18.1 以降）：**Windows Active Directory**、**Linux 登入與 SSH**（Linux の SSH と sudo ログイン）、**Apache HTTP Server**、**QNAP NAS**、**SQL Server**、**Windows 登入事件**（Windows のログオンイベント）、**Synology NAS**（この 3 つは v1.36.0 以降）、**FortiADC**、**FortiWAN**、**Proxmox VE**、**Microsoft DNS Server**、**NetFlow**、**PCAP 封包分析**（PCAP パケット分析）（この 6 つは v1.37.0 以降）、**BIND DNS**、**UCS 網域控制站**（UCS ドメインコントローラー）（この 2 つは v1.39.2 以降。説明に BIND と UCS 側の設定を含みます）、**Wazuh**、**UniFi**、**Nginx**、**IIS**、**Hyper-V**（この 5 つは v1.41.2 以降）、**VMware vCenter**（v1.41.3 以降）、**Linux auditd**（v1.41.4 以降）。コンテンツパック画面から直接インストールでき、ダウンロードには SOP（.md）が付きます。新規インストール、以前のバージョンからのアップグレード、アンインストールの手順です。
 - 個別ダウンロード：[CubeCOS / OpenStack Log Pipeline](https://github.com/jasoncheng7115/it-scripts/blob/master/graylog/cubecos_contentpack_graylog63.json)。CubeCOS、OpenStack、Ceph、Masakari のログ用のパイプライン 1 つとルール 147 個です（パックの表記では Graylog 6.3 以降に対応）。リンク先からダウンロードし、コンテンツパック画面でアップロードしてください。
+
+### Graylog 運用（v1.42.0 以降）
+
+Graylog が保存できなかったメッセージの送信元を探します。Graylog Open は書き込み失敗の入力や送信元を記録しないため、同じフィールドを持つ保存済みメッセージから送信元を推定します（確定/可能性が高い/特定できません）。フィールドと日ごとの失敗件数、インデックスごとに型が異なるフィールド、インデックスセットごとのフィールド数（2,048 を超えるとフィールド名なしの検索が拒否されます）を表示します。「文字列に固定」は Graylog 自体のカスタムフィールド型をインデックスセットに設定します（次のローテーションから有効、ログイン中のユーザーの Graylog アカウントで実行し、操作監査に記録）。定期確認は既定で 1 時間ごとに実行されます（ページでオフにできます）。新しい送信元は一度だけ通知します。
 
 ### アラート管理（v1.17.0 以降）
 

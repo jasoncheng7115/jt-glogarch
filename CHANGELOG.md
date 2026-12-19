@@ -2,6 +2,27 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.42.0] - 2026-12-17
+
+### Added
+- **Graylog Ops page: who sent the messages Graylog could not store.** Graylog Open keeps only an error text for each write failure, with no input or source, so a sender that keeps sending a value of the wrong type cannot be found there. The new page reads the failures and works out the sender from the messages that did get in with the same field (one aggregation per field over the last days, by input and source):
+  - **Certain** when a sender sent the very value that was rejected, **likely** when its values look like the rejected ones and not like the index's type (or it is the only sender of that field), otherwise **unknown**. The page also shows whose values gave the field its type.
+  - Counts per field, index set and day for the last 7 days; other failures (too many fields, OpenSearch node unavailable) are counted too.
+  - **Fields typed differently in different indices** are listed before they drop messages: the first value after each rotation decides a field's type.
+  - **Fields per index set** against the 2,048 at which a search without a field name is refused.
+  - **Pin as string**: one click (with a confirmation) sets Graylog's own custom field type to string on that index set. It applies at the next rotation; no index is rotated or deleted early. It is made with the signed-in user's Graylog account and audited.
+  - A scheduled check (on by default, hourly) sends one request per server and reads failure details only when there are new ones; a new sender is notified once, and a daily summary of the previous day's failures can be sent. It can be turned off on the page; Check now works either way.
+
+### Changed
+- **mcp_graylog 1.15.0 embedded, and its error pattern analysis (`analyze_error_patterns`) is now on by default.** It now counts over the whole time range on the Graylog server instead of reading messages: the number of errors (syslog levels 0-3 or error/critical/fatal), which sources produce them, how many messages contain words such as failed or timeout, and the newest errors. Measured on Graylog 7.2.3 with 400,000 messages over 24 hours: 11 requests and under 2 seconds per call, every number equal to an exact count. Before, it read only the oldest 30,000 messages of a busy range, did not count syslog levels, and a narrow question could send thousands of requests. A site that saved its own list of mcp_graylog tools keeps that list.
+- The tool table on the AI chat page of the project site no longer lists the statistics and log-level tools as opt-in (they have been on by default since 1.41.6).
+- **Security incidents list: a detection or a source/target filters the list when clicked.** The detection goes into the detection filter, the source/target into the search box, so the condition is visible and can be cleared there.
+- **Save buttons answer at once**: greyed out, not clickable again, a spinner and "Saving…" until the save has finished.
+- Graylog Ops: the write failure rows are laid out more clearly (time on two lines, each sender on one line with its sample under it, the pin button at the right), and field counts show the limit ("1,971 / 2,048") with a percentage.
+
+### Fixed
+- **"Log source went silent" incidents linked to a Graylog search that could never find anything.** The link searched the time after the source went quiet; it now starts at the day before, where its last messages are, and runs to the latest analysis, so the search shows the messages and where they stop. The AI analysis of such an incident also looked at the quiet time and got no messages; it now reads the day before the source went quiet. The archive hint and the risk ranking links use the same time range.
+
 ## [1.41.8] - 2026-12-17
 
 ### Added

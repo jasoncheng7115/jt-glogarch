@@ -26,9 +26,26 @@ Technical Capabilities:
 - Time snapshot for batch queries to prevent time drift
 
 Author: Jason Cheng (Jason Tools)
-Version: 1.14.1
+Version: 1.15.0
 License: MIT
 Repository: https://github.com/jasoncheng7115/jasontools-mcp
+
+Changes in 1.15.0:
+- analyze_error_patterns uses exact server-side counts over the whole range instead of a
+  sample: errors are the level values syslog 0-3 or error/critical/fatal (numeric and text
+  level fields), error sources, keyword counts and the newest error messages (sample_limit,
+  default 15). 24 hours of 10 million messages: 11 requests, about 4 s. Before, it read the
+  oldest 30,000 messages (24 h covered about the first 1.6 h), recent_errors were the oldest
+  errors, numeric levels were not counted, and narrow queries were the slowest (Graylog 7.2:
+  hundreds to thousands of requests). If aggregation fails it falls back to the newest
+  GRAYLOG_ERROR_FALLBACK_SAMPLE (2000) messages and says the result is partial.
+- Message fetching (all tools that sample): a result that fits one search (up to
+  GRAYLOG_MAX_RESULT_WINDOW) is fetched with one request instead of export plus time slicing;
+  85 matches in 24 h went from over 90 s and 116+ requests to 3 requests in 0.7 s.
+- Aggressive time slicing is capped at GRAYLOG_MAX_TIME_SLICES (24 h was 4,321 slices of 20 s),
+  and an empty answer no longer retries six smaller limits.
+- The CSV message search sends fields_in_order, so level and other requested fields are no
+  longer empty (only timestamp, source and message came back).
 
 Changes in 1.14.1:
 - A match-all query written as "" or "*:*" together with streams became "() AND streams:<id>",
@@ -274,7 +291,7 @@ from mcp.types import Resource, Tool, TextContent, ImageContent, EmbeddedResourc
 import mcp.types as types
 
 # Version information
-__version__ = "1.14.1"
+__version__ = "1.15.0"
 __author__ = "Jason Cheng (Jason Tools) - AI Collaboration"
 __license__ = "MIT"
 
@@ -292,6 +309,7 @@ def _env_int(name: str, default: int) -> int:
 # Limits (override with environment variables when embedding or on very large clusters)
 MAX_ANALYSIS_MESSAGES = _env_int("GRAYLOG_MAX_ANALYSIS_MESSAGES", 30000)
 MAX_TIME_SLICES = _env_int("GRAYLOG_MAX_TIME_SLICES", 100)
+ERROR_FALLBACK_SAMPLE = _env_int("GRAYLOG_ERROR_FALLBACK_SAMPLE", 2000)
 ENABLE_DEBUG_TOOLS = os.environ.get("GRAYLOG_ENABLE_DEBUG_TOOLS", "").strip().lower() in ("1", "true", "yes")
 _DEBUG_TOOLS = {"test_accurate_counting", "test_source_analysis_fix"}
 
@@ -486,7 +504,7 @@ class LogAnalyzer:
             message_text = str(msg.get('message', ''))
             source = str(msg.get('source', 'unknown'))
             
-            if level in ['error', 'critical', 'fatal'] or 'error' in message_text.lower():
+            if _level_class(level) == "error" or (not level and 'error' in message_text.lower()):
                 error_messages.append({
                     "source": source,
                     "message": message_text[:200],
@@ -502,6 +520,7 @@ class LogAnalyzer:
                     if word in ['error', 'failed', 'timeout', 'connection', 'refused', 'denied', 'exception', 'critical']:
                         error_keywords[word] += 1
         
+        error_messages.sort(key=lambda m: m["timestamp"], reverse=True)   # newest first (1.15.0)
         return {
             "total_errors": len(error_messages),
             "error_sources": dict(error_sources.most_common(15)),
@@ -1733,11 +1752,12 @@ class GraylogClient:
         
         # Use smaller slices for better coverage - aim for ~500 messages per slice
         # Based on observed ~3000 message API limit
-        slice_seconds = 20  # 20 second slices for better coverage
+        # 1.15.0: at most GRAYLOG_MAX_TIME_SLICES slices (24h was 4,321 slices of 20 s)
+        slice_seconds = max(20, math.ceil(range_seconds / max(MAX_TIME_SLICES, 1)))
         overlap_seconds = 1  # 1 second overlap to catch boundary messages
         # Don't reduce the step size too much - it creates too many requests
         step_seconds = slice_seconds  # Keep original step size
-        max_slices = math.ceil(range_seconds / step_seconds) + 1  # +1 for safety
+        max_slices = min(math.ceil(range_seconds / step_seconds) + 1, MAX_TIME_SLICES + 1)
         
         logger.info(f"Aggressive time slicing: {max_slices} slices of {slice_seconds}s each")
         
@@ -1927,10 +1947,11 @@ class GraylogClient:
                                       limit: int) -> List[Dict]:
         """Execute single high limit search - Complete retention"""
         
-        high_limits = [limit, 5000, 3000, 2000, 1500, 1000, 500]
+        high_limits = [limit] + [l for l in (5000, 3000, 2000, 1500, 1000, 500) if l < limit]
         last_error = None
 
         for attempt_limit in high_limits:
+            answered_empty = False      # 1.15.0: an endpoint answered with no messages
             try:
                 data = {
                     "streams": streams or [],
@@ -1941,6 +1962,10 @@ class GraylogClient:
                     "timerange": self._build_api_timerange(timerange),
                     "limit": attempt_limit
                 }
+                if fields:
+                    # 1.15.0: without fields_in_order the CSV has only timestamp, source and message
+                    # (level and every other field came back empty)
+                    data["fields_in_order"] = list(fields)
                 
                 search_endpoints = [
                     "/views/search/messages",
@@ -1988,6 +2013,7 @@ class GraylogClient:
                                 if len(messages) < attempt_limit * 0.8:
                                     logger.warning(f"API returned fewer messages than requested: {len(messages)} < {attempt_limit}")
                                 return messages
+                            answered_empty = True
                         
                         else:
                             csv_response = await self._make_request_with_retry(
@@ -1999,6 +2025,7 @@ class GraylogClient:
                                 if messages:
                                     logger.info(f"High limit search successful: {len(messages)} messages (requested: {attempt_limit})")
                                     return messages
+                            answered_empty = True
                     
                     except Exception as e:
                         logger.warning(f"Endpoint {endpoint} with limit {attempt_limit} failed: {e}")
@@ -2009,6 +2036,10 @@ class GraylogClient:
                 logger.warning(f"High limit {attempt_limit} failed: {e}")
                 last_error = e
                 continue
+            if answered_empty:
+                # A smaller limit cannot find messages that a larger one did not (1.15.0)
+                last_error = None
+                break
         
         self._last_search_api_failed = last_error is not None
         self._last_search_error = str(last_error) if last_error else None
@@ -2211,6 +2242,18 @@ class GraylogClient:
             total_count = target_per_page * 5  # More conservative estimate
         
         # If total is less than target, just return all
+        if total_count == 0 and getattr(self, "_last_count_exact", False):
+            return []
+        if 0 < total_count <= min(target_per_page, MAX_RESULT_WINDOW):
+            # 1.15.0: one search returns them all; export + time slicing made narrow queries
+            # the slowest (Graylog 7.2: hundreds to thousands of requests)
+            logger.info("Total count fits one search, fetching all messages in one request")
+            try:
+                return await self._single_high_limit_search(
+                    query_string, self._build_timerange(from_time, to_time), fields, streams, total_count)
+            except Exception as e:
+                logger.error(f"Failed to fetch all messages: {e}")
+                return []
         if total_count <= target_per_page:
             logger.info("Total count less than target, fetching all messages")
             try:
@@ -2546,14 +2589,15 @@ def _all_tools() -> List[Tool]:
         ),
         Tool(
             name="analyze_error_patterns",
-            description="Extract error patterns from logs: error keywords frequency, error-producing sources, recent error samples. Use to diagnose issues.",
+            description="Error overview over the whole time range with exact counts: number of errors (syslog level 0-3 or error/critical/fatal), which sources produce them, how many messages contain words like failed/timeout/refused, and the newest error messages. Use to diagnose issues.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Graylog query", "default": "*"},
                     "range_from": {"type": "string", "description": "Start time", "default": "now-1h"},
                     "range_to": {"type": "string", "description": "End time", "default": "now"},
-                    "streams": {"type": "array", "description": "Stream IDs or names to filter", "items": {"type": "string"}, "default": []}
+                    "streams": {"type": "array", "description": "Stream IDs or names to filter", "items": {"type": "string"}, "default": []},
+                    "sample_limit": {"type": "integer", "description": "Number of newest error messages to return", "default": 15, "minimum": 1, "maximum": 50}
                 },
                 "additionalProperties": False
             }
@@ -3249,6 +3293,96 @@ async def _aggregate_level_analysis(client, query: str, timerange: Dict, streams
         "note": "Errors are syslog levels 0-3 or text error/critical/fatal; warnings are level 4 or warn/warning.",
     }
     return {k: v for k, v in analysis.items() if v is not None}, total
+
+
+_ERROR_KEYWORDS = ("error", "failed", "timeout", "connection", "refused", "denied", "exception", "critical")
+
+
+def _and_query(query: str, clause: str) -> str:
+    """query AND clause; a match-all query becomes just the clause."""
+    q = (query or "").strip()
+    return clause if q in ("", "*", "*:*") else f"({q}) AND {clause}"
+
+
+def _quote_term(value: str) -> str:
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+async def _aggregate_error_patterns(client, query: str, timerange: Dict, streams: List[str],
+                                    sample_limit: int = 15) -> Dict:
+    """analyze_error_patterns from exact server-side counts plus the newest error messages (1.15.0).
+
+    Errors are the level values that _level_class() calls errors (syslog 0-3, error, critical,
+    fatal ...), queried with the exact values present in the range so numeric and text level
+    fields both work. Without any level values, messages containing an error keyword are used."""
+    levels, total = await _aggregate_level_analysis(client, query, timerange, streams)
+    if total == 0:
+        return {"error_patterns": {"total_errors": 0, "error_percentage": 0, "error_levels": {}, "error_sources": {},
+                                   "error_keywords": {}, "recent_errors": []},
+                "total_count": 0, "sample_size": 0, "method": "aggregation",
+                "note": "No messages match the query in this time range."}
+    error_levels = {lv: c for lv, c in levels["level_distribution"].items() if _level_class(lv) == "error"}
+    if error_levels:
+        basis = "level"
+        error_query = _and_query(query, "level:(" + " OR ".join(_quote_term(lv) for lv in error_levels) + ")")
+    elif not levels["level_distribution"]:
+        basis = "keywords"
+        error_query = _and_query(query, "message:(error OR fatal OR exception OR critical)")
+    else:
+        basis = "level"
+        error_query = None
+
+    async def keyword_count(word):
+        _, count = await client._aggregate_counts(_and_query(query, f"message:{word}"), timerange, None, streams)
+        return word, count
+
+    keyword_task = asyncio.gather(*(keyword_count(w) for w in _ERROR_KEYWORDS), return_exceptions=True)
+    if error_query:
+        source_task = client._aggregate_counts(error_query, timerange, [{
+            "type": "values", "fields": ["source"], "limit": 15}], streams)
+        sample_task = _sample_full_messages(client, error_query, timerange, streams, sample_limit)
+        (sources, error_total), samples, keywords = await asyncio.gather(
+            source_task, sample_task, keyword_task)
+    else:
+        sources, error_total, samples, keywords = None, 0, [], await keyword_task
+
+    error_sources = {}
+    if sources:
+        rows = [(row["key"][0], _pivot_count(row)) for row in sources["rows"] if row.get("source") == "leaf"]
+        error_sources = dict(sorted(rows, key=lambda item: item[1], reverse=True))
+    keyword_counts = {w: c for w, c in (k for k in keywords if not isinstance(k, Exception)) if c}
+    recent = []
+    for m in samples or []:
+        level = m.get("level", "")
+        recent.append({
+            "timestamp": str(m.get("timestamp", "")),
+            "source": str(m.get("source", "")),
+            "level": f"{level} ({_SYSLOG_LEVEL_NAMES[str(level)]})" if str(level) in _SYSLOG_LEVEL_NAMES else level,
+            "message": str(m.get("message", ""))[:300],
+        })
+    rate = round(error_total / total * 100, 2) if total else 0
+    return {
+        "error_patterns": {
+            "total_errors": error_total,
+            "error_percentage": rate,
+            "error_basis": basis,
+            "error_levels": {f"{lv} ({_SYSLOG_LEVEL_NAMES[lv]})" if lv in _SYSLOG_LEVEL_NAMES else lv: c
+                             for lv, c in error_levels.items()},
+            "error_sources": error_sources,
+            "error_keywords": dict(sorted(keyword_counts.items(), key=lambda item: item[1], reverse=True)),
+            "recent_errors": recent,
+        },
+        "total_count": total,
+        "sample_size": total,
+        "method": "aggregation",
+        "error_query": error_query,
+        "note": ("Exact counts over the whole range. "
+                 + ("Errors are messages whose level is syslog 0-3 or error/critical/fatal. "
+                    if basis == "level" else
+                    "No level field in this range: errors are messages containing error, fatal, exception or critical. ")
+                 + f"error_sources: top 15 sources of those errors. error_keywords: messages in the whole query "
+                 f"containing each word, at any level. recent_errors: the newest {len(recent)} errors."),
+    }
 
 
 async def _aggregate_overview(client, query: str, timerange: Dict, streams: List[str], top_sources: int = 20) -> Dict:
@@ -4380,78 +4514,40 @@ async def execute_tool(name: str, arguments: dict) -> Union[dict, str]:
                 raise GraylogError(f"Failed to analyze source distribution with fixed methods: {e}")
         
         elif name == "analyze_error_patterns":
-            query = arguments.get("query", "*")
+            query = normalize_query_string(arguments.get("query", "*"))
             range_from = arguments.get("range_from", "now-1h")
             range_to = arguments.get("range_to", "now")
             streams = arguments.get("streams", [])
-            
+            sample_limit = max(1, min(int(arguments.get("sample_limit", 15) or 15), 50))
+            timerange = client._build_timerange(range_from, range_to)
+
             try:
-                # Apply stream filter to query as workaround for API stream parameter issues
+                result = await _aggregate_error_patterns(client, query, timerange, streams, sample_limit)
+                result.update({"query": query, "time_range": {"from": range_from, "to": range_to}})
+                return result
+            except Exception as e:
+                logger.warning("Error-pattern aggregation failed; falling back to the newest messages: %s", e)
+
+            # Fallback (1.15.0): one search for the newest messages, clearly marked as partial.
+            # The old fallback read the oldest 30,000 messages through export and time slicing.
+            try:
                 filtered_query = LogAnalyzer._add_stream_filter_to_query(query, streams)
-                
-                # Try to get accurate total count, but don't fail if it errors
-                accurate_total_count = 0
-                try:
-                    accurate_total_count = await client.get_accurate_total_count(filtered_query, range_from, range_to, None)
-                except GraylogError as e:
-                    if "too_many_nested_clauses" in str(e):
-                        logger.warning(f"Query too complex for accurate count: {e}")
-                        # Continue without accurate count
-                    else:
-                        raise
-                
-                # Get messages with error handling
-                messages = []
-                try:
-                    # Use smart pagination for better handling of large datasets
-                    messages = await client._smart_time_based_pagination(
-                        query_string=filtered_query,
-                        from_time=range_from,
-                        to_time=range_to,
-                        fields=["timestamp", "source", "message", "level"],
-                        streams=None,  # Don't pass streams since we added them to query
-                        target_per_page=10000  # Process in reasonable chunks
-                    )
-                    
-                    # Limit to reasonable number for analysis
-                    if len(messages) > MAX_ANALYSIS_MESSAGES:
-                        logger.info(f"Limiting error analysis to first {MAX_ANALYSIS_MESSAGES} messages out of {len(messages)}")
-                        messages = messages[:MAX_ANALYSIS_MESSAGES]
-                        
-                except GraylogError as e:
-                    if "too_many_nested_clauses" in str(e):
-                        # If query is too complex, return error with helpful message
-                        return {
-                            "error": "Query too complex. Use field-specific searches instead of free text.",
-                            "error_patterns": {},
-                            "total_count": 0,
-                            "query": query,
-                            "time_range": {"from": range_from, "to": range_to}
-                        }
-                    else:
-                        raise
-                
-                if not messages and accurate_total_count == 0 and (getattr(client, '_last_search_api_failed', False) or getattr(client, '_last_count_api_failed', False)):
-                    return {
-                        "error": _api_failure_message(client),
-                        "error_patterns": {},
-                        "total_count": 0,
-                        "sample_size": 0,
-                        "query": query,
-                        "time_range": {"from": range_from, "to": range_to}
-                    }
-
-                # Analyze error patterns
-                error_analysis = LogAnalyzer.extract_error_patterns(messages)
-
+                messages = await client._single_high_limit_search(
+                    filtered_query, timerange, ["timestamp", "source", "message", "level"], None,
+                    ERROR_FALLBACK_SAMPLE)
+                if not messages and getattr(client, "_last_search_api_failed", False):
+                    return {"error": _api_failure_message(client), "error_patterns": {}, "total_count": 0,
+                            "sample_size": 0, "query": query, "time_range": {"from": range_from, "to": range_to}}
                 return {
-                    "error_patterns": error_analysis,
-                    "total_count": accurate_total_count,
+                    "error_patterns": LogAnalyzer.extract_error_patterns(messages),
                     "sample_size": len(messages),
+                    "method": "sample",
+                    "partial": True,
+                    "note": (f"Aggregation failed; these figures come from the newest {len(messages)} messages "
+                             "only, not the whole range."),
                     "query": query,
                     "time_range": {"from": range_from, "to": range_to}
                 }
-                
             except Exception as e:
                 raise GraylogError(f"Failed to analyze error patterns: {e}")
         

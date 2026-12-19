@@ -1015,6 +1015,27 @@ failure.
       customer data before it is added.
 - [ ] **Library refresh (every release)**: published packs that have a newer revision in contrib are brought up to it in the same release; new packs only with the owner's consent for that pack. For a rebuilt pack: its cases in `contrib/graylog-parsing/src/cases_<slug>.py` pass through `test_new_packs.py` on a throwaway Graylog 7.1 and 7.2 (installed from the JSON, all packs together), every alert fires once its threshold is crossed, `check_dashboard.py` shows 0 errors, and the all-packs isolation test passes in all four modes.
 
+### Graylog Ops — write failures and their senders (v1.42.0)
+
+Reads only, except Pin as string (a test Graylog for that, never production).
+
+- [ ] `tests/test_cluster_ops.py` — failure text parsing (field, type, value preview; field limit,
+      node unavailable, other), value shapes and type fit, inference (same value = certain, same shape or
+      only sender = likely, else unknown; `(Empty Value)` rows ignored), index set by longest prefix,
+      `compound(a,b)` fields, field-count levels, reserved fields refused; the collector against a fake
+      Graylog (first run reads one day back, a run with nothing new sends ONE count request, no failure is
+      counted twice across runs, a busy server is not checked twice, a sender and "unknown" are notified
+      once); routes (7-day summary, settings clamp + config.yaml + audit, pin needs a Graylog sign-in,
+      refuses Graylog's own index sets and fields, sends one `PUT /system/indices/mappings` with
+      `rotate: false`); the schedule registers only when on, and it is on by default every 60 minutes
+      (a saved setting is kept); notifications in en / zh-TW / ja.
+- [ ] Live, read-only: a forced check against a real Graylog fills the page (failures with senders,
+      conflicts, field counts) and takes seconds, not minutes.
+- [ ] Look at the page: a failure row's last time is a date line and a time line; each sender is its
+      confidence, source and input on one line with the sample under it; the Pin button sits at the right;
+      field counts read "1,971 / 2,048" with a percentage next to the bar.
+- [ ] Page at ~1436 px and 390 px in both themes and three languages: no overflow, no page errors.
+
 ### Alerting — Graylog event definitions + notifications in bulk (v1.17.0)
 
 Writes go to a REAL Graylog, so the two live layers run against a TEST Graylog
@@ -1139,6 +1160,21 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       zh-TW / ja and both themes read correctly at ~1436 px.
 - [ ] Export page: the Data Node server is not locked to Graylog API once
       connected, and the hint says beta; the import dialog allows Bulk.
+
+### Security incidents list, silent-source links, Save buttons (v1.42.0)
+
+- [ ] `tests/test_incident_event_span.py` — a "log source went silent" incident's Graylog link covers the
+      messages it sent before going quiet and runs to the last run (the real 2026-12-17 case: 70 messages
+      before the first run, the old link searched only after it); every other detection keeps its span;
+      the AI evidence of a silent source is the baseline window, also for an incident open for days;
+      `silent_baseline` is the window the detection itself read.
+- [ ] Security incidents page: clicking a detection name selects it in the detection filter, clicking a
+      source/target puts it in the search box; the list reloads, the filter bar shows the condition and it
+      can be cleared there. Both are keyboard-focusable and underline on hover.
+- [ ] Any Save button whose handler is asynchronous (Graylog Ops settings, security settings, AI chat
+      settings …): on click it greys out at once, cannot be clicked again, shows a spinner and "Saving…"
+      in the page language for at least 0.4 s, then comes back. Check on a primary (accent) button in both
+      themes: the spinner must be visible on the accent background.
 
 ### Security incidents (v1.20.0)
 

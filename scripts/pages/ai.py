@@ -225,11 +225,10 @@ TOOLS = [
         ("analyze_time_patterns", ("Messages over time", "記錄的時間分布", "時間ごとのメッセージ")),
         ("analyze_source_distribution", ("Messages per source", "各來源的記錄量", "送信元ごとのメッセージ")),
         ("analyze_field_distribution", ("Values of one field", "某個欄位的值分布", "1 つのフィールドの値")),
-    ]),
-    ("mcpg", "opt", [
         ("get_log_statistics", ("Overview statistics", "總覽統計", "概要の統計")),
-        ("analyze_error_patterns", ("Error messages grouped", "錯誤訊息歸類", "エラーメッセージの分類")),
         ("get_log_level_analysis", ("Messages per log level", "各記錄等級的筆數", "ログレベルごとの件数")),
+        ("analyze_error_patterns", ("Errors: counts, sources, common words and the newest ones",
+                                    "錯誤：筆數、來源、常見字詞與最新幾筆", "エラーの件数、送信元、よく出る語、最新のもの")),
     ]),
 ]
 GROUPS = {
@@ -239,7 +238,6 @@ GROUPS = {
     "health": ("Graylog health", "Graylog 健康狀態", "Graylog の状態"),
     "events": ("Alerts and events", "告警與事件", "アラートとイベント"),
     "dash": ("Dashboards, packs and analysis", "看板、套件與分析", "ダッシュボード・パック・分析"),
-    "opt": ("Off unless an administrator ticks them", "管理者勾選後才提供", "管理者がチェックしたときだけ"),
 }
 
 

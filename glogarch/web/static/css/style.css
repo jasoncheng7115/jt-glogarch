@@ -3628,3 +3628,31 @@ td .fp-verify { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 .ai-g-step-t { font-size: 10px; font-weight: 700; fill: #fff; }
 .ai-g-port { font-size: 10px; fill: var(--text-muted); }
 @media (max-width: 768px) { .ai-graph-body { height: 360px; flex-direction: column; } .ai-graph-panel { width: auto; border-left: 0; border-top: 1px solid var(--line); max-height: 45%; } }
+
+/* Cluster Ops (1.42) */
+.ops-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.8em; white-space: nowrap; }
+.ops-certain { background: var(--tint-danger); color: var(--danger-text); }
+.ops-likely { background: var(--tint-warning); color: var(--warning); }
+.ops-unknown { background: var(--tint-accent); color: var(--accent-text); }
+.ops-lv-ok { background: var(--tint-success); color: var(--success-text); }
+.ops-lv-near { background: var(--tint-warning); color: var(--warning); }
+.ops-lv-over { background: var(--tint-danger); color: var(--danger-text); }
+.ops-src { margin: 2px 0 8px; }
+.ops-src:last-child { margin-bottom: 2px; }
+.ops-src-head { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+.ops-who { overflow-wrap: anywhere; }
+.ops-src-sample { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.ops-when { white-space: nowrap; font-size: 0.85em; }
+.ops-time { color: var(--text-muted); }
+.ops-act { text-align: right; white-space: nowrap; width: 1%; }
+.ops-sources { min-width: 220px; }
+.ops-table { width: 100%; }
+.ops-count { white-space: nowrap; }
+.ops-meter { white-space: nowrap; }
+.ops-pct { display: inline-block; min-width: 3.2em; margin-left: 8px; text-align: right; font-size: 0.85em; color: var(--text-muted); vertical-align: middle; }
+.ops-val { white-space: nowrap; font-size: 0.85em; }
+.ops-table td { vertical-align: top; }
+.ops-table meter { width: 140px; }
+.ops-settings { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin: 8px 0; }
+.ops-settings input[type="number"] { width: 72px; margin-left: 6px; padding: 4px 8px; border: 1px solid var(--border-strong);
+    border-radius: 6px; background: var(--input-bg); color: var(--text); }

@@ -256,6 +256,7 @@ def create_app() -> FastAPI:
     from glogarch.web.routes.pages import router as pages_router
     from glogarch.web.routes.alerting import router as alerting_router
     from glogarch.web.routes.packs import router as packs_router
+    from glogarch.web.routes.ops import router as ops_router
     from glogarch.web.routes.security import router as security_router
     from glogarch.web.routes.ai import router as ai_router, mcp_router
 
@@ -263,6 +264,7 @@ def create_app() -> FastAPI:
     app.include_router(search_router, prefix="/api")
     app.include_router(alerting_router, prefix="/api")
     app.include_router(packs_router, prefix="/api")
+    app.include_router(ops_router, prefix="/api")
     app.include_router(security_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     from glogarch.web.routes.ipam import router as ipam_router

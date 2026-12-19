@@ -23,6 +23,7 @@ logins with machine accounts all day.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 SEVERITIES = ("low", "medium", "high")
 
@@ -109,6 +110,26 @@ NEW_SOURCE_MEMORY_DAYS = 30
 # is how an attacker hides (ATT&CK T1685, T1562 before v19) and how a broken forwarder looks.
 SILENT_HOURS = 2
 BASELINE_HOURS = 24
+
+
+def event_span(detector: str, first: datetime, last: datetime) -> tuple[datetime, datetime]:
+    """Where an incident's messages lie, for a link to them, their archives and the AI's evidence.
+
+    `first`/`last` are the runs that saw the incident. Every detection counts messages inside those
+    runs' windows, except a silent source: it was reported because it sent NOTHING in the last
+    SILENT_HOURS, so its messages are the BASELINE_HOURS before that. Its span starts there and runs
+    to `last`, so a search shows the messages and where they stop. A link over [first, last] alone
+    found nothing at all."""
+    if detector == "source_silent":
+        return first - timedelta(hours=SILENT_HOURS + BASELINE_HOURS), last
+    return first, last
+
+
+def silent_baseline(first: datetime) -> tuple[datetime, datetime]:
+    """The window in which a silent source was still sending (the run that first saw it, as in
+    engine._silent): what it sent there is the evidence."""
+    end = first - timedelta(hours=SILENT_HOURS)
+    return end - timedelta(hours=BASELINE_HOURS), end
 
 # volume_anomaly (added 1.30): a host or an event category sending far more than it
 # usually does at this time of day. The usual = the median of the same hour (+-1 h)

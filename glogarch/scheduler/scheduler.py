@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -383,7 +383,6 @@ class ArchiveScheduler:
     async def _run_export_once(self, schedule_name: str = "auto-export") -> None:
         """Single export attempt."""
         import json as _json
-        from datetime import timedelta
 
         # Read config from DB (may have been edited via Web UI)
         sched_list = self.db.list_schedules()
@@ -1271,6 +1270,57 @@ class ArchiveScheduler:
             next_run_time=self._next_run_after(last, 24))
         return True
 
+    OPS_JOB_ID = "internal-cluster-ops"
+
+    def _run_cluster_ops(self) -> None:
+        """Internal job (only while Cluster Ops is on): new write failures, their senders, field
+        checks; once a day after `digest_hour`, a summary of yesterday's failures."""
+        from glogarch.clusterops.collector import digest_rows, run_check
+        settings = get_settings()
+        cfg = settings.ops
+        for server in settings.servers:
+            try:
+                res = asyncio.run(run_check(settings, self.db, server))
+                if res.get("errors"):
+                    log.warning("Cluster Ops check had errors", server=server.name, errors=res["errors"][:3])
+            except Exception as e:
+                log.warning("Cluster Ops check failed", server=server.name, error=str(e))
+                continue
+            try:
+                now = datetime.now().astimezone()
+                sent, _ = self.db.ops_get(server.name, "digest_day")
+                today = now.strftime("%Y-%m-%d")
+                if cfg.digest and now.hour >= int(cfg.digest_hour or 0) and sent != today:
+                    day = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+                    rows = digest_rows(self.db, server.name, day)
+                    if rows and cfg.notify:
+                        from glogarch.notify.sender import notify_ops_digest
+                        asyncio.run(notify_ops_digest(server.name, day, rows))
+                    self.db.ops_set(server.name, "digest_day", today)
+            except Exception as e:
+                log.warning("Cluster Ops daily summary failed", server=server.name, error=str(e))
+        try:
+            self.db.ops_prune(90)
+        except Exception as e:
+            log.warning("Cluster Ops prune failed", error=str(e))
+
+    def apply_ops_schedule(self) -> bool:
+        """(Re)register the Cluster Ops check from the CURRENT settings (at start and after the
+        page's settings are saved). Returns whether a job is registered."""
+        try:
+            self.scheduler.remove_job(self.OPS_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No Cluster Ops job to remove", error=str(e))
+        cfg = get_settings().ops
+        if not cfg.enabled:
+            return False
+        minutes = max(1, min(int(cfg.interval_minutes or 60), 1440))
+        self.scheduler.add_job(
+            self._run_cluster_ops, trigger=IntervalTrigger(minutes=minutes), id=self.OPS_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600,
+            next_run_time=datetime.now() + timedelta(seconds=60))
+        return True
+
     IPAM_JOB_ID = "internal-ipam-refresh"
 
     def _run_ipam_refresh(self) -> None:
@@ -1316,6 +1366,10 @@ class ArchiveScheduler:
             self.apply_identity_schedule()
         except Exception as e:
             log.warning("Failed to register the identity directory rebuild", error=str(e))
+        try:
+            self.apply_ops_schedule()
+        except Exception as e:
+            log.warning("Failed to register the Cluster Ops check", error=str(e))
         try:
             self.scheduler.add_job(
                 self._run_datanode_cert_renewal,

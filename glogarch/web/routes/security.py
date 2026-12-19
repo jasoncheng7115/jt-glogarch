@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 
 from glogarch.core.config import SecurityConfig
 from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, techniques_for
-from glogarch.security.detectors import DETECTORS, SEVERITIES
+from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span
 from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, score_entities
 from glogarch.security.threat_intel import FEEDS, describe, matcher_for
 from glogarch.security.runner import parse_db_ts
@@ -33,10 +33,11 @@ _analysing: set[int] = set()
 _analysing_lock = threading.Lock()
 
 
-def _graylog_search_url(settings, server_name: str, query: str, first: str, last: str) -> str:
+def _graylog_search_url(settings, server_name: str, query: str, first, last, detector: str = "") -> str:
     """Link to Graylog's own search for an incident's events (absolute range,
     UTC). The API URL and the web UI share the base on every supported
-    version."""
+    version. `first`/`last` are DB strings or datetimes; `detector` widens the range
+    to where that detection's messages are (detectors.event_span)."""
     try:
         srv = settings.get_server(server_name)
     except ValueError:
@@ -44,9 +45,11 @@ def _graylog_search_url(settings, server_name: str, query: str, first: str, last
     base = srv.url.rstrip("/")
     if base.endswith("/api"):
         base = base[:-4]
-    f, t = parse_db_ts(first), parse_db_ts(last)
+    f = first if isinstance(first, datetime) else parse_db_ts(first)
+    t = last if isinstance(last, datetime) else parse_db_ts(last)
     if f is None or t is None:
         return ""
+    f, t = event_span(detector, f, t)
     f, t = f - timedelta(minutes=5), t + timedelta(minutes=5)
     from glogarch.ai.graylog_tools import _ALL_WILDCARD    # Graylog's search bar marks `*` as a parse error
     q = urlencode({"q": "" if _ALL_WILDCARD.fullmatch(query or "") else query, "rangetype": "absolute",
@@ -97,20 +100,23 @@ def _mark_gone(request: Request, rows: list[dict]) -> None:
     """`graylog_gone` on incidents whose last event is older than anything Graylog still holds: its
     link finds nothing. Says where the archive holds that time instead (archives_for)."""
     settings, db = _settings(request), _db(request)
+    from glogarch.core.database import _dt_to_str
     from glogarch.security.case_evidence import archives_for
     for r in rows:
         last = r.get("last_seen")
         oldest = _oldest_kept(settings, r.get("server", "")) if last else None
         if not oldest or str(last) >= oldest:
             continue
-        a = archives_for(db, r.get("server", ""), {"from": r.get("first_seen"), "to": last}, limit=1)
+        f, t = parse_db_ts(r.get("first_seen")), parse_db_ts(last)
+        span_from = _dt_to_str(event_span(r.get("detector", ""), f, t)[0]) if f and t else r.get("first_seen")
+        a = archives_for(db, r.get("server", ""), {"from": span_from, "to": last}, limit=1)
         r["graylog_gone"] = {"oldest": oldest, "archived": bool(a.get("count")), "covers": bool(a.get("covers"))}
 
 
 def _with_link(request: Request, inc: dict) -> dict:
     inc["graylog_url"] = _graylog_search_url(_settings(request), inc.get("server", ""),
                                              inc.get("query", ""), inc.get("first_seen"),
-                                             inc.get("last_seen"))
+                                             inc.get("last_seen"), inc.get("detector", ""))
     m = inc.get("metrics") or {}
     inc["attack"] = techniques_for(inc.get("detector", ""), inc.get("entity", ""), m.get("sigma_tags"))
     if str(inc.get("detector", "")).startswith("sigma:"):
@@ -1016,9 +1022,10 @@ def risk(request: Request, days: int = 7):
             continue
         val = ent.replace("\\", "\\\\").replace('"', '\\"')
         r["graylog_query"] = f'{field}:"{val}"'
-        r["graylog_url"] = _graylog_search_url(settings, max(set(servers), key=servers.count), r["graylog_query"],
-                                               min(str(i.get("first_seen") or "") for i in mine),
-                                               max(str(i.get("last_seen") or "") for i in mine))
+        spans = [event_span(i.get("detector", ""), f, t) for i in mine
+                 for f, t in [(parse_db_ts(i.get("first_seen")), parse_db_ts(i.get("last_seen")))] if f and t]
+        r["graylog_url"] = (_graylog_search_url(settings, max(set(servers), key=servers.count), r["graylog_query"],
+                                                min(s[0] for s in spans), max(s[1] for s in spans)) if spans else "")
     return {"days": days, "entities": ranked, "incidents": len(incs)}
 
 

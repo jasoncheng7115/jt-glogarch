@@ -6090,11 +6090,34 @@ async function saveAdminPassword() {
         if (el.dataset.arg !== undefined) return [el.dataset.arg];
         return [];
     }
+    // A Save button answers at once: greyed out, not clickable, a spinner and "Saving…" until the
+    // save has finished (at least SAVE_BUSY_MIN_MS, so a fast save is still seen). Handlers that
+    // already disable their own button, or carry data-no-busy, are left to themselves.
+    const SAVE_BUSY_MIN_MS = 400;
+    function saveBusy(btn, pending) {
+        const html = btn.innerHTML, started = Date.now();
+        btn.disabled = true;
+        btn.classList.add('btn-busy');
+        btn.setAttribute('aria-busy', 'true');
+        btn.innerHTML = `<span class="spinner-text">${esc(t('btn_saving'))}</span>`;
+        const done = () => setTimeout(() => {
+            if (!btn.isConnected) return;          // the handler re-rendered: the new button is idle
+            btn.innerHTML = html;
+            btn.disabled = false;
+            btn.classList.remove('btn-busy');
+            btn.removeAttribute('aria-busy');
+        }, Math.max(0, SAVE_BUSY_MIN_MS - (Date.now() - started)));
+        pending.then(done, done);
+    }
     document.addEventListener('click', e => {
         const el = e.target.closest('[data-act]');
         if (!el) return;
         const fn = window[el.dataset.act];
-        if (typeof fn === 'function') fn.apply(null, argsFor(el, e));
+        if (typeof fn !== 'function') return;
+        if (el.tagName === 'BUTTON' && el.disabled) return;
+        const res = fn.apply(null, argsFor(el, e));
+        if (res && typeof res.then === 'function' && el.tagName === 'BUTTON' && /save/i.test(el.dataset.act)
+            && !el.disabled && !el.hasAttribute('data-no-busy')) saveBusy(el, res);
     });
     document.addEventListener('change', e => {
         const el = e.target.closest('[data-act-change]');

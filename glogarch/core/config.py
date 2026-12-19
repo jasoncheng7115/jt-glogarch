@@ -484,6 +484,20 @@ class CveLookupConfig(BaseModel):
     ai_only_accounts: bool = False   # AI-chat-only logins may look up too
 
 
+class OpsConfig(BaseModel):
+    """Cluster Ops (1.42, `clusterops/`). ON by default, hourly: a run sends one count request per
+    server and reads failure details only when there are new ones, so the load is small, and a
+    sender whose values Graylog keeps rejecting should be found without anyone opening the page.
+    A site that saved the setting keeps its own choice. "Check now" works either way."""
+    enabled: bool = True             # read new write failures and check fields on a schedule
+    interval_minutes: int = 60       # how often (one count request per server; details only when new)
+    notify: bool = True              # a new sender of rejected values -> one notification
+    digest: bool = True              # one summary of yesterday's failures, at digest_hour local time
+    digest_hour: int = 8
+    infer_days: int = 10             # how far back the sender aggregation looks
+    max_failures_per_run: int = 2000 # failure details read per run (newest first)
+
+
 class Settings(BaseModel):
     servers: list[GraylogServerConfig] = Field(default_factory=list)
     default_server: str = ""
@@ -502,6 +516,7 @@ class Settings(BaseModel):
     ipam: IpamConfig = Field(default_factory=IpamConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
     cve_lookup: CveLookupConfig = Field(default_factory=CveLookupConfig)
+    ops: OpsConfig = Field(default_factory=OpsConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     database_path: str = "glogarch.db"
     log_level: str = "INFO"

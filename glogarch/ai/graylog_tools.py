@@ -77,16 +77,19 @@ MCPG_DEFAULT = (
     # Graylog 7.2.3 with 1.14.1 and 400,000 messages over 24 h, 0.2-1.6 s and 1-3 requests per call,
     # totals and every level equal to an exact /api/search/aggregate count
     "get_log_statistics", "get_log_level_analysis",
+    # 1.15.0: exact server-side counts over the whole range plus the newest errors. Measured 2026-12-18 on a
+    # throwaway Graylog 7.2.3 with 400,000 messages over 24 h: 11 requests and 0.7-2 s per call, and total,
+    # errors, error sources, keyword counts and the newest errors all equal to exact /api/search/aggregate
+    # counts (8 cases, from 1 h to 24 h, narrow and wide queries, no match)
+    "analyze_error_patterns",
 )
 # Tools with a time range that read no messages (the events index): the 31-day
 # limit of the aggregations, not max_range_hours ("which alerts fired this week").
 MCPG_LONG_RANGE = ("search_events", "aggregate_logs")   # 1.13.0 aggregate_logs: an aggregation, no messages
-# Offered only when an administrator ticks it: it still reads messages (1.14.1, measured 2026-12-16 on
-# Graylog 7.2.3). Over 10,000 matches it reads only the OLDEST 30,000 (24 h: the first 1.6 h, 357 of
-# 4,753 errors); under 10,000 it slices the range into 20-second windows - a narrow 24-hour question
-# sent 7,171 requests and was still running after 10 minutes. It counts only text levels (error/fatal),
-# not syslog 0-3. count_messages / top_values answer the same questions with one aggregation.
-MCPG_OPTIONAL = ("analyze_error_patterns",)
+# Offered only when an administrator ticks them (shown as heavy on the settings page). Empty since
+# mcp_graylog 1.15.0: analyze_error_patterns, the last one here, counts by aggregation now (above);
+# before, it read only the oldest 30,000 messages and a narrow 24-hour question sent 7,171 requests.
+MCPG_OPTIONAL: tuple[str, ...] = ()
 # One mcp_graylog call may run this long: every call shares one lock per event loop (its configuration
 # is module-global), so a call that pages for minutes held every other user's mcp_graylog tools.
 MCPG_CALL_SEC = 180

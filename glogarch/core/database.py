@@ -393,6 +393,38 @@ CREATE TABLE IF NOT EXISTS identity_cache (
     PRIMARY KEY (server, k)
 );
 
+-- Cluster Ops (added 1.42, glogarch/clusterops/): Graylog write failures counted per local day and
+-- field, the senders inferred for each field, and a k/v store per server (last failure read, checks)
+CREATE TABLE IF NOT EXISTS ops_failures (
+    server     TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    field      TEXT NOT NULL DEFAULT '',
+    ftype      TEXT NOT NULL DEFAULT '',
+    index_set  TEXT NOT NULL DEFAULT '',
+    count      INTEGER NOT NULL DEFAULT 0,
+    first_at   TEXT,
+    last_at    TEXT,
+    last_index TEXT NOT NULL DEFAULT '',
+    samples    TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (server, day, kind, field, ftype, index_set)
+);
+CREATE TABLE IF NOT EXISTS ops_sources (
+    server      TEXT NOT NULL,
+    field       TEXT NOT NULL,
+    result      TEXT NOT NULL,
+    inferred_at TEXT NOT NULL,
+    notified    TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (server, field)
+);
+CREATE TABLE IF NOT EXISTS ops_state (
+    server     TEXT NOT NULL,
+    k          TEXT NOT NULL,
+    v          TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (server, k)
+);
+
 -- jt-ipam data kept between runs (added 1.39): k = 'subnets' / 'status', v = JSON
 CREATE TABLE IF NOT EXISTS ipam_cache (
     k          TEXT PRIMARY KEY,
@@ -3435,6 +3467,117 @@ class ArchiveDB:
                     "ON CONFLICT(server, k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
                     (server, key, json.dumps(value, ensure_ascii=False), _dt_to_str(datetime.utcnow())))
                 self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    # ---- Cluster Ops (1.42) -------------------------------------------------- #
+
+    def ops_get(self, server: str, key: str):
+        """(value, updated_at) of one Cluster Ops state entry, (None, None) when absent."""
+        row = self.conn.execute("SELECT v, updated_at FROM ops_state WHERE server = ? AND k = ?",
+                                (server, key)).fetchone()
+        if not row:
+            return None, None
+        try:
+            return json.loads(row[0]), row[1]
+        except ValueError:
+            log.warning("Cluster Ops state entry unreadable", server=server, key=key)
+            return None, row[1]
+
+    def ops_set(self, server: str, key: str, value) -> None:
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO ops_state (server, k, v, updated_at) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(server, k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
+                    (server, key, json.dumps(value, ensure_ascii=False), _dt_to_str(datetime.utcnow())))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def ops_add_failures(self, server: str, groups: list[dict]) -> None:
+        """Add counted failures: each group {day, kind, field, ftype, index_set, count, first_at,
+        last_at, last_index, samples}; samples merged (distinct, at most 5)."""
+        if not groups:
+            return
+        with self._lock:
+            try:
+                for g in groups:
+                    key = (server, g["day"], g["kind"], g.get("field", ""), g.get("ftype", ""), g.get("index_set", ""))
+                    row = self.conn.execute(
+                        "SELECT count, first_at, last_at, samples FROM ops_failures WHERE server=? AND day=? "
+                        "AND kind=? AND field=? AND ftype=? AND index_set=?", key).fetchone()
+                    if row:
+                        try:
+                            old = json.loads(row[3] or "[]")
+                        except ValueError:
+                            old = []
+                        samples = list(dict.fromkeys(old + list(g.get("samples") or [])))[:5]
+                        self.conn.execute(
+                            "UPDATE ops_failures SET count = count + ?, first_at = MIN(first_at, ?), "
+                            "last_at = MAX(last_at, ?), last_index = CASE WHEN ? >= last_at THEN ? ELSE last_index END, "
+                            "samples = ? WHERE server=? AND day=? AND kind=? AND field=? AND ftype=? AND index_set=?",
+                            (int(g["count"]), g["first_at"], g["last_at"], g["last_at"], g.get("last_index", ""),
+                             json.dumps(samples, ensure_ascii=False)) + key)
+                    else:
+                        self.conn.execute(
+                            "INSERT INTO ops_failures (server, day, kind, field, ftype, index_set, count, first_at, "
+                            "last_at, last_index, samples) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            key + (int(g["count"]), g["first_at"], g["last_at"], g.get("last_index", ""),
+                                   json.dumps(list(g.get("samples") or [])[:5], ensure_ascii=False)))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def ops_failures_since(self, server: str, day_from: str) -> list[dict]:
+        cols = ("day", "kind", "field", "ftype", "index_set", "count", "first_at", "last_at", "last_index", "samples")
+        rows = self.conn.execute(
+            "SELECT day, kind, field, ftype, index_set, count, first_at, last_at, last_index, samples "
+            "FROM ops_failures WHERE server = ? AND day >= ? ORDER BY day", (server, day_from)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(zip(cols, r))
+            try:
+                d["samples"] = json.loads(d["samples"] or "[]")
+            except ValueError:
+                d["samples"] = []
+            out.append(d)
+        return out
+
+    def ops_source_get(self, server: str, field: str) -> dict | None:
+        row = self.conn.execute("SELECT result, inferred_at, notified FROM ops_sources WHERE server=? AND field=?",
+                                (server, field)).fetchone()
+        if not row:
+            return None
+        try:
+            return {"result": json.loads(row[0]), "inferred_at": row[1], "notified": json.loads(row[2] or "[]")}
+        except ValueError:
+            return None
+
+    def ops_source_set(self, server: str, field: str, result: dict, notified: list) -> None:
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO ops_sources (server, field, result, inferred_at, notified) VALUES (?,?,?,?,?) "
+                    "ON CONFLICT(server, field) DO UPDATE SET result = excluded.result, "
+                    "inferred_at = excluded.inferred_at, notified = excluded.notified",
+                    (server, field, json.dumps(result, ensure_ascii=False), _dt_to_str(datetime.utcnow()),
+                     json.dumps(notified, ensure_ascii=False)))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def ops_prune(self, days: int = 90) -> int:
+        cut = (datetime.utcnow() - timedelta(days=max(7, int(days)))).strftime("%Y-%m-%d")
+        with self._lock:
+            try:
+                n = self.conn.execute("DELETE FROM ops_failures WHERE day < ?", (cut,)).rowcount
+                self.conn.commit()
+                return n
             except Exception:
                 self._rollback_safely()
                 raise
