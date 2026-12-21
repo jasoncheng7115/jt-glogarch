@@ -1033,7 +1033,13 @@ Reads only, except Pin as string (a test Graylog for that, never production).
       conflicts, field counts) and takes seconds, not minutes.
 - [ ] Look at the page: a failure row's last time is a date line and a time line; each sender is its
       confidence, source and input on one line with the sample under it; the Pin button sits at the right;
-      field counts read "1,971 / 2,048" with a percentage next to the bar.
+      field counts read "1,971 / <limit>" with a percentage next to the bar, and the card says where the
+      limit came from (OpenSearch, a refusal, or a default).
+- [ ] The field limit is the cluster's own (`tests/test_clause_limit.py`, v1.42.1): read from
+      `_cluster/settings?include_defaults=true` (transient > persistent > node), else the "limit: N" of a
+      refusal, else 1,024 (32,768 on a Data Node) stated as a default; a check stored without a limit is
+      judged again on the page; AI chat scopes bare words by the same limit and learns it from a refusal.
+      Live: against log3/log4 it reads 2,048 (their opensearch.yml); a plain OpenSearch reads 1,024.
 - [ ] Page at ~1436 px and 390 px in both themes and three languages: no overflow, no page errors.
 
 ### Alerting — Graylog event definitions + notifications in bulk (v1.17.0)
@@ -1772,6 +1778,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] A Mermaid label holding an e-mail address or URL is drawn as written, not as "Unsupported markdown: link"; the list and link fixes go in one drawing and a turned drawing starts from the fixed source (`tests/test_ai_graphs.py`; checked in headless Chromium with the bundled Mermaid 11.4.1).
 - [ ] AI chat reply with only the follow-up block, or a loop stop with no text: treated as empty and asked again within the same cap; a looping answer that has text is kept, not retried (`tests/test_ai.py`).
 - [ ] AI chat empty reply: asked again at most `MAX_EMPTY_RETRIES` (3) times with an `empty_retry` progress event each time, a recovered answer kept, the error names the retries (`tests/test_ai.py`); a too-wide flowchart in the preview pane is drawn the other way when that is narrower (`tests/test_ai_graphs.py`); no i18n key twice in a language block (`tests/test_i18n_unique_keys.py`).
+- [ ] Operation audit names what was created and removed between two cache refreshes (`tests/test_audit_names.py`): a Graylog 7 create (`{"entity": {...}}`) shows its title; a delete of a stream or dashboard made seconds earlier shows that title in the list and the sensitive-operation notification, not `stream:6b27dc4a...`; two creates of the same kind in that second leave the id; stored rows are named at start; lists are read past 100.
 - [ ] Operation audit: a refresh really replaces the resource-name cache (targets show names, not ids); a user change names the account and lists roles/permissions added and removed and changed fields against the last known state, then remembers the new state (`tests/test_audit_user_change.py`). E-mail notifications: label rows in one table, the jt-glogarch link in words, a URL from a log never a link; UTC times written with a space are localized (`tests/test_notify_rich.py`).
 - [ ] AI chat scheduled questions: a cron must fire and at most hourly; name, question, server, LLM and e-mail addresses are checked; a run answers as the server's own connection into a new conversation of the owner, stores the result (ok / failed with the reason / skipped while AI chat is off), e-mails the summary PDF and notifies only when chosen; the scheduler registers only enabled schedules while AI chat is on; routes are audited and AI-chat-only accounts cannot reach them (`tests/test_ai_scheduled.py`). Live: one real run on the demo stack, its conversation, PDF and notification.
 - [ ] AI chat alert from a search: the button lists each distinct search of the answer once with every field it was grouped by; the definition counts with `type: count` (measured 7.2.2), wrapped then flat once (Graylog 6), disabled when not ticked; created only with the user's Graylog session (403 `need_signin` otherwise), audited, and AI-chat-only accounts cannot reach it (`tests/test_ai_alert.py`). On a throwaway Graylog: create from a real answer, read the definition back (query, streams, condition, range, state), delete it.

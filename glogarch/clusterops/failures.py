@@ -18,6 +18,8 @@ from __future__ import annotations
 import ipaddress
 import re
 
+from glogarch.opensearch import clause_limit
+
 _FIELD_TYPE = re.compile(r"failed to parse field \[([^\]]{1,300})\] of type \[([a-z_]{1,40})\]")
 _PREVIEW = re.compile(r"Preview of field's value: '(.{0,300}?)'\]")
 _PREVIEW_LOOSE = re.compile(r"Preview of field's value: '([^']{0,300})")
@@ -174,12 +176,7 @@ def compound_types(fields: list[dict]) -> list[dict]:
     return sorted(out, key=lambda x: x["field"])
 
 
-BARE_WORD_LIMIT = 2048   # OpenSearch's default-field expansion refuses a bare word above this
-
-
-def field_level(count: int) -> str:
-    if count >= BARE_WORD_LIMIT:
-        return "over"
-    if count >= BARE_WORD_LIMIT * 0.9:
-        return "near"
-    return "ok"
+def field_level(count: int, limit: int) -> str:
+    """ok / near / over against the cluster's own limit (`opensearch.clause_limit`): above it a
+    search without a field name is refused."""
+    return clause_limit.level(count, limit)

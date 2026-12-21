@@ -143,7 +143,7 @@ function _opsRender() {
       </div>
       <div class="card mb15">
         <h3>${icon('db', 18)} ${esc(t('ops_fields_title'))}</h3>
-        <p class="text-muted fs-085">${esc(t('ops_fields_help').replace('{n}', formatNumber(d.limit)))}</p>
+        <p class="text-muted fs-085">${esc(t('ops_fields_help').replace('{n}', formatNumber(d.limit)))} ${esc(t('ops_limit_src_' + (d.limit_source || 'unknown')).replace('{n}', formatNumber(d.limit)))}</p>
         ${!fc ? `<p class="text-muted">${esc(t('ops_not_checked'))}</p>` : `<div class="table-wrap"><table class="ops-table"><thead><tr>
             <th>${esc(t('ops_col_index_set'))}</th><th class="num">${esc(t('ops_col_fields_limit').replace('{n}', formatNumber(d.limit)))}</th><th></th><th>${esc(t('ops_col_state'))}</th></tr></thead>
             <tbody>${setRows}</tbody></table></div>

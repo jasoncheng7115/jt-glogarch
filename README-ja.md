@@ -1,4 +1,4 @@
-# jt-glogarch v1.42.0
+# jt-glogarch v1.42.1
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.42.0-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.42.1-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -188,7 +188,7 @@ Telegram・Discord・Slack・Microsoft Teams・Nextcloud Talk・Zulip・標準 W
 
 ### Graylog 運用（v1.42.0 以降）
 
-Graylog が保存できなかったメッセージの送信元を探します。Graylog Open は書き込み失敗の入力や送信元を記録しないため、同じフィールドを持つ保存済みメッセージから送信元を推定します（確定/可能性が高い/特定できません）。フィールドと日ごとの失敗件数、インデックスごとに型が異なるフィールド、インデックスセットごとのフィールド数（2,048 を超えるとフィールド名なしの検索が拒否されます）を表示します。「文字列に固定」は Graylog 自体のカスタムフィールド型をインデックスセットに設定します（次のローテーションから有効、ログイン中のユーザーの Graylog アカウントで実行し、操作監査に記録）。定期確認は既定で 1 時間ごとに実行されます（ページでオフにできます）。新しい送信元は一度だけ通知します。
+Graylog が保存できなかったメッセージの送信元を探します。Graylog Open は書き込み失敗の入力や送信元を記録しないため、同じフィールドを持つ保存済みメッセージから送信元を推定します（確定/可能性が高い/特定できません）。フィールドと日ごとの失敗件数、インデックスごとに型が異なるフィールド、インデックスセットごとのフィールド数とクラスター自身の上限（超えるとフィールド名なしの検索が拒否されます。上限は OpenSearch の indices.query.bool.max_clause_count で、OpenSearch から読み取ります）を表示します。「文字列に固定」は Graylog 自体のカスタムフィールド型をインデックスセットに設定します（次のローテーションから有効、ログイン中のユーザーの Graylog アカウントで実行し、操作監査に記録）。定期確認は既定で 1 時間ごとに実行されます（ページでオフにできます）。新しい送信元は一度だけ通知します。
 
 ### アラート管理（v1.17.0 以降）
 

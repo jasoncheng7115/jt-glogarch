@@ -2,6 +2,17 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.42.1] - 2026-12-20
+
+### Fixed
+- **Graylog Ops and AI chat used a fixed 2,048 as the field limit.** A word without a field name is searched in every field of each index, and OpenSearch refuses the search once an index has more fields than `indices.query.bool.max_clause_count`. That limit belongs to the cluster: OpenSearch's default is 1,024, a Graylog Data Node sets 32,768, and 2,048 was one site's own setting. A site on the default saw "OK" for index sets of 1,024 to 2,048 fields whose bare-word searches were already refused, and AI chat did not scope bare words there until a search had failed.
+  - The limit is now read from OpenSearch (`GET _cluster/settings?include_defaults=true`: transient, then persistent, then the node's own setting) when the server has an OpenSearch connection, or taken from OpenSearch's own refusal ("limit: N"). Without either, the page uses the default of what runs (1,024, or 32,768 for a Data Node) and says so.
+  - The Field count card says where its limit came from. Field checks stored by 1.42.0 are judged again against the limit when the page is opened.
+- **Operation Audit showed an id instead of the name of a stream or dashboard that was created and removed within a few minutes** (`stream:6b27dc4a...`, also in the sensitive-operation notification), and no name at all for its creation.
+  - Graylog 7 sends a create as `{"entity": {...}}`, so the title is now read from there; a request body that was cut short still gives its title.
+  - Names were looked up only in a list of Graylog's resources refreshed every 6 minutes. A Graylog id begins with the second it was made, so a resource missing from that list is now named after the create of the same kind made in that second (never when two creates could match). Entries already stored are named the same way when the service starts.
+  - Dashboards, event definitions, notifications and lookup tables are read past the first 100.
+
 ## [1.42.0] - 2026-12-17
 
 ### Added

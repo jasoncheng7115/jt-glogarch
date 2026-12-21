@@ -15,6 +15,7 @@ from glogarch.core.config import OpsConfig
 from glogarch.core.config_writer import update_config
 from glogarch.graylog import alerting as gla
 from glogarch.graylog.maintenance import is_graylog_internal_prefix
+from glogarch.opensearch import clause_limit
 from glogarch.web import gl_identity
 from glogarch.web.routes.alerting import _call
 from glogarch.web.routes.api import _audit, _config_path, _db, _settings
@@ -69,6 +70,15 @@ def summarize(db, server: str, now: datetime | None = None) -> dict:
     return {"days": days, "fields": out_fields, "other": out_other}
 
 
+def _field_limit(srv, fields: dict | None) -> dict:
+    """The limit the last field check read for this server, else the last one known, else
+    OpenSearch's default (stated as such on the page)."""
+    if fields and isinstance(fields.get("limit"), int):
+        return {"limit": fields["limit"], "source": fields.get("limit_source") or "default"}
+    return clause_limit.peek(clause_limit.key_for(srv)) or {"limit": clause_limit.OPENSEARCH_DEFAULT,
+                                                            "source": "unknown"}
+
+
 @router.get("/ops")
 def ops_get(request: Request, server: str = ""):
     settings = _settings(request)
@@ -79,9 +89,14 @@ def ops_get(request: Request, server: str = ""):
     s = summarize(db, srv.name)
     fields, fields_at = db.ops_get(srv.name, "fields")
     failing = {r["field"] for r in s["fields"]}
+    lim = _field_limit(srv, fields)
     if fields:
         for c in fields.get("conflicts") or []:
             c["failing"] = c["field"] in failing
+        for x in fields.get("index_sets") or []:
+            # a check stored by an older release carries no limit and was judged against a fixed 2,048: judge again here
+            if isinstance(x.get("fields"), int):
+                x["level"] = F.field_level(x["fields"], lim["limit"])
     last, _ = db.ops_get(srv.name, "last_run")
     unread, _ = db.ops_get(srv.name, "unread")
     cursor, _ = db.ops_get(srv.name, "cursor")
@@ -89,7 +104,7 @@ def ops_get(request: Request, server: str = ""):
             "config": settings.ops.model_dump(), "last_run": last, "unread": unread,
             "read_up_to": (cursor or {}).get("ts"), "running": srv.name in C._busy,
             "signed_in": srv.name in gl_identity.signed_in_servers(request.session),
-            "limit": F.BARE_WORD_LIMIT, "fields_check": fields, "fields_checked_at": fields_at, **s}
+            "limit": lim["limit"], "limit_source": lim["source"], "fields_check": fields, "fields_checked_at": fields_at, **s}
 
 
 @router.post("/ops/check")

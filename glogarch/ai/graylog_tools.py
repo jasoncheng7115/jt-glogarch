@@ -49,6 +49,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 from glogarch.core.archive_status import archive_status
+from glogarch.opensearch import clause_limit
 from glogarch.ai.query_syntax import LEADING_WILDCARD_MSG, fix_terms, query_problem
 from glogarch.utils.logging import get_logger
 from glogarch.security.attack import techniques_for
@@ -491,11 +492,11 @@ async def _graylog_post(ctx: Ctx, path: str, body: dict) -> dict:
 # --- what a Graylog refuses, learnt before the first query ----------------------
 # A word without a field makes OpenSearch expand it to every field of each index; an
 # index with more than 2048 fields refuses the whole search ("field expansion for [*]
-# matches too many fields, limit: 2048"). Measured on log4 (7.2.2, OpenSearch 2.19.7,
-# 3,566 fields in all): a bare word over 24 h ran, over 7 days it was refused because
-# older indices held 2,310-2,785 fields each. So a server whose field list is over the
-# limit has every bare word scoped to `message` from the start, and the model is told so.
-FIELD_EXPANSION_LIMIT = 2048
+# matches too many fields, limit: N"). N is the cluster's indices.query.bool.max_clause_count,
+# read by `opensearch.clause_limit` (OpenSearch's default is 1024; log3/log4 set 2048 in
+# opensearch.yml: a bare word over 24 h ran there, over 7 days it was refused because older
+# indices held 2,310-2,785 fields each). So a server whose field list is over ITS limit has
+# every bare word scoped to `message` from the start, and the model is told so.
 LIMITS_TTL_SEC = 3600
 LIMITS_RETRY_SEC = 300          # the field list could not be read: ask again sooner
 _FIELD_LIMIT_MARKERS = ("field expansion for [*]", "matches too many fields",
@@ -548,12 +549,16 @@ def is_field_limit_error(text: str) -> bool:
     return any(m in t for m in _FIELD_LIMIT_MARKERS)
 
 
-def mark_bare_words_scoped(ctx: Ctx) -> None:
+def mark_bare_words_scoped(ctx: Ctx, error: Any = None) -> None:
     """A search was refused for the field limit although the field list did not say so
-    (the list could not be read, or fields were added since): remember it for this server."""
+    (the list could not be read, or fields were added since): remember it for this server,
+    and the limit the refusal named."""
     key = _base_url(ctx.server)
     lim = dict((_LIMITS.get(key) or (0.0, {}))[1])
     lim["bare_words"] = "message"
+    n = clause_limit.learn(clause_limit.key_for(ctx.server), error)
+    if n:
+        lim.update(field_limit=n, field_limit_source="refused")
     _LIMITS[key] = (time.monotonic(), lim)
 
 
@@ -570,11 +575,14 @@ async def server_limits(ctx: Ctx) -> dict:
         return hit[1]
     lim = {"fields": None, "bare_words": (hit[1].get("bare_words") if hit else None) or "all",
            "no_group": list(ALWAYS_FULL_TEXT)}
+    fl = await clause_limit.get_limit(ctx.settings, ctx.server,
+                                      gl_get=lambda p: _graylog_get(ctx, p, {}))
+    lim.update(field_limit=fl["limit"], field_limit_source=fl["source"])
     try:
         got = await _graylog_get(ctx, "/api/system/fields", {})
         n = len(got.get("fields") or [])
         lim["fields"] = n
-        lim["bare_words"] = "message" if n > FIELD_EXPANSION_LIMIT else lim["bare_words"]
+        lim["bare_words"] = "message" if n > fl["limit"] else lim["bare_words"]
     except Exception as e:
         log.info("Graylog field list not readable; bare words left as they are", server=key, error=str(e)[:200])
     try:
@@ -654,8 +662,8 @@ def _rewrite_note(rw: dict) -> dict:
         why.append('A timestamp range was written the one way Graylog reads it, "YYYY-MM-DD HH:MM:SS.sss" in UTC '
                    "and in quotes: without the quotes the search fails, and without the milliseconds it finds nothing.")
     if rw.get("bare_words"):
-        why.append(f"This Graylog has indices with more than {FIELD_EXPANSION_LIMIT:,} fields, so bare words "
-                   "were searched in the message field. Name a field (source:..., user_name:...) to search it.")
+        why.append("This Graylog has indices with more fields than OpenSearch searches at once for a word "
+                   "without a field, so bare words were searched in the message field. Name a field (source:..., user_name:...) to search it.")
     if rw.get("identity"):
         why.append("A person's name was also searched under their other names on this site, and other people a "
                    "name prefix also matched were left out (see identity_expanded).")
@@ -770,7 +778,8 @@ def limits_note(lim: dict, capped: list[str], cap_hours: float) -> str:
         n = lim.get("fields")
         parts.append(
             ("This Graylog has " + (f"{n:,} fields, " if isinstance(n, int) else "")
-             + f"more than the {FIELD_EXPANSION_LIMIT:,} OpenSearch can search at once for a word without a field. "
+             + f"more than the {int(lim.get('field_limit') or clause_limit.OPENSEARCH_DEFAULT):,} OpenSearch "
+             "can search at once for a word without a field. "
              "So here a bare word or phrase is searched in `message` only (the tools rewrite swap as message:swap). "
              "To find a host, user, address or value, name its field: source:pc-108, user_name:admin, "
              "source_ip:192.0.2.10; never a bare \"pc-108\"."))
@@ -2020,7 +2029,7 @@ async def call_tool(name: str, args: dict, ctx: Ctx) -> dict:
                   and not (rewrite or {}).get("identity") and is_field_limit_error(e) else None)
             if not q1 or q1 == q0:
                 raise
-            mark_bare_words_scoped(ctx)
+            mark_bare_words_scoped(ctx, e)
             rewrite = _chain(q1, bare_words=True)
             args = {**args, "query": q1}
             result = await t.run(args, ctx)

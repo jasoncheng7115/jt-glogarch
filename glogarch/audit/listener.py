@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from glogarch.audit import names as N
 from glogarch.audit.parser import (
     parse_syslog_payload, parse_syslog_hostname,
     parse_nginx_json, process_raw_entry, is_noise,
@@ -84,6 +85,8 @@ class AuditSyslogListener:
         self._token_cache_task: asyncio.Task | None = None
         self._session_cache: dict[str, str] = {}  # session_id → username
         self._resource_cache: dict[str, str] = {}  # resource_id → name
+        # recent creates: a resource made and removed between two cache refreshes is named from these
+        self._creates = N.CreateLog()
         # user id -> the fields a change is told by (1.39): a PUT carries the whole user, not what changed
         self._user_snap: dict[str, dict] = {}
 
@@ -481,6 +484,11 @@ class AuditSyslogListener:
     async def _periodic_token_cache(self) -> None:
         """Refresh caches: resources every 5 min, IP→user every 2 min, tokens every 10 min."""
         # Initial load — build all caches immediately on startup
+        # stored entries first: it reads only our own DB, so it must not wait on Graylog
+        try:
+            await self._backfill_names()
+        except Exception as e:
+            log.warning("Could not name stored audit entries shown by id", error=str(e))
         try:
             await self._refresh_resource_cache()
         except Exception as e:
@@ -637,6 +645,34 @@ class AuditSyslogListener:
             return f"{rtype}:{rid[:8]}..."
         return ""
 
+    async def _backfill_names(self) -> None:
+        """Stored entries shown by id (a resource made and removed between two refreshes, or a
+        Graylog 7 create whose title sat under `entity`) get the name their create gave."""
+        if self.db is None:
+            return
+        rows = await asyncio.to_thread(self.db.api_audit_rows_to_name, sorted(N.CREATE_KIND))
+        pairs = N.fill_stored(rows)
+        if pairs:
+            n = await asyncio.to_thread(self.db.set_api_audit_target_names, pairs)
+            log.info("Named stored audit entries", count=n)
+
+    @staticmethod
+    async def _paged(client, url: str, key: str, max_pages: int = 50) -> list[dict]:
+        """Every element of a paginated Graylog list (one page of 100 missed the rest)."""
+        out: list[dict] = []
+        sep = "&" if "?" in url else "?"
+        for page in range(1, max_pages + 1):
+            r = await client.get(f"{url}{sep}per_page=100&page={page}")
+            if r.status_code != 200:
+                break
+            d = r.json()
+            items = d.get(key) or d.get("elements") or []
+            out.extend(i for i in items if isinstance(i, dict))
+            total = d.get("total") or 0
+            if not items or len(items) < 100 or len(out) >= total:
+                break
+        return out
+
     async def _refresh_resource_cache(self) -> None:
         """Cache Graylog resource IDs → names (inputs, streams, etc.)."""
         # Build into a FRESH dict and swap at the end. Mutating the live
@@ -673,23 +709,13 @@ class AuditSyslogListener:
                         for s in r.json().get("index_sets", []):
                             _new[f"indexset:{s['id']}"] = s.get("title", s["id"])
                     # Views / Dashboards
-                    r = await client.get(f"{srv.url.rstrip('/')}/api/views?per_page=100")
-                    if r.status_code == 200:
-                        for v in r.json().get("views", r.json().get("elements", [])):
-                            _new[f"view:{v['id']}"] = v.get("title", v["id"])
+                    for v in await AuditSyslogListener._paged(client, f"{srv.url.rstrip('/')}/api/views", "views"):
+                        _new[f"view:{v['id']}"] = v.get("title", v["id"])
                     # Lookup tables, adapters, caches
-                    r = await client.get(f"{srv.url.rstrip('/')}/api/system/lookup/tables?per_page=100")
-                    if r.status_code == 200:
-                        for t in r.json().get("lookup_tables", []):
+                    for path, key in (("tables", "lookup_tables"), ("adapters", "data_adapters"),
+                                      ("caches", "caches")):
+                        for t in await AuditSyslogListener._paged(client, f"{srv.url.rstrip('/')}/api/system/lookup/{path}", key):
                             _new[f"lookup:{t['id']}"] = t.get("title", t["id"])
-                    r = await client.get(f"{srv.url.rstrip('/')}/api/system/lookup/adapters?per_page=100")
-                    if r.status_code == 200:
-                        for a in r.json().get("data_adapters", []):
-                            _new[f"lookup:{a['id']}"] = a.get("title", a["id"])
-                    r = await client.get(f"{srv.url.rstrip('/')}/api/system/lookup/caches?per_page=100")
-                    if r.status_code == 200:
-                        for c in r.json().get("caches", []):
-                            _new[f"lookup:{c['id']}"] = c.get("title", c["id"])
                     # Pipelines
                     r = await client.get(f"{srv.url.rstrip('/')}/api/system/pipelines/pipeline")
                     if r.status_code == 200:
@@ -701,15 +727,13 @@ class AuditSyslogListener:
                         for p in (r.json() if isinstance(r.json(), list) else []):
                             _new[f"pipeline_rule:{p['id']}"] = p.get("title", p["id"])
                     # Event definitions
-                    r = await client.get(f"{srv.url.rstrip('/')}/api/events/definitions?per_page=100")
-                    if r.status_code == 200:
-                        for e in r.json().get("event_definitions", []):
-                            _new[f"event:{e['id']}"] = e.get("title", e["id"])
+                    for e in await AuditSyslogListener._paged(client, f"{srv.url.rstrip('/')}/api/events/definitions",
+                                               "event_definitions"):
+                        _new[f"event:{e['id']}"] = e.get("title", e["id"])
                     # Event notifications
-                    r = await client.get(f"{srv.url.rstrip('/')}/api/events/notifications?per_page=100")
-                    if r.status_code == 200:
-                        for n in r.json().get("notifications", []):
-                            _new[f"event_notif:{n['id']}"] = n.get("title", n["id"])
+                    for n in await AuditSyslogListener._paged(client, f"{srv.url.rstrip('/')}/api/events/notifications",
+                                               "notifications"):
+                        _new[f"event_notif:{n['id']}"] = n.get("title", n["id"])
                     # Outputs
                     r = await client.get(f"{srv.url.rstrip('/')}/api/system/outputs")
                     if r.status_code == 200:
@@ -1042,29 +1066,16 @@ class AuditSyslogListener:
 
         # For create/modify operations, extract title/name/username from request body
         if not entry.get("target_name"):
-            body_raw = raw.get("request_body") or ""
-            if body_raw and body_raw != "-":
-                try:
-                    import json as _json
-                    body_obj = _json.loads(body_raw)
-                    op = entry.get("operation", "")
-                    if op == "auth.login":
-                        t = body_obj.get("username", "")
-                    elif op.startswith("user."):
-                        t = body_obj.get("username") or body_obj.get("full_name") or ""
-                    elif op == "processing.config":
-                        # Show processor names from the order list
-                        procs = body_obj.get("processor_order", [])
-                        names = [p.get("name", "") for p in procs if p.get("name")]
-                        t = ", ".join(names) if names else ""
-                    elif op == "role.create" or op == "role.modify":
-                        t = body_obj.get("name") or body_obj.get("description") or ""
-                    else:
-                        t = body_obj.get("title") or body_obj.get("name") or ""
-                    if t:
-                        entry["target_name"] = str(t)[:120]
-                except Exception as e:
-                    log.debug("Could not derive a target name from the request body", error=str(e))
+            t = N.body_target(entry.get("operation", ""), raw.get("request_body") or "")
+            if t:
+                entry["target_name"] = t
+
+        # an id the cache does not know (made and removed between two refreshes): the create that made it
+        m = N.PLACEHOLDER_RE.match(entry.get("target_name") or "")
+        if m and N.PLACEHOLDER_KIND.get(m.group(1)):
+            title = self._creates.match(N.PLACEHOLDER_KIND[m.group(1)], m.group(2))
+            if title:
+                entry["target_name"] = title
 
         # Fallback: extract meaningful segment from URI for operations without target
         if not entry.get("target_name"):
@@ -1114,6 +1125,10 @@ class AuditSyslogListener:
         # For logout, use the username as target
         if entry.get("operation") == "auth.logout" and not entry.get("target_name"):
             entry["target_name"] = entry.get("username", "")
+
+        self._creates.record(entry.get("operation", ""), entry.get("timestamp", ""),
+                             entry.get("request_time_ms", 0.0), entry.get("target_name", ""),
+                             entry.get("status_code", 0))
 
         # Queue for batch insert
         asyncio.get_event_loop().create_task(self._enqueue(entry))

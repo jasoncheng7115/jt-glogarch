@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from glogarch.clusterops import failures as F
 from glogarch.graylog.client import GraylogClient
 from glogarch.graylog.maintenance import is_graylog_internal_prefix
+from glogarch.opensearch import clause_limit
 from glogarch.ratelimit.limiter import RateLimiter
 from glogarch.utils.errtext import exc_text
 from glogarch.utils.logging import get_logger
@@ -167,7 +168,9 @@ async def index_sets(client: GraylogClient) -> list[dict]:
             for s in (d or {}).get("index_sets") or [] if s.get("id")]
 
 
-async def check_fields(client: GraylogClient, sets: list[dict], days: int) -> dict:
+async def check_fields(client: GraylogClient, sets: list[dict], days: int, limit: dict) -> dict:
+    """Field count of every log index set against `limit` ({limit, source}, `clause_limit.get_limit`)."""
+    n_limit = int(limit["limit"])
     counts = []
     for s in sets:
         if is_graylog_internal_prefix(s.get("index_prefix")):
@@ -176,13 +179,14 @@ async def check_fields(client: GraylogClient, sets: list[dict], days: int) -> di
             d = await client.get(f"/api/system/indices/index_sets/types/{s['id']}",
                                  params={"page": 1, "per_page": 1})
             n = int(((d or {}).get("pagination") or {}).get("total") or (d or {}).get("total") or 0)
-            counts.append({**s, "fields": n, "level": F.field_level(n)})
+            counts.append({**s, "fields": n, "level": F.field_level(n, n_limit)})
         except Exception as e:
             counts.append({**s, "fields": None, "level": "error", "error": sanitize(exc_text(e))[:200]})
     fl = await client.post_once("/api/views/fields", headers=_H, json={
         "streams": [], "timerange": {"type": "relative", "range": int(max(1, min(days, 90)) * 86400)}})
     fl = fl if isinstance(fl, list) else []
-    return {"index_sets": counts, "conflicts": F.compound_types(fl), "fields_total": len(fl)}
+    return {"index_sets": counts, "conflicts": F.compound_types(fl), "fields_total": len(fl),
+            "limit": n_limit, "limit_source": limit.get("source")}
 
 
 def _now() -> datetime:
@@ -255,7 +259,8 @@ async def run_check(settings, db, server, force: bool = False, notify: bool = Tr
             fc, fc_at = db.ops_get(server.name, "fields")
             if force or not fc or _age_sec(fc_at) > FIELDS_EVERY_SEC:
                 try:
-                    db.ops_set(server.name, "fields", await check_fields(client, sets, int(cfg.infer_days or 10)))
+                    lim = await clause_limit.get_limit(settings, server, gl_get=lambda p: client.get(p), force=force)
+                    db.ops_set(server.name, "fields", await check_fields(client, sets, int(cfg.infer_days or 10), lim))
                 except Exception as e:
                     out["errors"].append(f"field check: {sanitize(exc_text(e))[:200]}")
     except Exception as e:

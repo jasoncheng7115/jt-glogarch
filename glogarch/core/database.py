@@ -3305,6 +3305,34 @@ class ArchiveDB:
                 self._rollback_safely()
                 raise
 
+    def api_audit_rows_to_name(self, ops: list[str], days: int = 400) -> list[dict]:
+        """Audit rows a resource name may be missing from: creates of `ops`, and rows whose
+        target is a "<label>:<id>..." placeholder (audit.names.fill_stored decides)."""
+        since = _dt_to_str(datetime.utcnow() - timedelta(days=days))
+        marks = ",".join("?" * len(ops)) or "''"
+        cur = self.conn.execute(
+            f"SELECT id, timestamp, operation, status_code, request_time_ms, request_body, target_name "  # nosec B608 - placeholders only
+            f"FROM api_audit WHERE created_at >= ? AND (operation IN ({marks}) OR target_name LIKE '%...')",
+            (since, *ops))
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def set_api_audit_target_names(self, pairs: list[tuple[int, str]]) -> int:
+        """Give audit rows the resource name found for them (id, name)."""
+        if not pairs:
+            return 0
+        with self._lock:
+            try:
+                n = 0
+                for rid, name in pairs:
+                    n += self.conn.execute("UPDATE api_audit SET target_name = ? WHERE id = ?",
+                                           (name, rid)).rowcount
+                self.conn.commit()
+                return n
+            except Exception:
+                self._rollback_safely()
+                raise
+
     def insert_api_audit_batch(self, entries: list[dict]) -> int:
         """Batch insert parsed API audit entries."""
         if not entries:
