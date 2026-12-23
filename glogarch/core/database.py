@@ -7,9 +7,11 @@ from glogarch.utils.logging import get_logger
 
 log = get_logger(__name__)
 
+import hashlib
 import json
 import re
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -424,6 +426,51 @@ CREATE TABLE IF NOT EXISTS ops_state (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (server, k)
 );
+-- performance samples (added 1.46, clusterops/perf.py): one row per reading of a Graylog cluster
+CREATE TABLE IF NOT EXISTS ops_perf (
+    server TEXT NOT NULL,
+    at     REAL NOT NULL,
+    v      TEXT NOT NULL,
+    PRIMARY KEY (server, at)
+) WITHOUT ROWID;
+-- packet-capture agents (added 1.44): only the hash of an agent's token is kept
+CREATE TABLE IF NOT EXISTS ops_agents (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server     TEXT NOT NULL,
+    host       TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    seen_at    REAL NOT NULL DEFAULT 0,
+    status     TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (server, host)
+);
+-- messages OpenSearch refused, found by an agent (raw = as received); times are epoch seconds
+CREATE TABLE IF NOT EXISTS ops_caught (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server     TEXT NOT NULL,
+    host       TEXT NOT NULL,
+    ts         REAL NOT NULL,
+    src        TEXT NOT NULL,
+    port       INTEGER NOT NULL,
+    proto      TEXT NOT NULL,
+    field      TEXT NOT NULL,
+    ftype      TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    index_name TEXT NOT NULL,
+    failed_at  REAL NOT NULL,
+    named      INTEGER NOT NULL,
+    total      INTEGER NOT NULL,
+    refused    INTEGER NOT NULL,
+    bytes      INTEGER NOT NULL,
+    raw        BLOB NOT NULL,
+    digest     TEXT NOT NULL,
+    stored_at  REAL NOT NULL,
+    sent_at    REAL NOT NULL DEFAULT 0,
+    confirmed  INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (server, digest)
+);
+CREATE INDEX IF NOT EXISTS idx_ops_caught_time ON ops_caught (server, stored_at);
 
 -- jt-ipam data kept between runs (added 1.39): k = 'subnets' / 'status', v = JSON
 CREATE TABLE IF NOT EXISTS ipam_cache (
@@ -490,7 +537,10 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
     title      TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    pinned_at  TEXT
+    pinned_at  TEXT,
+    summary      TEXT NOT NULL DEFAULT '',
+    summary_upto INTEGER NOT NULL DEFAULT 0,
+    summary_ipam INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_ai_conv_user ON ai_conversations (username, updated_at);
 CREATE TABLE IF NOT EXISTS ai_messages (
@@ -775,6 +825,11 @@ class ArchiveDB:
             existing_ac = {row[1] for row in conn.execute("PRAGMA table_info(ai_conversations)").fetchall()}
             if existing_ac and "pinned_at" not in existing_ac:
                 conn.execute("ALTER TABLE ai_conversations ADD COLUMN pinned_at TEXT")
+            # what the earlier part of a long chat says (ai/compact.py, 1.45): the messages stay as they are
+            for col, kind in (("summary", "TEXT NOT NULL DEFAULT ''"), ("summary_upto", "INTEGER NOT NULL DEFAULT 0"),
+                              ("summary_ipam", "INTEGER NOT NULL DEFAULT 0")):
+                if existing_ac and col not in existing_ac:
+                    conn.execute(f"ALTER TABLE ai_conversations ADD COLUMN {col} {kind}")
         except Exception as e:
             log.warning("Schema migration failed (ai_conversations.pinned_at)", error=str(e))
         # report_history: triggered_by column (manual vs scheduled)
@@ -2668,6 +2723,12 @@ class ArchiveDB:
             (case_id, artifact_id)).fetchone()
         return {**dict(r), "meta": _json.loads(r["meta"] or "{}")} if r else None
 
+    def case_of_conversation(self, conversation_id: int) -> int | None:
+        """The newest case an AI chat conversation was saved as."""
+        r = self.conn.execute("SELECT a.case_id FROM sec_case_artifacts a JOIN sec_cases c ON c.id = a.case_id "
+                              "WHERE a.conversation_id = ? ORDER BY a.case_id DESC LIMIT 1", (int(conversation_id),)).fetchone()
+        return int(r[0]) if r else None
+
     def list_security_cases(self, status: str | None = None, limit: int = 200) -> list[dict]:
         w, args = ("WHERE c.status = ?", [status]) if status else ("", [])
         rows = self.conn.execute(
@@ -2848,6 +2909,17 @@ class ArchiveDB:
                           "chart_ideas": _json.loads(m["chart_ideas"] or "[]"),
                           "checks": obj(m["checks"])} for m in msgs]
         return d
+
+    def ai_set_summary(self, conversation_id: int, text: str, upto: int, ipam: bool) -> None:
+        """What the messages up to `upto` say (ai/compact.py). The messages themselves stay."""
+        with self._lock:
+            try:
+                self.conn.execute("UPDATE ai_conversations SET summary = ?, summary_upto = ?, summary_ipam = ? WHERE id = ?",
+                                  (text, int(upto), 1 if ipam else 0, int(conversation_id)))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
 
     def ai_mark_stopped(self, message_id: int) -> None:
         """The user stopped this question before an answer came (shown as stopped)."""
@@ -3193,9 +3265,17 @@ class ArchiveDB:
 
     # --- Audit Log ---
 
+    # one line per tool call of an AI answer, and what people search for: in the audit log only
+    AUDIT_NOT_LOGGED = frozenset({"ai_tool_call", "search_started"})
+    AUDIT_WARN = frozenset({"login_failed", "login_limited", "archive_deleted"})
+
     def audit(self, action: str, detail: str = "", username: str = "", ip_address: str = "") -> None:
-        """Record an audit log entry."""
+        """Record an audit log entry, and write the same entry to the system log."""
         from glogarch.utils.sanitize import sanitize
+        if action not in self.AUDIT_NOT_LOGGED:
+            write = log.warning if action in self.AUDIT_WARN or action.endswith("_failed") else log.info
+            write("Audit", action=action, user=username or "-", ip=ip_address or "-",
+                  detail=(sanitize(detail) or "")[:300])
         with self._lock:
             try:
                 self.conn.execute(
@@ -3206,6 +3286,11 @@ class ArchiveDB:
             except Exception:
                 self._rollback_safely()
                 raise
+
+    def audit_knows_user(self, username: str) -> bool:
+        """Whether this name has signed in here before (the session user of any audit entry)."""
+        return bool(username) and self.conn.execute(
+            "SELECT 1 FROM audit_log WHERE username = ? COLLATE NOCASE LIMIT 1", (username,)).fetchone() is not None
 
     def list_audit(self, limit: int = 200) -> list[dict]:
         """Get recent audit log entries."""
@@ -3525,6 +3610,46 @@ class ArchiveDB:
                 self._rollback_safely()
                 raise
 
+    def perf_add(self, server: str, at: float, sample: dict) -> None:
+        with self._lock:
+            try:
+                self.conn.execute("INSERT OR REPLACE INTO ops_perf (server, at, v) VALUES (?, ?, ?)",
+                                  (server, float(at), json.dumps(sample, ensure_ascii=False, separators=(",", ":"))))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def perf_rows(self, server: str, since: float, limit: int = 0, every: int = 1) -> list[dict]:
+        """Performance samples from `since` on, oldest first; `limit` = only the newest that many,
+        `every` = only each n-th sample (a week of them for a chart)."""
+        rows = self.conn.execute(
+            "SELECT v FROM (SELECT v, at, ROW_NUMBER() OVER (ORDER BY at DESC) AS n FROM ops_perf "
+            "WHERE server = ? AND at >= ?) WHERE (n - 1) % ? = 0 ORDER BY at DESC LIMIT ?",
+            (server, float(since), max(1, int(every)), int(limit) if limit else -1)).fetchall()
+        out = []
+        for r in reversed(rows):
+            try:
+                out.append(json.loads(r[0]))
+            except ValueError:
+                log.warning("Performance sample unreadable", server=server)
+        return out
+
+    def perf_last(self, server: str) -> dict | None:
+        rows = self.perf_rows(server, 0, limit=1)
+        return rows[0] if rows else None
+
+    def perf_prune(self, server: str, days: int) -> int:
+        with self._lock:
+            try:
+                n = self.conn.execute("DELETE FROM ops_perf WHERE server = ? AND at < ?",
+                                      (server, time.time() - max(1, int(days)) * 86400)).rowcount
+                self.conn.commit()
+                return n
+            except Exception:
+                self._rollback_safely()
+                raise
+
     def ops_add_failures(self, server: str, groups: list[dict]) -> None:
         """Add counted failures: each group {day, kind, field, ftype, index_set, count, first_at,
         last_at, last_index, samples}; samples merged (distinct, at most 5)."""
@@ -3609,6 +3734,118 @@ class ArchiveDB:
             except Exception:
                 self._rollback_safely()
                 raise
+
+    # ---- packet-capture agents (1.44) ---------------------------------------- #
+
+    _AGENT_COLS = ("id", "server", "host", "token_hash", "created_by", "created_at", "seen_at", "status")
+    _CAUGHT_COLS = ("id", "server", "host", "ts", "src", "port", "proto", "field", "ftype", "value", "index_name",
+                    "failed_at", "named", "total", "refused", "bytes", "stored_at", "sent_at", "confirmed")
+
+    def _ops_write(self, sql: str, args=()) -> sqlite3.Cursor:
+        with self._lock:
+            try:
+                cur = self.conn.execute(sql, args)
+                self.conn.commit()
+                return cur
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def _agent_row(self, r) -> dict:
+        d = dict(zip(self._AGENT_COLS, r))
+        try:
+            d["status"] = json.loads(d["status"] or "{}")
+        except ValueError:
+            d["status"] = {}
+        return d
+
+    def ops_agent_add(self, server: str, host: str, token_hash: str, user: str) -> None:
+        """A new agent; the same host installed again gets the new token and loses the old one."""
+        self._ops_write(
+            "INSERT INTO ops_agents (server, host, token_hash, created_by, created_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(server, host) DO UPDATE SET token_hash = excluded.token_hash, "
+            "created_by = excluded.created_by, created_at = excluded.created_at, seen_at = 0, status = '{}'",
+            (server, host, token_hash, user, _dt_to_str(datetime.utcnow())))
+
+    def ops_agent_by_hash(self, token_hash: str) -> dict | None:
+        r = self.conn.execute("SELECT id, server, host, token_hash, created_by, created_at, seen_at, status "
+                              "FROM ops_agents WHERE token_hash = ?", (token_hash,)).fetchone()
+        return self._agent_row(r) if r else None
+
+    def ops_agents(self, server: str) -> list[dict]:
+        return [self._agent_row(r) for r in self.conn.execute(
+            "SELECT id, server, host, token_hash, created_by, created_at, seen_at, status "
+            "FROM ops_agents WHERE server = ? ORDER BY host", (server,)).fetchall()]
+
+    def ops_agent_seen(self, agent_id: int, status: dict) -> None:
+        self._ops_write("UPDATE ops_agents SET seen_at = ?, status = ? WHERE id = ?",
+                        (time.time(), json.dumps(status, ensure_ascii=False), agent_id))
+
+    def ops_agent_delete(self, server: str, agent_id: int) -> bool:
+        return self._ops_write("DELETE FROM ops_agents WHERE server = ? AND id = ?", (server, agent_id)).rowcount > 0
+
+    def ops_caught_today(self, server: str) -> tuple[int, int]:
+        """(messages, bytes) stored in the last 24 hours."""
+        r = self.conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(raw)), 0) FROM ops_caught "
+                              "WHERE server = ? AND stored_at > ?", (server, time.time() - 86400)).fetchone()
+        return int(r[0]), int(r[1])
+
+    def ops_caught_add(self, row: dict) -> int | None:
+        """The new row's id, or None when this message is already stored."""
+        digest = hashlib.sha256(b"%.0f|%s|" % (row["ts"], row["src"].encode()) + row["raw"]).hexdigest()
+        cols = ("server", "host", "ts", "src", "port", "proto", "field", "ftype", "value", "index_name", "failed_at",
+                "named", "total", "refused", "bytes", "raw")
+        cur = self._ops_write(
+            "INSERT OR IGNORE INTO ops_caught (server, host, ts, src, port, proto, field, ftype, value, index_name, "
+            "failed_at, named, total, refused, bytes, raw, digest, stored_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            tuple(row[c] for c in cols) + (digest, time.time()))
+        return cur.lastrowid if cur.rowcount > 0 else None
+
+    def ops_caught_list(self, server: str, since: float, limit: int = 200) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, server, host, ts, src, port, proto, field, ftype, value, index_name, failed_at, named, total, "
+            "refused, bytes, stored_at, sent_at, confirmed FROM ops_caught WHERE server = ? AND stored_at > ? "
+            "ORDER BY ts DESC LIMIT ?", (server, since, limit)).fetchall()
+        return [dict(zip(self._CAUGHT_COLS, r)) for r in rows]
+
+    def ops_caught_get(self, server: str, ids: list[int]) -> list[dict]:
+        """Rows with their raw bytes."""
+        out = []
+        for i in ids:
+            r = self.conn.execute(
+                "SELECT id, server, host, ts, src, port, proto, field, ftype, value, index_name, failed_at, named, "
+                "total, refused, bytes, stored_at, sent_at, confirmed, raw FROM ops_caught WHERE server = ? AND id = ?",
+                (server, i)).fetchone()
+            if r:
+                out.append(dict(zip(self._CAUGHT_COLS + ("raw",), r)))
+        return out
+
+    def ops_caught_unsent(self, server: str, since: float, limit: int = 200) -> list[int]:
+        """Those that name the refused field: a message that only holds the value may be another one."""
+        return [r[0] for r in self.conn.execute(
+            "SELECT id FROM ops_caught WHERE server = ? AND named = 1 AND sent_at = 0 AND stored_at > ? ORDER BY id LIMIT ?",
+            (server, since, limit)).fetchall()]
+
+    def ops_caught_unconfirmed(self, server: str, since: float, limit: int = 200) -> list[dict]:
+        return [{"id": r[0], "stored_at": r[1]} for r in self.conn.execute(
+            "SELECT id, stored_at FROM ops_caught WHERE server = ? AND sent_at > ? AND confirmed = 0 ORDER BY id DESC LIMIT ?",
+            (server, since, limit)).fetchall()]
+
+    def ops_caught_mark(self, server: str, ids: list[int], sent_at: float | None = None, confirmed: bool = False) -> None:
+        for i in ids:
+            if confirmed:
+                self._ops_write("UPDATE ops_caught SET confirmed = 1 WHERE server = ? AND id = ?", (server, i))
+            else:
+                self._ops_write("UPDATE ops_caught SET sent_at = ? WHERE server = ? AND id = ?", (sent_at or 0, server, i))
+
+    def ops_caught_prune(self, server: str, days: int, keep: int) -> int:
+        n = self._ops_write("DELETE FROM ops_caught WHERE server = ? AND stored_at < ?",
+                            (server, time.time() - max(1, int(days)) * 86400)).rowcount
+        n += self._ops_write("DELETE FROM ops_caught WHERE server = ? AND id NOT IN "
+                             "(SELECT id FROM ops_caught WHERE server = ? ORDER BY id DESC LIMIT ?)",
+                             (server, server, keep)).rowcount
+        return n
 
     def ipam_get(self, key: str) -> tuple[dict | list | None, str | None]:
         """(value, updated_at) of one jt-ipam cache entry, (None, None) when absent."""

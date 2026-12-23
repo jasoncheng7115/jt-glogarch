@@ -369,9 +369,9 @@ def _prober(ctx: Any, args: dict, limit: int = PROBE_LIMIT) -> Prober:
 
     async def count(q: str) -> int:
         q = await scoped(q)
-        res = await G._graylog_post(ctx, "/api/search/aggregate", {
+        res = await G._aggregate_by_input(ctx, {
             "query": q, "timerange": tr, "group_by": [{"field": "gl2_source_input", "limit": 1000}],
-            "metrics": [{"function": "count"}]})
+            "metrics": [{"function": "count"}]}, total=True)
         return sum(int(r[1]) for r in res.get("datarows") or [])
 
     async def values(field: str, q: str) -> list[tuple[str, int]]:

@@ -120,7 +120,7 @@ function sigmaRender() {
             ? (r.last_error ? `<span class="pk-err fs-08">${esc(jobNote(r.last_error))}</span>`
                 : `${esc(t('sigma_last_count').replace('{n}', formatNumber(r.last_count || 0)))}<div class="text-muted fs-08">${esc(secUtc(r.last_run_at))}</div>`)
             : `<span class="text-muted">—</span>`;
-        const q = r.query ? `<code class="sigma-q">${esc(r.query)}</code>` : `<span class="pk-err fs-08">${esc(jobNote(r.error))}</span>`;
+        const q = r.query ? `<code class="sigma-q" title="${esc(r.query)}">${esc(r.query)}</code>` : `<span class="pk-err fs-08">${esc(jobNote(r.error))}</span>`;
         return `<tr>
             <td class="sl-chk"><input type="checkbox" data-act-change="sigmaSelect" data-act-self data-id="${esc(String(r.id))}" ${_sigma.sel.has(r.id) ? 'checked' : ''} aria-label="${esc(r.title)}"></td>
             <td><strong>${esc(r.title)}</strong>${secAttackChips(r.attack)}<div class="text-muted fs-08">${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">SigmaHQ</a> · ` : ''}${esc(t('sigma_group'))}${esc(t('sec_colon'))}<code>${esc(r.group_by)}</code> · ${esc(t('sigma_threshold'))}${esc(t('sec_colon'))}${esc(String(r.threshold))}</div>${(r.missing_fields || []).length
@@ -267,6 +267,7 @@ function sigmaDelete(id) {
 }
 
 function sigmaFieldMapForm() {
+    revUse('sigmamap');
     const text = Object.entries(_sigma.fieldMap).map(([a, b]) => `${a}=${b}`).join('\n');
     const el = document.getElementById('sec-s-form');
     el.innerHTML = `<p class="text-muted fs-085">${esc(t('sigma_fieldmap_help'))}</p>

@@ -6,6 +6,7 @@ const _case = {list: [], cur: null, pickFor: null};
 
 function secTab(which) {
     document.querySelectorAll('#sec-tabs .arch-tab').forEach(b => b.classList.toggle('active', b.dataset.arg === which));
+    tabIntoView('#sec-tabs');
     ['overview', 'incidents', 'cases', 'risk', 'sigma', 'identity'].forEach(k => { const p = document.getElementById(`sec-${k}-panel`); if (p) p.classList.toggle('hidden', which !== k); });
     if (which === 'identity' && typeof idLoad === 'function') idLoad();
     if (which === 'overview' && typeof ovLoad === 'function') ovLoad();
@@ -28,7 +29,7 @@ async function caseLoadList() {
     let cases = d.cases || [];
     if (!f) cases = cases.filter(c => c.status !== 'closed');
     _case.list = cases;
-    document.getElementById('sec-c-total').textContent = t('sec_total').replace('{n}', formatNumber(cases.length));
+    document.getElementById('sec-c-total').textContent = t('case_total').replace('{n}', formatNumber(cases.length));
     tb.innerHTML = cases.length ? cases.map(c => `<tr>
         <td class="text-muted">#${esc(String(c.id))}</td>
         <td class="al-title"><button type="button" class="al-name" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}">${esc(c.title)}</button></td>

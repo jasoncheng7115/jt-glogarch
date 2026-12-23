@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 import httpx
 import yaml
 
-from glogarch.security.sigma import (MAX_RULE_BYTES, YAML_LOADER, SigmaError, convert, parse_rule,
+from glogarch.security.sigma import (CONVERTER, MAX_RULE_BYTES, YAML_LOADER, SigmaError, convert, parse_rule,
                                      refuse_aliases, rule_from_doc)
 from glogarch.utils.logging import get_logger
 
@@ -82,6 +82,7 @@ def rule_fields(rule: dict, field_map: dict) -> list[str]:
     out: list[str] = []
 
     def add(name: str):
+        name = name or "message"          # '|all': [...] = keywords
         f = field_map.get(name, _GELF_FIELDS.get(name, name))
         if f and f not in out:
             out.append(f)
@@ -307,6 +308,43 @@ async def refresh(settings, db, *, force: bool = False, client: httpx.AsyncClien
         log.warning("Reading Graylog's field list failed", error=str(e)[:300])
     result["updated_rules"] = update_added_rules(db, cfg.sigma_field_map) if cfg.sigma_library_auto_update else []
     return result
+
+
+def reconvert(db, field_map: dict, *, upgrade: bool = False) -> int:
+    """Convert every stored rule and the library again (new field map, or a newer converter). Returns
+    how many added rules changed. After an upgrade a rule that worked is never switched off: when the
+    new converter refuses it, its query stays as it is."""
+    changed = 0
+    for r in db.list_sigma_rules():
+        full = db.get_sigma_rule(r["id"])
+        if not full:
+            continue
+        c = convert_entry(full["yaml"], field_map)
+        if (c["query"], c["error"]) == (full["query"], full["error"]):
+            continue
+        if upgrade and c["error"] and full["query"]:
+            log.warning("A Sigma rule keeps its earlier query: the converter now refuses it",
+                        rule=full["title"], reason=c["error"])
+            continue
+        db.update_sigma_rule(r["id"], {"query": c["query"], "error": c["error"],
+                                       **({"enabled": False} if c["error"] else {})})
+        changed += 1
+    rows = []
+    for e in db.list_sigma_library(with_yaml=True):
+        c = convert_entry(e["yaml"], field_map)
+        rows.append((c["query"], c["error"], json.dumps(c["fields"]), e["sigma_id"]))
+    db.update_sigma_library_conversions(rows)
+    return changed
+
+
+def reconvert_after_upgrade(db, field_map: dict) -> int | None:
+    """Once per converter version. None = nothing to do."""
+    if db.sigma_library_meta().get("converter") == CONVERTER:
+        return None
+    changed = reconvert(db, field_map, upgrade=True)
+    db.set_sigma_library_meta({"converter": CONVERTER})
+    log.info("Sigma rules converted again after the upgrade", rules_changed=changed)
+    return changed
 
 
 def update_added_rules(db, field_map: dict) -> list[dict]:

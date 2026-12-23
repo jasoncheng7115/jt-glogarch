@@ -32,6 +32,9 @@ command -v docker >/dev/null 2>&1 || { echo "ERROR: docker is required"; exit 3;
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required"; exit 3; }
 
 mkdir -p "${OUT_DIR}"
+# A report left by an earlier run must never answer for this one: when ZAP could not write (files owned
+# by another user), the gate read the old file and passed.
+rm -f "${OUT_DIR}"/zap-report.html "${OUT_DIR}"/zap-report.json "${OUT_DIR}"/zap.yaml
 # The ZAP container runs as uid 1000 ("zap"); make the mounted report dir
 # writable by it so the HTML/JSON reports can be produced.
 chmod 0777 "${OUT_DIR}"
@@ -58,8 +61,13 @@ set -e
 echo "==> ZAP finished (raw exit ${ZAP_RC})"
 
 REPORT_JSON="${OUT_DIR}/zap-report.json"
-if [ ! -f "${REPORT_JSON}" ]; then
+if [ ! -s "${REPORT_JSON}" ]; then
     echo "ERROR: no JSON report produced at ${REPORT_JSON}"
+    exit 3
+fi
+
+if ! jq -e --arg t "${TARGET%/}" '[.site[]."@name"] | index($t)' "${REPORT_JSON}" >/dev/null; then
+    echo "ERROR: the report is not about ${TARGET}"
     exit 3
 fi
 

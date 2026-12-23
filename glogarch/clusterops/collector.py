@@ -21,6 +21,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from glogarch.clusterops import failures as F
+from glogarch.graylog import by_input
 from glogarch.graylog.client import GraylogClient
 from glogarch.graylog.maintenance import is_graylog_internal_prefix
 from glogarch.opensearch import clause_limit
@@ -145,7 +146,7 @@ async def senders(client: GraylogClient, field: str, days: int) -> list[dict]:
             "timerange": {"type": "relative", "range": int(max(1, min(days, 90)) * 86400)},
             "group_by": [{"field": "gl2_source_input", "limit": 20}, {"field": "source", "limit": 20}],
             "metrics": [{"function": "count"}, {"function": "latest", "field": field}]}
-    resp = await client.post_once("/api/search/aggregate", json=body, headers=_H)
+    resp = await by_input.ask(lambda b: client.post_once("/api/search/aggregate", json=b, headers=_H), body, total=False)
     rows = []
     for r in (resp or {}).get("datarows") or []:
         if isinstance(r, list) and len(r) == 4:
@@ -164,12 +165,32 @@ async def infer_field(client: GraylogClient, field: str, values: list, ftype: st
 
 async def index_sets(client: GraylogClient) -> list[dict]:
     d = await client.get("/api/system/indices/index_sets", params={"skip": 0, "limit": 200})
-    return [{"id": s.get("id"), "title": s.get("title"), "index_prefix": s.get("index_prefix")}
-            for s in (d or {}).get("index_sets") or [] if s.get("id")]
+    out = [{"id": s.get("id"), "title": s.get("title"), "index_prefix": s.get("index_prefix")}
+           for s in (d or {}).get("index_sets") or [] if s.get("id")]
+    for s in out:
+        s["pinned"] = {} if is_graylog_internal_prefix(s["index_prefix"]) else await pinned_fields(client, s["id"])
+    return out
 
 
-async def check_fields(client: GraylogClient, sets: list[dict], days: int, limit: dict) -> dict:
-    """Field count of every log index set against `limit` ({limit, source}, `clause_limit.get_limit`)."""
+async def pinned_fields(client: GraylogClient, set_id: str) -> dict:
+    """{field: type} of the custom field types set on one index set ({} when Graylog does not say:
+    the page then only keeps offering to pin). They apply from the next index on."""
+    try:
+        d = await client.get(f"/api/system/indices/index_sets/types/{set_id}",
+                             params={"page": 1, "per_page": 500, "filters": "origin:OVERRIDDEN_INDEX"})
+    except Exception as e:
+        log.info("Custom field types not read", index_set=set_id, error=sanitize(exc_text(e))[:200])
+        return {}
+    return {x["field_name"]: x.get("type") for x in (d or {}).get("elements") or []
+            if x.get("field_name") and x.get("origin") == "OVERRIDDEN_INDEX"}
+
+
+async def check_fields(client: GraylogClient, sets: list[dict], days: int, limit: dict,
+                       index_limits: dict[str, int] | None = None) -> dict:
+    """Field count of every log index set, judged twice: `level` against what a search without a field
+    name takes (`limit` = {limit, source}, `clause_limit.get_limit`), and `index_level` against how
+    many fields its index may hold (`index_limits` = {prefix: n}; None where it could not be read)."""
+    index_limits = index_limits or {}
     n_limit = int(limit["limit"])
     counts = []
     for s in sets:
@@ -179,14 +200,16 @@ async def check_fields(client: GraylogClient, sets: list[dict], days: int, limit
             d = await client.get(f"/api/system/indices/index_sets/types/{s['id']}",
                                  params={"page": 1, "per_page": 1})
             n = int(((d or {}).get("pagination") or {}).get("total") or (d or {}).get("total") or 0)
-            counts.append({**s, "fields": n, "level": F.field_level(n, n_limit)})
+            cap = index_limits.get(s.get("index_prefix"))
+            counts.append({**s, "fields": n, "level": F.field_level(n, n_limit), "index_limit": cap,
+                           "index_level": F.field_level(n, cap) if cap else None})
         except Exception as e:
             counts.append({**s, "fields": None, "level": "error", "error": sanitize(exc_text(e))[:200]})
     fl = await client.post_once("/api/views/fields", headers=_H, json={
         "streams": [], "timerange": {"type": "relative", "range": int(max(1, min(days, 90)) * 86400)}})
     fl = fl if isinstance(fl, list) else []
     return {"index_sets": counts, "conflicts": F.compound_types(fl), "fields_total": len(fl),
-            "limit": n_limit, "limit_source": limit.get("source")}
+            "limit": n_limit, "limit_source": limit.get("source"), "index_limits_read": bool(index_limits)}
 
 
 def _now() -> datetime:
@@ -215,7 +238,7 @@ async def run_check(settings, db, server, force: bool = False, notify: bool = Tr
         async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
             sets_cache, sets_at = db.ops_get(server.name, "index_sets")
             sets = sets_cache or []
-            if force or not sets or _age_sec(sets_at) > FIELDS_EVERY_SEC:
+            if force or not sets or "pinned" not in sets[0] or _age_sec(sets_at) > FIELDS_EVERY_SEC:
                 try:
                     sets = await index_sets(client)
                     db.ops_set(server.name, "index_sets", sets)
@@ -245,7 +268,10 @@ async def run_check(settings, db, server, force: bool = False, notify: bool = Tr
                     continue
                 notified = list((prev or {}).get("notified") or [])
                 fresh = _new_senders(r, notified)
-                if fresh and notify and cfg.notify:
+                caught = db.ops_get(server.name, "capture_notified")[0] or []
+                if any(k.startswith(field + "|") for k in caught):
+                    pass                     # an agent found the real sender and that was notified
+                elif fresh and notify and cfg.notify:
                     try:
                         from glogarch.notify.sender import notify_ops_sources
                         await notify_ops_sources(server.name, r, fresh, info.get("count", 0))
@@ -257,10 +283,14 @@ async def run_check(settings, db, server, force: bool = False, notify: bool = Tr
                 inferred.append(field)
             out["inferred"] = inferred
             fc, fc_at = db.ops_get(server.name, "fields")
-            if force or not fc or _age_sec(fc_at) > FIELDS_EVERY_SEC:
+            if force or not fc or "index_limits_read" not in fc or _age_sec(fc_at) > FIELDS_EVERY_SEC:
                 try:
                     lim = await clause_limit.get_limit(settings, server, gl_get=lambda p: client.get(p), force=force)
-                    db.ops_set(server.name, "fields", await check_fields(client, sets, int(cfg.infer_days or 10), lim))
+                    caps = await clause_limit.index_field_limits(
+                        settings, server, [s["index_prefix"] for s in sets
+                                           if not is_graylog_internal_prefix(s.get("index_prefix"))])
+                    db.ops_set(server.name, "fields", await check_fields(
+                        client, sets, int(cfg.infer_days or 10), lim, caps))
                 except Exception as e:
                     out["errors"].append(f"field check: {sanitize(exc_text(e))[:200]}")
     except Exception as e:

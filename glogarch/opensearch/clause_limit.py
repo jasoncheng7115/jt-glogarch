@@ -19,6 +19,10 @@ which was one site's own opensearch.yml):
 * Otherwise the default of what is running: 1024 for OpenSearch (measured 2.19.1, plain install),
   32768 for a Graylog Data Node (its `Configuration` field default, read from the 7.2.3 jar; the
   Data Node passes it to the OpenSearch it runs).
+
+It is not how many fields an index may HOLD. That is `index.mapping.total_fields.limit`, a setting of
+each index (a site raises it with an index template; 1000 when nothing sets it), and a message that
+would add a field past it is refused: `index_field_limits` reads it per index set.
 """
 
 from __future__ import annotations
@@ -149,6 +153,54 @@ async def get_limit(settings, server, gl_get: Callable[[str], Awaitable[Any]] | 
            else {"limit": OPENSEARCH_DEFAULT, "source": "default"})
     _CACHE[key] = (now, res)
     return dict(res)
+
+
+INDEX_SETTING = "index.mapping.total_fields.limit"
+_PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9_+-]*$")
+
+
+def from_index_settings(doc: Any) -> dict[str, int]:
+    """{index prefix: limit} from a flat `_settings` answer; the index's own value, else its default."""
+    out: dict[str, int] = {}
+    for index, d in (doc if isinstance(doc, dict) else {}).items():
+        m = re.match(r"^(.+)_\d+$", str(index))
+        if not m or not isinstance(d, dict):
+            continue
+        for part in ("settings", "defaults"):
+            try:
+                n = int((d.get(part) or {}).get(INDEX_SETTING) or 0)
+            except (TypeError, ValueError):
+                n = 0
+            if n > 0:
+                out[m.group(1)] = n
+                break
+    return out
+
+
+async def index_field_limits(settings, server, prefixes: list[str]) -> dict[str, int]:
+    """{index prefix: how many fields its current index may hold}, read from OpenSearch through each
+    set's write alias. Sets that could not be read are left out. Never raises."""
+    names = [p for p in prefixes if _PREFIX_RE.match(str(p or ""))]
+    if not names:
+        return {}
+    try:
+        cfg = settings.get_opensearch(getattr(server, "name", None))
+        if cfg is None or not getattr(cfg, "hosts", None):
+            return {}
+        from glogarch.opensearch.client import OpenSearchClient
+        out: dict[str, int] = {}
+        async with OpenSearchClient(cfg) as os_client:
+            for i in range(0, len(names), 50):          # the request line has a length limit
+                path = ",".join(f"{p}_deflector" for p in names[i:i + 50])
+                doc = await asyncio.wait_for(os_client.get(
+                    f"/{path}/_settings/{INDEX_SETTING}?include_defaults=true&flat_settings=true"
+                    "&ignore_unavailable=true"), READ_TIMEOUT_SEC)
+                out.update(from_index_settings(doc))
+        return out
+    except Exception as e:
+        log.info("OpenSearch setting not readable", setting=INDEX_SETTING,
+                 server=getattr(server, "name", ""), error=str(e)[:200])
+        return {}
 
 
 def level(count: int, limit: int) -> str:

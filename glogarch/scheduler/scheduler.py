@@ -113,6 +113,8 @@ class ArchiveScheduler:
         # moved — means archiving has actually stopped.
         self._skip_last_progress: dict[str, int] = {}
         self._stalled_streak: dict[str, int] = {}
+        from glogarch.core.archive_status import GapWatch
+        self._gap_watch = GapWatch()
 
     def _run_export_in_thread(self, schedule_name: str = "auto-export") -> None:
         """Sync wrapper that runs the async export in its own asyncio loop in a
@@ -231,6 +233,14 @@ class ArchiveScheduler:
             if not skipped_due_to_running:
                 self._skip_streak.pop(schedule_name, None)   # a real run happened
                 self._update_schedule_last_run(schedule_name)
+                self._look_for_gaps()
+
+    def _look_for_gaps(self) -> None:
+        """Log holes in the archive that appeared since the last look. Never affects the export."""
+        try:
+            self._gap_watch.look(self.db)
+        except Exception as e:
+            log.warning("Could not look for new archive gaps", error=str(e))
 
 
     async def _handle_lock_skip(self, schedule_name: str, err_str: str) -> None:
@@ -1178,6 +1188,14 @@ class ArchiveScheduler:
         except Exception as e:
             log.warning("Sigma library refresh failed", error=str(e))
 
+    def _run_sigma_reconvert(self) -> None:
+        """Once after an upgrade that changed the Sigma converter: stored rules follow it."""
+        from glogarch.security.sigma_library import reconvert_after_upgrade
+        try:
+            reconvert_after_upgrade(self.db, get_settings().security.sigma_field_map)
+        except Exception as e:
+            log.warning("Sigma rules could not be converted again after the upgrade", error=str(e))
+
     @staticmethod
     def _next_run_after(last_times: list, hours: float):
         """When an interval job should first run, from when it last ran: in a minute when
@@ -1301,6 +1319,9 @@ class ArchiveScheduler:
                 log.warning("Cluster Ops daily summary failed", server=server.name, error=str(e))
         try:
             self.db.ops_prune(90)
+            from glogarch.clusterops.capture import KEEP_ROWS
+            for server in settings.servers:
+                self.db.ops_caught_prune(server.name, cfg.capture_days, KEEP_ROWS)
         except Exception as e:
             log.warning("Cluster Ops prune failed", error=str(e))
 
@@ -1319,6 +1340,41 @@ class ArchiveScheduler:
             self._run_cluster_ops, trigger=IntervalTrigger(minutes=minutes), id=self.OPS_JOB_ID,
             replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600,
             next_run_time=datetime.now() + timedelta(seconds=60))
+        return True
+
+    PERF_JOB_ID = "internal-ops-perf"
+
+    def _run_perf(self) -> None:
+        """Internal job: one performance sample of every Graylog server, judged and followed."""
+        from glogarch.clusterops.perf import run_sample
+        settings = get_settings()
+
+        async def every():
+            await asyncio.gather(*(run_sample(settings, self.db, s) for s in settings.servers))
+        try:
+            asyncio.run(every())        # run_sample logs and keeps its own errors
+        except Exception as e:
+            log.warning("Performance samples failed", error=str(e))
+        try:
+            for s in settings.servers:
+                self.db.perf_prune(s.name, settings.ops.perf_days)
+        except Exception as e:
+            log.warning("Performance samples not pruned", error=str(e))
+
+    def apply_perf_schedule(self) -> bool:
+        """(Re)register the performance samples from the CURRENT settings. Returns whether a job is registered."""
+        try:
+            self.scheduler.remove_job(self.PERF_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No performance job to remove", error=str(e))
+        cfg = get_settings().ops
+        if not cfg.perf_enabled:
+            return False
+        sec = max(15, min(int(cfg.perf_interval_seconds or 60), 3600))
+        self.scheduler.add_job(
+            self._run_perf, trigger=IntervalTrigger(seconds=sec), id=self.PERF_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=sec,
+            next_run_time=datetime.now() + timedelta(seconds=30))
         return True
 
     IPAM_JOB_ID = "internal-ipam-refresh"
@@ -1358,6 +1414,8 @@ class ArchiveScheduler:
             self.apply_security_schedule()
         except Exception as e:
             log.warning("Failed to register security analysis", error=str(e))
+        self.scheduler.add_job(self._run_sigma_reconvert, id="internal-sigma-reconvert", replace_existing=True,
+                               misfire_grace_time=None)    # no trigger: once, now
         try:
             self.apply_ipam_schedule()
         except Exception as e:
@@ -1370,6 +1428,10 @@ class ArchiveScheduler:
             self.apply_ops_schedule()
         except Exception as e:
             log.warning("Failed to register the Cluster Ops check", error=str(e))
+        try:
+            self.apply_perf_schedule()
+        except Exception as e:
+            log.warning("Failed to register the performance samples", error=str(e))
         try:
             self.scheduler.add_job(
                 self._run_datanode_cert_renewal,
@@ -1390,6 +1452,7 @@ class ArchiveScheduler:
             log.warning("Failed to register disk retention check", error=str(e))
         self.scheduler.start()
         log.info("Scheduler started")
+        self._look_for_gaps()      # what is there now, so that later runs can tell what is new
 
     def stop(self) -> None:
         """Stop the scheduler."""

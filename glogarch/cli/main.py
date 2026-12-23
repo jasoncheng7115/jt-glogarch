@@ -1315,7 +1315,7 @@ def audit_status():
 @click.option("--password", "-p", prompt=True, hide_input=True,
               confirmation_prompt=True, help="Password to hash")
 def hash_password(password: str):
-    """Generate SHA256 hash for localadmin_password_hash.
+    """Generate the salted hash for localadmin_password_hash.
 
     Use this to set the emergency local admin password in config.yaml.
     When Graylog is offline, this password allows Web UI login.
@@ -1327,8 +1327,7 @@ def hash_password(password: str):
         # web:
         #   localadmin_password_hash: "the-hash-value"
     """
-    import hashlib
-    h = hashlib.sha256(password.encode()).hexdigest()
-    console.print(f"\n[bold]SHA256 hash:[/bold]\n{h}")
-    console.print(f"\n[dim]Add to config.yaml:[/dim]")
-    console.print(f"[green]web:\n  localadmin_password_hash: \"{h}\"[/green]")
+    from glogarch.web.passwords import hash_password as make_hash
+    console.print("\n[dim]Add to config.yaml, then restart the service:[/dim]")
+    # plain output: the console would wrap the long value at the terminal width
+    click.echo(f'web:\n  localadmin_password_hash: "{make_hash(password)}"')

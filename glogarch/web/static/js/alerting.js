@@ -450,6 +450,7 @@ function alTab(name) {
         if (pane) pane.classList.toggle('is-hidden', k !== name);
     });
     document.querySelectorAll('#al-tabs .arch-tab').forEach(b => b.classList.toggle('active', b.dataset.arg === name));
+    tabIntoView('#al-tabs');
     if (name === 'changes') alLoadChanges();
     if (_al.server) alSyncUrl();
 }
@@ -499,13 +500,13 @@ function alHealthFindings() {
     const count = key => defs.filter(x => _alPreset(key).test(x, _al.notifById)).length;
     const unused = d.notifications.filter(n => !n.used_by);
     return [
-        {key: 'enabled_no_notif', n: count('enabled_no_notif'), bad: true, title: 'al_h_enabled_no_notif', desc: 'al_h_enabled_no_notif_d'},
-        {key: 'dangling', n: count('dangling'), bad: true, title: 'al_h_dangling', desc: 'al_h_dangling_d'},
-        {key: 'unused', n: unused.length, warn: true, title: 'al_h_unused', desc: 'al_h_unused_d',
+        {key: 'enabled_no_notif', icon: 'warning', n: count('enabled_no_notif'), bad: true, title: 'al_h_enabled_no_notif', desc: 'al_h_enabled_no_notif_d'},
+        {key: 'dangling', icon: 'warning', n: count('dangling'), bad: true, title: 'al_h_dangling', desc: 'al_h_dangling_d'},
+        {key: 'unused', icon: 'bell', n: unused.length, warn: true, title: 'al_h_unused', desc: 'al_h_unused_d',
          list: unused.map(x => x.title)},
-        {key: 'stale', n: count('stale'), warn: true, title: 'al_h_stale', desc: 'al_h_stale_d'},
-        {key: 'never_matched', n: count('never_matched'), title: 'al_h_never', desc: 'al_h_never_d'},
-        {key: 'disabled', n: count('disabled'), title: 'al_h_disabled', desc: 'al_h_disabled_d'},
+        {key: 'stale', icon: 'clock', n: count('stale'), warn: true, title: 'al_h_stale', desc: 'al_h_stale_d'},
+        {key: 'never_matched', icon: 'search', n: count('never_matched'), title: 'al_h_never', desc: 'al_h_never_d'},
+        {key: 'disabled', icon: 'pause', n: count('disabled'), title: 'al_h_disabled', desc: 'al_h_disabled_d'},
     ];
 }
 
@@ -515,11 +516,11 @@ function alRenderHealth() {
     el.innerHTML = '<div class="al-health">' + alHealthFindings().map(f => {
         const cls = !f.n ? 'al-hok' : f.bad ? 'al-hbad' : f.warn ? 'al-hwarn' : '';
         const action = f.key === 'unused'
-            ? (f.n ? `<button class="btn-sm btn-secondary" data-act="alTab" data-arg="notifs">${t('al_h_view')}</button>` : '')
+            ? (f.n ? `<button class="btn-sm btn-secondary" data-act="alTab" data-arg="notifs">${icon('eye', 14)} ${t('al_h_view')}</button>` : '')
             : (f.n ? `<button class="btn-sm btn-secondary" data-act="alApplyPreset" data-arg="${f.key}">${icon('filter', 14)} ${t('al_h_filter')}</button>` : '');
         return `<div class="al-hcard ${cls}">
-            <h4>${t(f.title).replace('{days}', _AL_STALE_DAYS)}</h4>
-            <div class="al-hn">${formatNumber(f.n)}</div>
+            <div class="al-hhead"><span class="al-hico">${icon(f.n ? f.icon : 'check', 18)}</span>
+                <h4>${t(f.title).replace('{days}', _AL_STALE_DAYS)}</h4><span class="al-hn">${formatNumber(f.n)}</span></div>
             <p>${t(f.desc).replace('{days}', _AL_STALE_DAYS)}</p>
             ${f.list && f.list.length ? `<ul class="al-hlist">${f.list.slice(0, 8).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
             ${action}
@@ -708,11 +709,11 @@ async function alLoadChanges() {
         const what = b.undoes_batch ? t('al_batch_undo').replace('{id}', esc(String(b.undoes_batch).slice(0, 8)))
                                     : t('al_act_' + b.action);
         return `<tr>
-            <td class="u147">${formatDT(b.created_at)}</td>
+            <td class="u-nowrap">${formatDT(b.created_at)}</td>
             <td>${esc(b.username)}</td>
             <td>${what} <span class="u028">${esc(String(b.batch_id).slice(0, 8))}</span></td>
-            <td>${result}${undone.has(b.batch_id) ? ` · <span class="u028">${t('al_batch_was_undone')}</span>` : ''}</td>
-            <td><button class="btn-sm btn-secondary" data-act="alBatchDetail" data-arg="${esc(b.batch_id)}">${t('al_detail')}</button>
+            <td class="al-chg-res">${result}${undone.has(b.batch_id) ? ` · <span class="u028">${t('al_batch_was_undone')}</span>` : ''}</td>
+            <td class="u149"><button class="btn-sm btn-secondary" data-act="alBatchDetail" data-arg="${esc(b.batch_id)}">${icon('eye', 14)} ${t('al_detail')}</button>
                 ${canUndo ? `<button class="btn-sm btn-secondary" data-act="alUndo" data-arg="${esc(b.batch_id)}">${icon('refresh', 14)} ${t('al_undo')}</button>` : ''}</td>
         </tr>`;
     }).join('') : `<tr><td class="u143" colspan="5">${t('al_no_changes')}</td></tr>`;

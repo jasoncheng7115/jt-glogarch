@@ -14,6 +14,7 @@ import asyncio
 import time
 from datetime import datetime
 
+from glogarch.graylog import by_input
 from glogarch.identity import names as N
 from glogarch.identity.rules import lookup_links
 from glogarch.utils.logging import get_logger
@@ -49,7 +50,7 @@ async def _presence(ctx, cands: list[str], range_sec: int) -> dict:
         body = {"query": "*", "timerange": {"type": "relative", "range": range_sec},
                 "group_by": [{"field": "gl2_source_input", "limit": 200}],
                 "metrics": [{"function": "count"}] + [{"function": "count", "field": f} for f in chunk]}
-        schema, rows = _rows(await _post(ctx, "/api/search/aggregate", body))
+        schema, rows = _rows(await by_input.ask(lambda b: _post(ctx, "/api/search/aggregate", b), body, total=False))
         for row in rows:
             inp = str(row[0])
             for j, col in enumerate(schema):

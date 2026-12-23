@@ -74,7 +74,7 @@ the manual sections below = ship.
 |---|---|---|---|
 | 1 | `test_audit.py` | 28 | Audit parser (username decode, classify, sensitive, noise filter, syslog/JSON parse, process_raw_entry), config defaults/custom/YAML/missing/no-section, DB insert/list/stats, token resolve, cleanup with audit-specific retention, cleanup fallback, notify event |
 | 2 | `test_sanitize.py` | 10 | Password/token/URL/JSON/Basic Auth/Bearer redaction, truncation, no false positives |
-| 3 | `test_local_admin.py` | 9 | SHA256 hash, `localadmin` username required, Graylog-rejects-no-fallback, Graylog-down-with/without-hash, backward compat |
+| 3 | `test_local_admin.py` | 9 | Hash of an earlier version (SHA256) still accepted, `localadmin` username required, Graylog-rejects-no-fallback, Graylog-down-with/without-hash, backward compat |
 | 4 | `test_upgrade_script.py` | 9 | upgrade.sh exists + 5 steps, root check, version display, README refs, systemd default=Yes, git clone sudo, retention_days migration, op_audit retention_days default |
 | 5 | `test_repo_structure.py` | 8 | pyproject.toml at root, no src/ dir, deploy files, README/CHANGELOG/CONFIG exist, version sync, github/glogarch matches source |
 | 6 | `test_bulk_import.py` | 7 | Reserved field stripping, deflector alias, stream rewrite, marker field, dedup id/none |
@@ -89,7 +89,7 @@ the manual sections below = ship.
 | 15 | `test_config.py` | 4 | Default settings, search paths `/etc/jt-glogarch/`, file loading, WebConfig localadmin |
 | 16 | `test_upgrade.py` | 4 | Old DB auto-migration, old config backward compat, archives survive upgrade, DB backup validity |
 | 17 | `test_api_error_handling.py` | 4 | Graylog API 401/502/unreachable error handling for /api/index-sets and /api/streams |
-| 18 | `test_cli_commands.py` | 3 | All 16 commands registered, hash-password help, root warning logic |
+| 18 | `test_cli_commands.py` | 4 | All 16 commands registered, hash-password help, root warning logic |
 | 19 | `test_cleanup_race.py` | 3 | Grace constant = 600s, recent file skipped, old file not skipped |
 | 20 | `test_storage_ownership.py` | 3 | Root chown fix, non-root error, scoped to base_path only |
 | 21 | `test_health_endpoint.py` | 2 | Response structure (status/version/checks/issues), public path (no auth) |
@@ -328,6 +328,8 @@ Run by `run-tests.sh`; ZAP is dynamic and structurally cannot see any of this.
 - [ ] Session cookie is `Secure` + `HttpOnly` + `SameSite=Strict`
 - [ ] Non-static responses carry `Cache-Control: no-store`
 - [ ] `Server` response header is absent (uvicorn banner stripped)
+- [ ] The report belongs to this run: `zap-scan.sh` deletes the earlier report first and fails when ZAP
+      wrote none or when it is about another site
 - [ ] Any accepted ZAP rule in `.zap/rules.tsv` has a written justification
 
 ### Destructive operations — clear target index set (v1.13.66)
@@ -745,6 +747,12 @@ failure.
       exactly 500. `tests/test_overflow_holes.py` pins the hole in
       `covered_ranges()` and that BOTH dedup rules see it. *The notification's
       remedy used to be de-duplicated away by the hour's own API archive.*
+- [ ] **The e2e waits for the write index to move, not for a number of seconds.** Graylog answers
+      204 when it accepts a cycle; until the alias has moved the data is still in the write index,
+      which OpenSearch Direct skips by design, and step [9] reads that as "+0". The step also waits
+      until all 10,500 messages are indexed, and prints the export's own output when it fails.
+- [ ] **A script that runs a gate returns the gate's exit code.** `cmd; echo "exit=$?"` returns 0
+      whatever `cmd` did: end with `rc=$?; echo "exit=$rc"; exit $rc`.
 - [ ] **The overflow notification names the unread count** — "(N in that
       millisecond: 10,000 kept, K unread)". `test_truncation_record_carries_the_count`.
 - [ ] **Upgrade adds `archives.overflow_ms`** — `upgrade-compat-test.sh`
@@ -966,6 +974,11 @@ failure.
       opens every page at 390 px and must print ALL PASS (no page wider than the screen; wide tables scroll
       inside their box). `tests/test_phone_layout.py` keeps the phone block last in `refine.css`. From 1.18.0
       to 1.33 the phone layout was broken (menu labels as vertical text, pages 600–990 px wide).
+- [ ] **Every page, tab and dialog (1.46.3)**: `UI_URL=... UI_USER=... UI_PASS=... UI_OUT=<dir> python3 scripts/ui-sweep.py
+      LANG THEME WIDTH 1` for en / zh-TW / ja, light and dark, 1440 and 390 px. It draws the source tree's css/js over a
+      live site, stops every write, lists cut text, text past its card, touching blocks and weak contrast, and saves
+      a screenshot of each view. Open the screenshots: the list alone misses misaligned rows and wrong wording. One
+      sweep at a time on a production site. A new page, tab or dialog = a new entry in its `V` list.
 
 **By hand, after any style change**
 - [ ] Every page in light and dark at about 1440 px and 1180 px: nothing crosses the page's right padding, and no number is clipped.
@@ -1041,6 +1054,49 @@ Reads only, except Pin as string (a test Graylog for that, never production).
       judged again on the page; AI chat scopes bare words by the same limit and learns it from a refusal.
       Live: against log3/log4 it reads 2,048 (their opensearch.yml); a plain OpenSearch reads 1,024.
 - [ ] Page at ~1436 px and 390 px in both themes and three languages: no overflow, no page errors.
+
+### Graylog Ops — a sent log does not show in Search (v1.43.0)
+
+Watching reads counters and searches only. The test port opens on the jt-glogarch host.
+
+- [ ] `tests/test_arrival.py` — every place a log stops has its own answer (input failed / stopped /
+      starting, undecodable, refused by OpenSearch, TCP without an end of line, empty, waiting, paused,
+      dropped by a rule, backlog, another sender, not found); a wrong time is named as a time zone or a
+      clock; a stored log on a busy input does not hide another one that was lost; the search reaches into
+      the future and names its fields; formats (syslog 3164/5424, GELF, CEF, JSON, NetFlow, IPFIX, Beats,
+      TLS, HTTP, Big5 text); the test port receives UDP and TCP, refuses ports under 1024 and a second
+      port, keeps 50 packets of 4,096 bytes, and clears them after it closed; every code has its text in
+      en / zh-TW / ja.
+- [ ] Live, on a TEST Graylog only (it creates and deletes three inputs):
+      `GL_URL=… GL_PASS=… python3 scripts/e2e-arrival-test.py` prints `RESULT: ALL PASS`. Run it on every
+      supported Graylog version when the counters or this tool change.
+- [ ] `ui-sim-test.py`: the panel lists the inputs, watches all of them, opens and closes the test port.
+- [ ] Look at the page in both themes, three languages and at 390 px: the five steps, the answer box, the
+      recent records, the packets.
+
+### Graylog Ops — the text and the sender of refused messages (v1.44.0)
+
+The agent reads packets on a Graylog host and changes nothing there. Setting up `jt_failures` writes to
+Graylog, so the live test runs against a TEST Graylog only.
+
+- [ ] `tests/test_ops_capture.py` — the kernel filter (run in a small interpreter) lets only the input ports
+      through and never SSH, the Graylog API, OpenSearch or MongoDB; UDP, TCP streams, IPv4 fragments, IPv6,
+      compressed and chunked GELF are put together; a match says field and value, or value only; the memory
+      limit holds; the install code works once and ends by itself; tokens are stored as hashes; the certificate
+      pin equals the one openssl computes; the install script passes `bash -n`; 1,000 messages or 10 MB per
+      24 hours; a copy carries only `jt_failure_*` fields, is confirmed by its own id and is not sent twice;
+      AI-only accounts are refused; every text exists in en / zh-TW / ja.
+- [ ] Live, as root on a TEST Graylog host:
+      `sudo JT_URL=… JT_USER=… JT_PASS=… JT_SERVER=… GL_URL=… GL_PASS=… python3 scripts/e2e-capture-test.py`
+      prints `RESULT: ALL PASS` (one refused message each over UDP, TCP, fragmented, gzip and chunked GELF:
+      found, sent again, searchable).
+- [ ] Run the install command from the page on a TEST host with systemd: the service runs under its own account
+      with `CAP_NET_RAW` only, a second use of the command is refused, and `uninstall.sh` leaves no file, unit
+      or account behind.
+- [ ] An input with TLS or Beats is listed as not readable; a value made by a pipeline rule is listed under
+      "Refused values no agent found".
+- [ ] `ui-sim-test.py`: the install command is shown and the box closes again.
+- [ ] A site without an agent: the panel shows the install button only, no request to Graylog is added.
 
 ### Alerting — Graylog event definitions + notifications in bulk (v1.17.0)
 
@@ -1517,13 +1573,23 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 
 **Automated**
 
-- [ ] `tests/test_security_sigma.py` (66): conversion of every supported shape (NOT kept as NOT inside an OR,
+- [ ] `tests/test_sigma_regex.py` (v1.45.0): the PCRE of `|re` becomes a Lucene expression with the same
+      meaning (compared with Python on the same texts): `\d \w \s`, lazy quantifiers, `(?i)`, `^a|b$`, an empty
+      alternative; the characters that are operators only in Lucene are escaped; look-ahead, `\b`, back
+      references and possessive quantifiers are refused; an expression too large for OpenSearch is refused
+      (OpenSearch gives no error for it, it finds nothing)
+- [ ] The converted queries of a whole SigmaHQ package go through OpenSearch's `_validate/query?explain=true`
+      on a TEST cluster with the fields mapped: none invalid, none `MatchNoDocsQuery`. Repeat after a change
+      in `sigma.py` or `sigma_regex.py`, and raise `CONVERTER` when a rule now gives another query
+- [ ] After an upgrade with another `CONVERTER` the stored rules are converted again once: none is switched
+      off or on by it, a rule that is refused now keeps its earlier query (`tests/test_sigma_library.py`)
+- [ ] `tests/test_security_sigma.py`: conversion of every supported shape (NOT kept as NOT inside an OR,
       `|re` anchoring, literal `\*` and `<>=` escaped) (equality as a
       phrase, lists, `all`, startswith wildcard, contains/endswith/leading-wildcard as regex,
       Lucene escaping, literal `\*`, null/exists, numeric comparisons, `re`, keywords, list of maps,
       and/not, `1 of`, `all of them`, parentheses, condition lists); `message` searched as a
       phrase and `short_message` mapped to it, regex refused there; the field map; 16 refusals each
-      with its reason (base64, cidr, regex flags, aggregation, near, unknown selection, no match,
+      with its reason (expand, fieldref, modifiers that do not go together, look-ahead in a regex, aggregation, near, unknown selection, no match,
       unclosed parenthesis, inner keyword wildcard, non-numeric gt, empty selection, no condition,
       no title, no detection, two documents, bad YAML) and the size cap; level, id and ATT&CK tags;
       the engine (per group, threshold, empty group, a failing rule recorded, the global exclusion);
@@ -1744,6 +1810,41 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] `tests/test_security_ui_strip.py` (5): the strip has five labelled items and no "·" separator, the run note is escaped, the time zone is set apart, open high > 0 is red and clickable; the number filters the list to open / high / 24 h; Sigma rules and the SigmaHQ library are two tabs (tablist, aria-controls, remembered, arrow keys) and adding library rules switches to the rules tab; no text says the rules card is "above"; the Enabled cell is a one-line switch.
 - [ ] /security at about 1436 px and 390 px, both themes, zh-TW / en / ja: the status strip reads as one row of labelled items with the actions at the right (no divider at the start of any line, also when the strip wraps at about 1150 px; two columns at phone width); clicking the open-high number shows the incident list filtered to open, high, last 24 hours.
 - [ ] /security → Sigma rules: the two tabs show their counts; switching shows one card at a time; reload keeps the tab; Left/Right/Home/End move between tabs; the header buttons (Field map, Add rule, Download settings, Check now) still work; at about 1150 px and 1436 px no Enabled label or Test button wraps.
+
+### Settings changed by someone else meanwhile (v1.45.0)
+
+Automated: `tests/test_settings_rev.py` (also fails when a new settings form is not covered).
+
+- [ ] Open the same settings form in two browsers with two accounts. Save in the first, then change something and save in the second: a dialog names the first account and the time; nothing is saved yet
+- [ ] Cancel: the typed values stay on screen and the stored settings are the first account's
+- [ ] Replace: saved, and `settings_overwritten` is in the operation log
+- [ ] Saving twice in a row from one browser asks nothing; saving another form asks nothing
+- [ ] AI settings: with the panel open, add an LLM card, let an answer finish (the status reloads), save: no question unless somebody else saved
+
+### AI chat: what can be done with an answer, shift handover (v1.45.0)
+
+- [ ] `tests/test_ai_followup.py`: the block list leaves own and internal networks out, takes only values of the answer, four formats; a comparison shifts both ends and draws no conclusion when Graylog held nothing then; a message goes to the picked channels only; another user's answer is 404 everywhere; a handover reads only the user's own conversations, keeps every question, drops figures they do not hold, stores nothing when cut off, and keeps jt-ipam data from an external LLM
+- [ ] Live: "More actions" under an answer opens each of the four dialogs; with nothing to offer, the dialog says why instead of an empty list
+- [ ] Block list: save and open all four formats; pasted into the CLI of a test FortiGate, the script makes address objects and groups only
+- [ ] Saved search: asks for the Graylog sign-in first; "Open in Graylog" shows the same query, streams and time range as the answer
+- [ ] Send to colleagues: the text that arrives equals the preview, the note stands before the question, a case adds its link
+- [ ] Compare: a grouped search against the week before gives the numbers Graylog gives for that period
+- [ ] Shift handover: closing the window while it is written still leaves it in the list of conversations; a second start says one is being written
+
+### Messages without an input, and follow-ups in a small context (v1.45.0)
+- [ ] `tests/test_aggregate_by_input.py`: a figure grouped by `gl2_source_input` that Graylog refuses is asked
+  again (a total by `source`, a breakdown with `_exists_:gl2_source_input` and a note), any other error is passed
+  on, and no code sends such a request on its own.
+- [ ] Live: put a few messages without `gl2_source_input` in an index (what Bulk import leaves), ask the AI chat to
+  count them, and compare the period with the day before: figures, no HTTP 400.
+- [ ] `tests/test_ai_compact.py::test_a_small_context_still_searches_for_a_follow_up` (16,000 and 32,000 tokens) and
+  `::test_the_newest_pair_is_kept_whatever_the_room`.
+
+### AI chat: compressing long chats (v1.45.0)
+
+- [ ] `tests/test_ai_compact.py`: off by default; a chat that fits makes no extra request; the newest turns stay word for word; the next question does not summarise again; figures the chat does not have are dropped; a failure, a spent limit or Stop stores nothing; jt-ipam data is not passed on; the number of requests is bounded; an old database gets the columns.
+- [ ] Live, setting on, a chat longer than a quarter of the context: "Summarizing the earlier part" shows, then the answer; the line in the chat opens and shows the summary; a question about an early finding is answered; the next question starts without a summary; after a reload the line is still there. Light and dark, phone width, three languages.
+- [ ] Setting off: the same chat makes no extra request and shows no line unless a summary was stored before.
 
 ### Investigations: evidence saved from AI chat (v1.38.2)
 
@@ -2197,3 +2298,45 @@ Referrer/Permissions-Policy, COOP/COEP, and `HttpOnly; SameSite=Strict; Secure`
 cookies — so most common ZAP header/cookie findings are pre-empted.
 
 Save each scan report under `zap/<YYYY-MM-DD>/` (JSON + summary). **Do NOT commit these to GitHub** (they contain scan-target hosts) — `zap/` is git-ignored.
+
+### What a user sees and clicks on every page (v1.45.1)
+
+- [ ] Graylog Ops opens on Overview with its list; each of the five tabs shows its own part only and sets the `#` of the address; `/cluster-ops#refused` opens that tab; a button in Overview leads to the right tab (`scripts/ui-sim-test.py`, `tests/test_cluster_ops.py`).
+- [ ] Graylog Ops: while a watch runs under Missing messages, switching to another tab and back does not stop it.
+- [ ] `scripts/ui-sim-test.py`: on 15 pages every visible dropdown is really clicked and must open (setting the value from code does not count), list bullets stay inside their box, a form row is level, and every `num` column is right-aligned.
+- [ ] Graylog Ops → test port: the button is as tall as the fields beside it.
+- [ ] Graylog Ops → Fields per index set: the index limit is the one of the index (`GET <prefix>_deflector/_settings/index.mapping.total_fields.limit?include_defaults=true`), not the search limit; a server without an OpenSearch connection shows "Not read" (`tests/test_clause_limit.py`).
+- [ ] Graylog Ops → a field already pinned in the index set shows "Pinned" and no pin button (`tests/test_cluster_ops.py`).
+- [ ] Capture running, a list open: it stays open past the next refresh.
+
+### Graylog Ops: performance (v1.46.0)
+
+- [ ] `tests/test_ops_perf.py`: every rule with figures that must and must not raise it, every finding in three languages, the last full stage is named as the bottleneck, counters that restart, missing metrics, trend gaps (an outage is a gap, a changed interval is not), retention, settings, the check while Graylog does not answer, the notification with the real function.
+- [ ] `tests/test_chart_extremes.py`: the trend chart with 1 point, all zero, huge values, gaps, 7 days.
+- [ ] `scripts/ui-sim-test.py`: Performance opens, "Measure now" fills the six stages, each stage opens its details when clicked, the charts are drawn, the PDF downloads.
+- [ ] **Load test on a disposable Graylog, never on production**: (A) OpenSearch limited in CPU or disk while messages arrive: the bottleneck is OpenSearch / Output Buffer, not the Process Buffer that fills behind it. (B) one processor thread and a slow pipeline: the bottleneck is the Process Buffer, and the pipeline is named as the step that takes the time.
+- [ ] A node whose own API address cannot be reached shows "Not read" for CPU, memory and disk, and the rest of the page still works.
+- [ ] AI explanation: opens in AI Chat, uses the figures of the page only, and names the same bottleneck.
+- [ ] Read every page of the PDF.
+- [ ] Performance switched off in Settings: no sample is taken, and the page says so.
+- [ ] `tests/test_perf_cluster_metrics.py`: Graylog leaves out a node that answers too late, so names are read in parts and a missing node is asked again; a slow lookup that is rarely called is not a cause; single ones are in the page, the PDF and the material for the model.
+- [ ] `tests/test_ops_perf.py`: only the finding about discarded messages may speak of lost messages; two findings must not use one parameter name for different things.
+- [ ] "Measure now" on a site with more than 100 extractors: every node lists "Single extractors and lookup tables". A test stack has too few extractors to show this defect.
+- [ ] `tests/test_reports.py`: a lone value in a PDF line chart is drawn as a point.
+- [ ] No function name is defined twice across the page scripts (`tests/test_static_sweeps.py::test_no_page_function_is_defined_twice`): they share one scope, and the second one silently replaces the first.
+- [ ] `scripts/ui-sim-test.py`: Acknowledge, Close and Reopen of a security incident are clicked with the mouse; each sends its status and the list shows it.
+- [ ] `scripts/ui-sim-test.py`: fields side by side in the report form are level in both content modes, with and without the time range field, in all three languages.
+- [ ] `scripts/ui-sim-test.py`: on every page, controls side by side have the same height, no tab row has a scrollbar and no table reaches past its card.
+- [ ] `scripts/ui-sim-test.py`: every visible button is hovered in both themes; its text keeps a contrast of at least 3:1.
+
+### Sign-in security and the system log (v1.47.0)
+
+- [ ] `tests/test_login_security.py`: salted hash, a hash of an earlier version still signs in and is replaced only after success, a config file that cannot be written does not stop the sign-in, damaged hashes refuse.
+- [ ] `tests/test_login_security.py`: five failures pause the name, the pause ends by itself and stays at 5 minutes at most, other addresses and names are not affected, an unreachable Graylog is not counted.
+- [ ] `tests/test_login_security.py`: an unknown typed name is in neither the audit log nor the system log; a known one is.
+- [ ] `tests/test_login_security.py`: one event is one line, no colour codes outside a terminal, a traceback shows no local variables, no password or token in any entry.
+- [ ] `tests/test_login_security.py`: only a new archive gap is reported; the gaps present at start are counted once.
+- [ ] Upgrade: with a `localadmin` hash of an earlier version in `config.yaml`, sign in after the upgrade, restart, sign in again.
+- [ ] Live: six wrong passwords for `localadmin` show the pause with its seconds in all three languages and both themes; after the pause the right password works.
+- [ ] Live: `journalctl -u jt-glogarch` shows the version at start, the sign-ins and no colour codes.
+- [ ] `scripts/ui-sim-test.py`: the pause after too many failed sign-ins is shown with its seconds in all three languages.

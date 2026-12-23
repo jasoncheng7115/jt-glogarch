@@ -642,7 +642,7 @@ web:
   port: 8990                            # Listen port
   ssl_certfile: /opt/jt-glogarch/certs/server.crt
   ssl_keyfile: /opt/jt-glogarch/certs/server.key
-  localadmin_password_hash: ""          # Emergency login (SHA256 hash)
+  localadmin_password_hash: ""          # Emergency login (salted scrypt hash)
   allowed_graylog_roles: [Admin]        # Graylog roles that may sign in (since 1.18.2)
 ```
 
@@ -660,6 +660,19 @@ and API-token logins alike; if it cannot read them, the sign-in is refused.
   then sees "This Graylog account may not use jt-glogarch"; sign in with a Graylog
   administrator or `localadmin`, or add the role.
 
+### Failed sign-ins (since 1.47.0)
+
+Five failed sign-ins for one name from one address within 15 minutes pause sign-in for that name
+from that address: 1 minute, then 2, then 5 at most. Thirty failures from one address, whatever the
+names, pause the address the same way. The pause ends by itself, attempts made during a pause do not
+make it longer, and other addresses are not affected. A restart of the service clears it. A sign-in
+that no Graylog server answered is not counted as a failure.
+
+Behind a reverse proxy that does not pass the client address, all users share the proxy's address.
+
+The audit log keeps the typed name of a failed sign-in only when it is a known account; otherwise it
+says `(not recorded: no known account)`, because a password is sometimes typed into the name field.
+
 ### Emergency Local Admin
 
 When Graylog is offline, the Web UI is inaccessible because login is delegated to the Graylog API. Set a local emergency password to enable fallback login:
@@ -669,6 +682,11 @@ When Graylog is offline, the Web UI is inaccessible because login is delegated t
 glogarch hash-password
 # Enter password twice, then paste the hash into config.yaml
 ```
+
+Since 1.47.0 the password is stored as a salted scrypt hash (`scrypt$...`). A hash made by an earlier
+version (64 hexadecimal digits) still works; it is replaced by the new form at the next successful
+`localadmin` sign-in. Versions before 1.47.0 cannot read the new form: after going back to one, set
+the password again.
 
 **Login credentials:** Username: `localadmin`, Password: the emergency password you set.
 

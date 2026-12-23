@@ -165,7 +165,7 @@
                     <th data-i18n="th_type">Type</th>
                     <th data-i18n="th_status">Status</th>
                     <th data-i18n="th_progress">Progress</th>
-                    <th data-i18n="th_messages">Records</th>
+                    <th class="u147" data-i18n="th_messages">Records</th>
                     <th data-i18n="th_started">Started</th>
                     <th data-i18n="th_elapsed">Elapsed</th>
                 </tr></thead>
@@ -178,7 +178,7 @@
         <div class="card u102">
             <div class="u038">
                 <span class="u028" id="archive-path-info"></span>
-                <button class="btn-secondary btn-sm" data-act="togglePathSettings" data-i18n="btn_settings" data-icon="shield">Settings</button>
+                <button class="btn-secondary btn-sm" data-act="togglePathSettings" data-i18n="btn_settings" data-icon="settings">Settings</button>
                 <button class="btn-secondary btn-sm" data-act="rescanArchives" data-i18n="btn_rescan" data-icon="refresh">Rescan</button>
                 <span class="u077" id="rescan-result"></span>
             </div>
@@ -188,7 +188,7 @@
                     <input type="text" id="new-archive-path" placeholder="/data/graylog-archives">
                 </div>
                 <div class="u052">
-                    <button class="btn-primary btn-sm" data-act="saveArchivePath" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary btn-sm" data-act="saveArchivePath" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary btn-sm" data-act="togglePathSettings" data-i18n="btn_cancel" data-icon="close">Cancel</button>
                 </div>
                 <div class="u115" id="path-save-result"></div>
@@ -401,9 +401,9 @@
                     <th class="col-stream" data-i18n="th_stream">Stream</th>
                     <th class="col-from" data-i18n="th_from">From</th>
                     <th class="col-to" data-i18n="th_to">To</th>
-                    <th class="col-records" data-i18n="th_messages">Records</th>
-                    <th class="col-compressed" data-i18n="th_size_compressed">Compressed</th>
-                    <th class="col-original" data-i18n="th_size_original">Original</th>
+                    <th class="col-records u147" data-i18n="th_messages">Records</th>
+                    <th class="col-compressed u147" data-i18n="th_size_compressed">Compressed</th>
+                    <th class="col-original u147" data-i18n="th_size_original">Original</th>
                     <th class="col-status" data-i18n="th_status">Status</th>
                     <th class="col-filename" data-i18n="th_filename">Filename</th>
                     <th class="col-actions" data-i18n="th_actions">Actions</th>
@@ -640,7 +640,7 @@
                         <span class="u085" id="import-journal-badge"></span>
                     </div>
                     <!-- Shown after the import finishes (import-controls is hidden). -->
-                    <button class="btn-primary" id="import-done-btn" data-act="closeImportModal" data-i18n="btn_close" data-icon="check">Close</button>
+                    <button class="btn-primary" id="import-done-btn" data-act="closeImportModal" data-i18n="btn_close" data-icon="close">Close</button>
                 </div>
                 <div class="u105" id="modal-import-result"></div>
             </div>
@@ -670,7 +670,7 @@
             <div class="form-group" id="export-indexset-group">
                 <label data-i18n="export_index_set" data-icon="db">Index Set</label>
                 <select id="export-indexset" data-act-change="onExportModeChange">
-                    <option value="">-- All (default) --</option>
+                    <option value="" data-i18n-opt="opt_all_default">-- All (default) --</option>
                 </select>
             </div>
             <div class="form-group">
@@ -711,14 +711,14 @@
         {% elif page == 'jobs' %}
         <h1 data-i18n="page_jobs" data-icon="task">Jobs</h1>
         <button data-act="loadJobs" class="btn-secondary u101" data-i18n="btn_refresh" data-icon="refresh">Refresh</button>
-        <table id="jobs-table">
+        <div class="table-wrap jobs-wrap"><table id="jobs-table">
             <thead>
                 <tr>
                     <th data-i18n="th_id">ID</th>
                     <th data-i18n="th_type">Type</th>
                     <th data-i18n="th_status">Status</th>
                     <th data-i18n="th_progress">Progress</th>
-                    <th data-i18n="th_messages">Records</th>
+                    <th class="u147" data-i18n="th_messages">Records</th>
                     <th data-i18n="th_started">Started</th>
                     <th data-i18n="th_completed">Completed</th>
                     <th data-i18n="th_elapsed">Elapsed</th>
@@ -727,7 +727,7 @@
                 </tr>
             </thead>
             <tbody></tbody>
-        </table>
+        </table></div>
 
         {% elif page == 'schedules' %}
         <h1 data-i18n="page_schedules" data-icon="clock">Schedules</h1>
@@ -798,7 +798,7 @@
                 <div class="form-group">
                     <label data-i18n="sched_indexset" data-icon="db">Index Set</label>
                     <select id="sched-indexset">
-                        <option value="">-- All (default) --</option>
+                        <option value="" data-i18n-opt="opt_all_default">-- All (default) --</option>
                     </select>
                 </div>
             </div>
@@ -822,7 +822,7 @@
                 </div>
             </div>
             <div class="u047">
-                <button class="btn-primary" data-act="addSchedule" id="sched-submit-btn" data-i18n="btn_save" data-icon="shield">Save</button>
+                <button class="btn-primary" data-act="addSchedule" id="sched-submit-btn" data-i18n="btn_save" data-icon="check">Save</button>
                 <button class="btn-secondary" data-act="closeSchedModal" data-i18n="btn_cancel" data-icon="close">Cancel</button>
             </div>
         </div>
@@ -864,7 +864,7 @@
         </div>
 
         <div class="u109">
-            <button class="btn-primary" data-act="saveNotifySettings" data-i18n="btn_save" data-icon="shield">Save</button>
+            <button class="btn-primary" data-act="saveNotifySettings" data-i18n="btn_save" data-icon="check">Save</button>
             <button class="btn-secondary" data-act="testNotifyFromSettings" data-i18n="btn_test_notify" data-icon="play">Test</button>
             <span id="notify-settings-result"></span>
         </div>
@@ -992,10 +992,10 @@
         <div id="audit-graylog-pane">
         <div class="card mb15">
         <div class="audit-filters u054">
-            <input type="datetime-local" id="audit-filter-from" title="From">
+            <input type="datetime-local" id="audit-filter-from" title="From" data-i18n-title="th_from">
             <span class="u022">~</span>
-            <input type="datetime-local" id="audit-filter-to" title="To">
-            <input type="text" id="audit-filter-user" placeholder="User">
+            <input type="datetime-local" id="audit-filter-to" title="To" data-i18n-title="th_to">
+            <input type="text" id="audit-filter-user" placeholder="User" data-i18n-placeholder="al_th_user">
             <select id="audit-filter-method"><option value="" data-i18n-opt="audit_method">Method</option><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select>
             <select id="audit-filter-status"><option value="" data-i18n-opt="audit_status">Status</option><option value="2xx">2xx</option><option value="4xx">4xx</option><option value="5xx">5xx</option></select>
             <label class="u064">
@@ -1030,10 +1030,10 @@
         <!-- Detail modal -->
         <div id="audit-detail-modal" class="modal-overlay u066">
             <div class="modal-card u160">
-                <button class="u134" data-act="closeModalById" data-arg="audit-detail-modal" title="Close">&times;</button>
+                <button class="u134" data-act="closeModalById" data-arg="audit-detail-modal" title="Close" data-i18n-title="btn_close">&times;</button>
                 <h3 data-i18n="audit_detail" data-icon="eye">Request Detail</h3>
                 <div id="audit-detail-content"></div>
-                <div class="u108">
+                <div class="dlg-end">
                     <button class="btn-secondary" data-act="closeModalById" data-arg="audit-detail-modal" data-i18n="btn_close" data-icon="close">Close</button>
                 </div>
             </div>
@@ -1090,7 +1090,7 @@
                     <button type="button" class="modal-x" data-act="closeReportModal" data-i18n-title="btn_close" title="Close" aria-label="Close">&times;</button></h3>
                 <div id="report-modal-form"></div>
                 <div class="u048">
-                    <button class="btn-primary" data-act="saveReport" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveReport" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="closeReportModal" data-i18n="btn_cancel" data-icon="close">Cancel</button>
                     <span id="report-modal-result"></span>
                 </div>
@@ -1405,6 +1405,7 @@
                 <div class="ai-side-top">
                     <button class="btn-primary btn-sm ai-new" data-act="aiNewChat" data-i18n="ai_new_chat" data-icon="plus">New chat</button>
                     <button type="button" class="btn-primary btn-sm ai-new-mini" data-act="aiNewChat" data-i18n-title="ai_new_chat" title="New chat"></button>
+                    <button type="button" class="ai-act ai-side-fold ai-side-ho hidden" id="ai-side-ho" data-act="aiHandoverDialog" data-i18n-title="ai_ho_btn" title="Shift handover"></button>
                     <button type="button" class="ai-act ai-side-fold" id="ai-side-fold" data-act="aiToggleSide" data-i18n-title="ai_side_fold" title="Hide the list" aria-expanded="true"></button>
                 </div>
                 <input type="text" id="ai-conv-search" class="pk-input ai-conv-search" role="searchbox" maxlength="200" data-i18n-placeholder="ai_conv_search" placeholder="Search conversations" data-act-input="aiSearchConvs" autocomplete="off">
@@ -1575,7 +1576,20 @@
             </div>
         </div>
 
-        <div id="ops-body"></div>
+        <div class="arch-tabs" id="ops-tabs">
+            <button type="button" class="arch-tab active" data-act="opsTab" data-arg="overview"><span data-i18n="ops_tab_overview" data-icon="server">Overview</span></button>
+            <button type="button" class="arch-tab" data-act="opsTab" data-arg="perf"><span data-i18n="ops_tab_perf" data-icon="dashboard">Performance</span><span class="ops-badge is-hidden" id="ops-badge-perf"></span></button>
+            <button type="button" class="arch-tab" data-act="opsTab" data-arg="arrival"><span data-i18n="ops_tab_arrival" data-icon="search">Missing messages</span></button>
+            <button type="button" class="arch-tab" data-act="opsTab" data-arg="refused"><span data-i18n="ops_tab_refused" data-icon="warning">Refused messages</span><span class="ops-badge is-hidden" id="ops-badge-refused"></span></button>
+            <button type="button" class="arch-tab" data-act="opsTab" data-arg="fields"><span data-i18n="ops_tab_fields" data-icon="db">Fields</span><span class="ops-badge is-hidden" id="ops-badge-fields"></span></button>
+            <button type="button" class="arch-tab" data-act="opsTab" data-arg="setup"><span data-i18n="ops_tab_setup" data-icon="settings">Settings</span></button>
+        </div>
+        <div id="ops-pane-overview"></div>
+        <div id="ops-pane-perf" class="is-hidden"></div>
+        <div id="ops-pane-arrival" class="is-hidden"><div id="ops-arrival"></div></div>
+        <div id="ops-pane-refused" class="is-hidden"><div id="ops-failures"></div><div id="ops-capture"></div></div>
+        <div id="ops-pane-fields" class="is-hidden"><div id="ops-fields"></div></div>
+        <div id="ops-pane-setup" class="is-hidden"><div id="ops-settings"></div><div id="ops-capture-setup"></div></div>
 
         <div id="ops-signin-modal" class="modal-overlay hidden pk-top">
             <div class="modal-card">
@@ -1811,7 +1825,7 @@
             <div class="form-card">
                 <div id="settings-os-form"></div>
                 <div class="u106 card-actions">
-                    <button class="btn-primary" data-act="saveOpenSearchConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveOpenSearchConfig" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="testOpenSearchConfig" data-i18n="btn_test" data-icon="play">Test</button>
                     <span id="settings-os-result"></span>
                 </div>
@@ -1825,7 +1839,7 @@
             <div class="form-card">
                 <div id="settings-import-form"></div>
                 <div class="u106 card-actions">
-                    <button class="btn-primary" data-act="saveImportDefaults" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveImportDefaults" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="testImportDefaults" data-i18n="btn_test" data-icon="play">Test</button>
                     <span id="settings-import-result"></span>
                 </div>
@@ -1839,7 +1853,7 @@
             <div class="form-card">
                 <div id="settings-ipam-form"></div>
                 <div class="u106 card-actions">
-                    <button class="btn-primary" data-act="saveIpamConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveIpamConfig" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="testIpamConfig" data-i18n="btn_test" data-icon="play">Test</button>
                     <button class="btn-secondary" data-act="refreshIpamSubnets" data-i18n="ipam_refresh" data-icon="refresh">Sync now</button>
                     <span id="settings-ipam-result"></span>
@@ -1854,7 +1868,7 @@
             <div class="form-card">
                 <div id="settings-ws-form"></div>
                 <div class="u106 card-actions">
-                    <button class="btn-primary" data-act="saveWebSearchConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveWebSearchConfig" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="testWebSearchConfig" data-i18n="btn_test" data-icon="play">Test</button>
                     <span id="settings-ws-result"></span>
                 </div>
@@ -1868,7 +1882,7 @@
             <div class="form-card">
                 <div id="settings-cve-form"></div>
                 <div class="u106 card-actions">
-                    <button class="btn-primary" data-act="saveCveLookupConfig" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveCveLookupConfig" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="testCveLookupConfig" data-i18n="btn_test" data-icon="play">Test</button>
                     <span id="settings-cve-result"></span>
                 </div>
@@ -1882,7 +1896,7 @@
                 <p class="u026" data-i18n="settings_admin_desc">Optional break-glass account used when Graylog is unreachable. Username is always "localadmin". Leave blank to disable.</p>
                 <div id="settings-admin-form"></div>
                 <div class="u106">
-                    <button class="btn-primary" data-act="saveAdminPassword" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveAdminPassword" data-i18n="btn_save" data-icon="check">Save</button>
                     <span id="settings-admin-result"></span>
                 </div>
             </div>
@@ -1918,7 +1932,7 @@ sudo bash upgrade-offline.sh</pre>
                 <h3 id="server-modal-title" data-i18n="settings_add_server">Add Server</h3>
                 <div id="server-modal-form"></div>
                 <div class="u110">
-                    <button class="btn-primary" data-act="saveServer" data-i18n="btn_save" data-icon="shield">Save</button>
+                    <button class="btn-primary" data-act="saveServer" data-i18n="btn_save" data-icon="check">Save</button>
                     <button class="btn-secondary" data-act="testServerFromModal" data-i18n="btn_test" data-icon="play">Test</button>
                     <button class="btn-secondary" data-act="closeModalById" data-arg="server-modal" data-i18n="btn_cancel" data-icon="close">Cancel</button>
                     <span id="server-modal-result"></span>
@@ -1935,6 +1949,9 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/alerting.js?v={{ version }}"></script>
     <script src="/static/js/packs.js?v={{ version }}"></script>
     <script src="/static/js/ops.js?v={{ version }}"></script>
+    <script src="/static/js/ops-arrival.js?v={{ version }}"></script>
+    <script src="/static/js/ops-capture.js?v={{ version }}"></script>
+    <script src="/static/js/ops-perf.js?v={{ version }}"></script>
     <script src="/static/js/security.js?v={{ version }}"></script>
     <script src="/static/js/cases.js?v={{ version }}"></script>
     <script src="/static/js/risk.js?v={{ version }}"></script>
@@ -1946,6 +1963,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/identity.js?v={{ version }}"></script>
     <script src="/static/js/ai.js?v={{ version }}"></script>
     <script src="/static/js/ai_export.js?v={{ version }}"></script>
+    <script src="/static/js/ai_followup.js?v={{ version }}"></script>
     <script src="/static/js/ai_graph.js?v={{ version }}"></script>
 </body>
 </html>

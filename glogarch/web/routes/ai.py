@@ -748,6 +748,7 @@ async def ai_chat(request: Request):
         return JSONResponse({"error": why}, status_code=429)
     cid = body.get("conversation_id")
     history: list[dict] = []
+    conv = None
     _prune_running()
     if cid:
         # whose it is first: another user's conversation reads as not found, running or not
@@ -799,10 +800,16 @@ async def ai_chat(request: Request):
             run["progress"] = ev
         await queue.put(("progress", ev))
 
+    early = {"text": conv["summary"], "upto": conv["summary_upto"], "ipam": conv["summary_ipam"]} if conv else None
+
+    def keep_summary(text: str, upto: int, ipam: bool) -> None:
+        db.ai_set_summary(int(cid), text, upto, ipam)
+        run["summary"] = {"summary": text, "summary_upto": upto}
+
     async def work():
         try:
             res = await run_chat(cfg, ctx, history, question, lang, emit, ip=ip, username=user,
-                                 theme=theme)
+                                 theme=theme, summary=early, save_summary=keep_summary)
         except asyncio.CancelledError:
             res = {"answer": "", "tools": [], "calls": [], "tokens": 0, "model": cfg.model, "elapsed_ms": 0,
                    "error": "Stopped", "stopped": True}
@@ -834,7 +841,7 @@ async def ai_chat(request: Request):
                 # a question that ends with no answer must leave its reason in the service log
                 log.warning("AI chat ended without an answer", conversation=cid, error=run["error"][:300])
             run["done_at"] = time.time()
-            await queue.put(("done", {**res, "conversation_id": int(cid)}))
+            await queue.put(("done", {**res, **(run.get("summary") or {}), "conversation_id": int(cid)}))
 
     task = asyncio.create_task(work())
     run["task"] = task
@@ -1073,6 +1080,8 @@ async def mcp_post(request: Request):
     user, reason = await M.authenticate(settings, srv, token)
     if not user:
         M.note_auth_fail(ip)
+        if M.rate_ok(M.rate_key("refused-log", ip), limit=1):     # one line a minute per address
+            log.warning("MCP token refused", ip=ip or "-", server=srv.name, reason=str(reason)[:200])
         return JSONResponse({"error": f"Graylog token refused: {reason}"}, status_code=403)
     if int(request.headers.get("content-length") or 0) > M.MAX_BODY_BYTES:
         return JSONResponse(M._err(None, -32600, "Request too large"), status_code=413)

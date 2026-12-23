@@ -10,16 +10,21 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from glogarch.clusterops import collector as C, failures as F
+from glogarch.clusterops import arrival as A, collector as C, failures as F, perf as P, testport as T
+from glogarch.clusterops.jt_ops_agent import NEVER_PORTS
 from glogarch.core.config import OpsConfig
 from glogarch.core.config_writer import update_config
 from glogarch.graylog import alerting as gla
 from glogarch.graylog.maintenance import is_graylog_internal_prefix
 from glogarch.opensearch import clause_limit
+from glogarch.utils.errtext import exc_text
+from glogarch.utils.logging import get_logger
+from glogarch.utils.sanitize import sanitize
 from glogarch.web import gl_identity
 from glogarch.web.routes.alerting import _call
 from glogarch.web.routes.api import _audit, _config_path, _db, _settings
 
+log = get_logger(__name__)
 router = APIRouter()
 DAYS = 7
 
@@ -60,7 +65,8 @@ def summarize(db, server: str, now: datetime | None = None) -> dict:
             src = db.ops_source_get(server, r["field"])
             r["inference"] = (src or {}).get("result")
             r["inferred_at"] = (src or {}).get("inferred_at")
-            r["can_pin"] = bool(r["index_set_id"]) and F.can_pin_string(r["field"]) \
+            r["pinned"] = ((sets.get(r["index_set"]) or {}).get("pinned") or {}).get(r["field"]) == "string"
+            r["can_pin"] = not r["pinned"] and bool(r["index_set_id"]) and F.can_pin_string(r["field"]) \
                 and not is_graylog_internal_prefix(r["index_set"])
             out_fields.append(r)
         else:
@@ -93,15 +99,20 @@ def ops_get(request: Request, server: str = ""):
     if fields:
         for c in fields.get("conflicts") or []:
             c["failing"] = c["field"] in failing
+        pinned = {x.get("id"): x.get("pinned") or {} for x in db.ops_get(srv.name, "index_sets")[0] or []}
         for x in fields.get("index_sets") or []:
+            x["pinned"] = pinned.get(x.get("id")) or {}
             # a check stored by an older release carries no limit and was judged against a fixed 2,048: judge again here
             if isinstance(x.get("fields"), int):
                 x["level"] = F.field_level(x["fields"], lim["limit"])
     last, _ = db.ops_get(srv.name, "last_run")
     unread, _ = db.ops_get(srv.name, "unread")
     cursor, _ = db.ops_get(srv.name, "cursor")
+    perf = P.current(db, srv.name, settings.ops.perf_interval_seconds)
+    worst = [{k: f[k] for k in ("id", "level", "host", "stage")} for f in perf["findings"] if f["level"] in ("bad", "warn")]
     return {"server": srv.name, "servers": [x.name for x in settings.servers],
             "config": settings.ops.model_dump(), "last_run": last, "unread": unread,
+            "perf": {"at": perf["at"], "findings": worst, "error": perf["error"]},
             "read_up_to": (cursor or {}).get("ts"), "running": srv.name in C._busy,
             "signed_in": srv.name in gl_identity.signed_in_servers(request.session),
             "limit": lim["limit"], "limit_source": lim["source"], "fields_check": fields, "fields_checked_at": fields_at, **s}
@@ -133,6 +144,11 @@ async def ops_settings(request: Request):
     new.digest_hour = max(0, min(int(new.digest_hour), 23))
     new.infer_days = max(1, min(int(new.infer_days), 90))
     new.max_failures_per_run = max(200, min(int(new.max_failures_per_run), 20000))
+    new.perf_interval_seconds = max(15, min(int(new.perf_interval_seconds), 3600))
+    new.perf_minutes = max(1, min(int(new.perf_minutes), 1440))
+    new.perf_days = max(1, min(int(new.perf_days), 90))
+    new.capture_days = max(1, min(int(new.capture_days), 365))
+    new.capture_ports = sorted({p for p in new.capture_ports if 0 < p < 65536 and p not in NEVER_PORTS})[:50]
 
     def _mut(cfg):
         cfg["ops"] = new.model_dump()
@@ -141,9 +157,13 @@ async def ops_settings(request: Request):
     sched = getattr(request.app.state, "scheduler", None)
     if sched is not None and hasattr(sched, "apply_ops_schedule"):
         sched.apply_ops_schedule()
+        sched.apply_perf_schedule()
     _audit(request, "ops_settings_saved",
            f"enabled={new.enabled} interval={new.interval_minutes} notify={new.notify} "
-           f"digest={new.digest}@{new.digest_hour} infer_days={new.infer_days}")
+           f"digest={new.digest}@{new.digest_hour} infer_days={new.infer_days} capture_days={new.capture_days} "
+           f"capture_ports={new.capture_ports} resend_auto={new.resend_auto} "
+           f"perf={new.perf_enabled}@{new.perf_interval_seconds}s perf_notify={new.perf_notify}@{new.perf_minutes}min "
+           f"perf_days={new.perf_days}")
     return {"ok": True, "config": new.model_dump()}
 
 
@@ -181,4 +201,100 @@ async def ops_pin_string(request: Request):
     who = getattr(gl_identity.get(request.session, srv.name), "username", "")
     _audit(request, "ops_field_pinned_string",
            f"server={srv.name} index_set={res['prefix']} field={field} graylog_user={who}")
+    _note_pinned(_db(request), srv.name, set_id, field)
     return {"ok": True, **res}
+
+
+def _note_pinned(db, server: str, set_id: str, field: str) -> None:
+    """Show the field as pinned at once instead of after the next hourly read."""
+    sets, _ = db.ops_get(server, "index_sets")
+    for s in sets or []:
+        if s.get("id") == set_id:
+            s["pinned"] = {**(s.get("pinned") or {}), field: "string"}
+            db.ops_set(server, "index_sets", sets)
+
+
+# --- a sent log that does not show in Search (1.43): arrival.py watches the inputs' counters,
+# testport.py receives on this host and shows what the device really sends ---------------------
+
+def _unreadable(e: Exception) -> JSONResponse:
+    log.info("Arrival check failed", error=exc_text(e)[:300])
+    return JSONResponse({"error": f"Graylog could not be read: {sanitize(exc_text(e))[:300]}"}, status_code=502)
+
+
+@router.get("/ops/arrival/inputs")
+async def arrival_inputs(request: Request, server: str = ""):
+    srv = _server(request, server)
+    if srv is None:
+        return JSONResponse({"error": "Unknown server"}, status_code=400)
+    try:
+        return {"inputs": await A.list_inputs(_settings(request), srv)}
+    except Exception as e:
+        return _unreadable(e)
+
+
+@router.post("/ops/arrival/start")
+async def arrival_start(request: Request):
+    body = await request.json() or {}
+    srv = _server(request, body.get("server"))
+    if srv is None:
+        return JSONResponse({"error": "Unknown server"}, status_code=400)
+    input_id = str(body.get("input_id") or "")
+    if input_id and not (input_id.isalnum() and len(input_id) <= 64):
+        return JSONResponse({"error": "Unknown input"}, status_code=400)
+    try:
+        sender = A.clean_ip(body.get("sender"))
+    except ValueError:
+        return JSONResponse({"error": "The sender must be an IP address"}, status_code=400)
+    try:
+        v = await A.start(_settings(request), srv, input_id, sender)
+        _audit(request, "ops_arrival_watched", f"server={srv.name} input={v['rows'][0]['title'] if input_id else 'all'} sender={sender or 'any'}")
+        return v
+    except A.Refused as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except Exception as e:
+        return _unreadable(e)
+
+
+@router.get("/ops/arrival/poll")
+async def arrival_poll(request: Request, server: str = "", id: str = ""):
+    srv = _server(request, server)
+    w = A.get_watch(id, srv.name) if srv is not None else None
+    if w is None:
+        return JSONResponse({"error": "This check has ended, start it again"}, status_code=404)
+    try:
+        return await A.poll(_settings(request), srv, w)
+    except Exception as e:
+        return _unreadable(e)
+
+
+@router.get("/ops/testport")
+async def testport_get(request: Request):
+    return T.current()
+
+
+@router.post("/ops/testport/open")
+async def testport_open(request: Request):
+    body = await request.json() or {}
+    try:
+        port, minutes = int(body.get("port")), int(body.get("minutes") or 10)
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "The test port must be between 1024 and 65535"}, status_code=400)
+    try:
+        sender = A.clean_ip(body.get("sender"))
+    except ValueError:
+        return JSONResponse({"error": "The sender must be an IP address"}, status_code=400)
+    try:
+        p = await T.open_port(port, minutes, sender, str(request.session.get("username") or ""))
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    _audit(request, "ops_testport_opened", f"port={port} minutes={minutes} sender={sender or 'any'}")
+    return p.view()
+
+
+@router.post("/ops/testport/close")
+async def testport_close(request: Request):
+    p = T.close_port()
+    if p is not None:
+        _audit(request, "ops_testport_closed", f"port={p.port} received={p.total}")
+    return T.current()

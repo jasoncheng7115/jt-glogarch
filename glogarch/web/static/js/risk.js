@@ -114,7 +114,7 @@ async function riskLoad() {
             <td class="risk-score-cell"><details><summary><progress class="risk-bar" max="100" value="${Math.max(4, Math.round(r.score * 100 / top))}"></progress> <strong>${esc(String(r.score))}</strong></summary>${parts}</details></td>
             <td><button type="button" class="link-btn" data-act="riskShowIncidents" data-arg="${esc(r.entity)}" title="${esc(t('risk_show_incidents'))}">${formatNumber(r.incidents)}</button></td>
             <td>${secSevBadge(r.max_severity)}</td>
-            <td>${esc(secUtc(r.last_seen))}</td>
+            <td>${secDT(r.last_seen)}</td>
             <td class="sec-actions risk-acts"><button type="button" class="btn-sm btn-secondary" data-act="riskShowIncidents" data-arg="${esc(r.entity)}">${icon('log', 14)} ${esc(t('risk_btn_incidents'))}</button>${r.graylog_url
                 ? `<a class="btn-sm btn-secondary" href="${esc(r.graylog_url)}" target="_blank" rel="noopener noreferrer" title="${esc(r.graylog_query || '')}">${icon('search', 14)} ${esc(t('ai_call_open'))}</a>` : ''}</td>
         </tr>`;
@@ -126,7 +126,7 @@ async function assetLoad() {
     const tb = document.getElementById('sec-a-tbody');
     if (!d || d.error) { tb.innerHTML = `<tr><td colspan="6">${esc(d && d.error || '')}</td></tr>`; return; }
     _risk.assets = d.assets || [];
-    document.getElementById('sec-a-total').textContent = t('sec_total').replace('{n}', formatNumber(_risk.assets.length));
+    document.getElementById('sec-a-total').textContent = t('asset_total').replace('{n}', formatNumber(_risk.assets.length));
     tb.innerHTML = _risk.assets.length ? _risk.assets.map(a => `<tr>
         <td>${esc(t('asset_kind_' + a.kind))}</td>
         <td><code>${esc(a.value)}</code></td>

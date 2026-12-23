@@ -41,6 +41,7 @@ def arch():
     d.group(20, 118, 870, 440, L("jt-glogarch.service: one process, user jt-glogarch", "jt-glogarch.service：單一程序，以 jt-glogarch 使用者執行", "jt-glogarch.service：1 つのプロセス、jt-glogarch ユーザー"))
     # callers
     d.box(40, 20, 180, 60, "ext", L("Administrators", "管理者", "管理者"), L("browser, Graylog account", "瀏覽器，Graylog 帳號", "ブラウザ、Graylog アカウント"))
+    d.box(250, 20, 180, 60, "ext", L("Capture agent", "擷取代理程式", "キャプチャーエージェント"), L("on each Graylog host", "在每台 Graylog 主機", "各 Graylog ホスト上"), dash=True)
     d.box(680, 20, 190, 60, "ext", L("External AI", "外部 AI", "外部の AI"), L("MCP client", "MCP 用戶端", "MCP クライアント"))
     # row A: entry points
     d.box(40, 150, 180, 62, "core", L("Web UI and API", "網頁介面與 API", "Web 画面と API"), mono="FastAPI · HTTPS 8990")
@@ -63,6 +64,7 @@ def arch():
         (L("Threat intel and SigmaHQ", "威脅情資與 SigmaHQ", "脅威情報と SigmaHQ"), L("opt-in downloads", "選用下載", "任意のダウンロード")),
         (L("Notifier", "通知", "通知"), L("8 channels, 3 languages", "8 種管道、3 種語言", "8 チャネル・3 言語"))]):
         d.box(40 + i * 170, 400, 150, 58, "svc", title, sub)
+    d.box(40, 482, 150, 58, "svc", L("Graylog Ops", "叢集維運", "Graylog 運用"), L("lost logs, performance", "記錄未到、效能分析", "未着のログ・性能分析"))
     # files
     d.box(40, 618, 260, 60, "file", L("Database and case evidence", "資料庫與調查證據", "データベースと調査証拠"), mono="jt-glogarch.db · case-evidence/")
     d.box(330, 618, 260, 60, "file", L("Archive files", "歸檔檔案", "アーカイブファイル"), mono="/data/graylog-archives/*.json.gz")
@@ -79,6 +81,7 @@ def arch():
     d.box(940, 836, 240, 58, "ext", L("Web search, CVE records", "網路搜尋、CVE 紀錄", "Web 検索・CVE 記録"), L("mcp_searxng · NVD · KEV · MSRC", "mcp_searxng・NVD・KEV・MSRC", "mcp_searxng・NVD・KEV・MSRC"), dash=True)
     # edges
     d.edge("M130,80 L130,150", "main", L("HTTPS 8990", "HTTPS 8990", "HTTPS 8990"), 136, 120, anchor="start")
+    d.edge("M300,80 L300,98 L213,98 L213,150", "dash")
     d.edge("M775,80 L775,150", "", L("Graylog token", "Graylog token", "Graylog トークン"), 781, 120, anchor="start")
     d.edge("M1060,78 L1060,122", "main")
     d.edge("M1060,180 L1060,224", "main", L("proxied", "轉送", "転送"), 1066, 207, anchor="start")

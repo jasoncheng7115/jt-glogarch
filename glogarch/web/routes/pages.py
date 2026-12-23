@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -13,6 +14,8 @@ from fastapi.templating import Jinja2Templates
 from glogarch.web.authz import (ACCESS_AI, ACCESS_FULL, ai_chat_allowed, check_graylog_role,
                                  mark_authenticated, session_access, session_is_authenticated)
 from glogarch import __version__ as _APP_VERSION
+from glogarch.web.login_limit import limiter
+from glogarch.web.passwords import hash_password, needs_rehash, verify_password
 from glogarch.utils.logging import get_logger
 
 log = get_logger("web.pages")
@@ -47,7 +50,7 @@ def _is_unconfigured(request: Request) -> bool:
 
 
 _VALID_LOGIN_ERRORS = {"auth_failed", "graylog_offline_with_local", "graylog_offline",
-                       "role_not_allowed", "role_unknown"}
+                       "role_not_allowed", "role_unknown", "too_many"}
 
 _NO_RETURN = ("/login", "/logout", "/setup")
 
@@ -62,9 +65,15 @@ def _safe_next(nxt) -> str:
     return ""
 
 
-def _login_url(error: str = "", nxt: str = "") -> str:
+def _wait_param(v) -> int:
+    """Seconds shown on the login page; anything but a small whole number shows as 60."""
+    v = str(v or "")
+    return min(int(v), 3600) if v.isascii() and v.isdigit() and len(v) <= 5 else 60
+
+
+def _login_url(error: str = "", nxt: str = "", wait: int = 0) -> str:
     from urllib.parse import urlencode
-    q = {k: v for k, v in (("error", error), ("next", _safe_next(nxt))) if v}
+    q = {k: v for k, v in (("error", error), ("wait", wait), ("next", _safe_next(nxt))) if v}
     return "/login" + ("?" + urlencode(q) if q else "")
 
 
@@ -137,6 +146,7 @@ def login_page(request: Request):
                                            "denied_roles": denied_roles if error == "role_not_allowed" else None,
                                            "allowed_roles": list(st.web.allowed_graylog_roles or []),
                                            "ai_chat_on": bool(getattr(st.ai, "enabled", False)),
+                                           "wait": _wait_param(request.query_params.get("wait")),
                                            "next": _safe_next(request.query_params.get("next"))})
 
 
@@ -155,6 +165,14 @@ async def login_submit(request: Request):
     settings = request.app.state.settings
     graylog_ok = False
 
+    ip = request.client.host if request.client else ""
+    wait, first = limiter.begin(ip, username)
+    if wait:
+        if first:       # once per pause, not once per attempt
+            _audit(request, "login_limited",
+                   f"User: {_name_for_audit(request, username)}; too many failed sign-ins, paused for {wait} s")
+        return RedirectResponse(url=_login_url("too_many", nxt, wait), status_code=303)
+
     # 1. Local admin account. Set in the setup wizard (step 1, "Administrator
     #    Password"), this is a FIRST-CLASS login that always works — independent
     #    of whether Graylog is reachable. Check it up front so the reserved
@@ -163,8 +181,11 @@ async def login_submit(request: Request):
     #    unreachable — so a user who set the wizard password could never log in
     #    with it while Graylog was up.)
     if username == "localadmin" and settings.web.localadmin_password_hash:
-        import hashlib
-        if hashlib.sha256(password.encode()).hexdigest() == settings.web.localadmin_password_hash:
+        # off the event loop: the hash is slow on purpose
+        if await asyncio.to_thread(verify_password, password, settings.web.localadmin_password_hash):
+            limiter.success(ip, username)
+            if needs_rehash(settings.web.localadmin_password_hash):
+                await asyncio.to_thread(_store_new_hash, settings, password)
             _start_login(request)
             mark_authenticated(request.session, "localadmin")
             request.session["emergency_mode"] = True
@@ -204,6 +225,8 @@ async def login_submit(request: Request):
                                                   settings.web.allowed_graylog_roles)
                     # no allowed role, but listed for AI chat: signs in for that page only
                     ai_only = rc.allowed is False and ai_chat_allowed(rc.roles, rc.username, settings.ai)
+                    if not denied:          # the password was right
+                        limiter.success(ip, username)
                     if not rc.allowed and not ai_only:
                         graylog_ok = True
                         if denied != "role_not_allowed":
@@ -245,15 +268,67 @@ async def login_submit(request: Request):
     if denied:
         return RedirectResponse(url=_login_url(denied, nxt), status_code=303)
 
-    _audit(request, "login_failed", f"User: {username}")
+    _audit(request, "login_failed", f"User: {_name_for_audit(request, username)}"
+           + ("" if graylog_ok else "; no Graylog server answered"))
 
     if not graylog_ok:
+        limiter.not_a_failure(ip, username)
         # Graylog unreachable — tell user what's happening
         has_local = bool(settings.web.localadmin_password_hash)
         error = "graylog_offline_with_local" if has_local else "graylog_offline"
     else:
         error = "auth_failed"
     return RedirectResponse(url=_login_url(error, nxt), status_code=303)
+
+
+# what the audit log keeps when the typed name belongs to no account seen here
+UNKNOWN_NAME = "(not recorded: no known account)"
+
+
+def _name_for_audit(request: Request, typed: str) -> str:
+    """The typed name when it is a known account, else a fixed text.
+
+    A password typed in the user name field by mistake would otherwise stay readable in the audit
+    log. Known = localadmin, an account that has signed in here before, the account of a configured
+    server, or one listed for AI chat."""
+    typed = (typed or "").strip()
+    if typed == "localadmin":
+        return typed
+    try:
+        st = request.app.state.settings
+        names = {(s.username or "").lower() for s in st.servers} \
+            | {str(u).lower() for u in getattr(st.ai, "chat_users", None) or []}
+        if typed and (typed.lower() in names or request.app.state.db.audit_knows_user(typed)):
+            return typed[:60]
+    except Exception as e:
+        log.warning("Could not check whether a login name is known; it is not recorded", error=str(e))
+    return UNKNOWN_NAME
+
+
+def _store_new_hash(settings, password: str) -> None:
+    """Replace the unsalted hash of an earlier version. A failure never stops the sign-in: the old
+    hash stays in use and the next sign-in tries again."""
+    from glogarch.core.config_writer import update_config
+    old = settings.web.localadmin_password_hash
+    try:
+        path = getattr(settings, "_config_path", None)
+        if not path:
+            return
+        new = hash_password(password)
+
+        def put(cfg):
+            web = cfg.setdefault("web", {})
+            # only the hash that was just checked: a password changed meanwhile is not touched
+            if str(web.get("localadmin_password_hash") or "").strip() != old.strip():
+                raise RuntimeError("the hash in config.yaml is not the one in use")
+            web["localadmin_password_hash"] = new
+
+        update_config(path, put)
+        settings.web.localadmin_password_hash = new
+        log.info("The localadmin password hash is now stored in the salted format")
+    except Exception as e:
+        log.warning("The localadmin password hash could not be stored in the new format; "
+                    "the old one stays in use", error=str(e))
 
 
 def _audit(request: Request, action: str, detail: str = ""):

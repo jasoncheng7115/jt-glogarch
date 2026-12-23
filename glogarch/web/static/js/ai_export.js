@@ -810,7 +810,7 @@ async function aiScheduleDialog(edit) {
         </div>
         <div class="pk-message hidden" id="aix-msg"></div>
         <div class="sec-ai-btns" id="aix-btns"><button class="btn-secondary" data-act="aiExportClose">${icon('close', 16)} ${esc(t('btn_close'))}</button>
-            <button class="btn-primary" id="aix-go" data-act="aiScheduleSave">${icon('clock', 16)} ${esc(t('btn_save'))}</button></div>`;
+            <button class="btn-primary" id="aix-go" data-act="aiScheduleSave">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`;
     _aix.schedServer = q ? q.server : (conv.server || _ai.server || '');
     _aix.schedLlm = q ? q.llm : '';
     if (typeof initCustomSelects === 'function') initCustomSelects();

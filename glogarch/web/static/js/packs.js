@@ -61,6 +61,7 @@ function pkServerChange(name) {
 function pkTab(tab) {
     _pk.tab = tab;
     document.querySelectorAll('#pk-tabs .arch-tab').forEach(b => b.classList.toggle('active', b.dataset.arg === tab));
+    tabIntoView('#pk-tabs');
     pkMsg('');
     pkRender();
 }
@@ -385,8 +386,8 @@ function pkViewerButtons() {
     const revs = (v.detail && v.detail.revisions) || [];
     const delRev = v.source === 'graylog' && revs.length > 1 && !installed
         ? `<button class="btn-danger" data-act="pkDeleteRevision">${icon('trash')} ${t('pk_delete_rev')}</button>` : '';
-    return `<button class="btn-secondary" data-act="pkStartEdit">${icon('edit')} ${t('pk_edit')}</button>
-        <button class="btn-primary" data-act="pkPane" data-arg="install">${icon('play')} ${t('pk_install')}</button>
+    return `<button class="btn-primary" data-act="pkPane" data-arg="install">${icon('play')} ${t('pk_install')}</button>
+        <button class="btn-secondary" data-act="pkStartEdit">${icon('edit')} ${t('pk_edit')}</button>
         <button class="btn-secondary" data-act="pkDownload" data-args="${esc(JSON.stringify([v.source, v.pack.id, v.pack.rev]))}">${icon('download')} ${t('pk_download')}</button>
         ${extra}${delRev}${close}`;
 }
@@ -1009,7 +1010,9 @@ async function pkRunCheck() {
     v.check = {loading: true};
     v.result = null;
     if (v.pane === 'install') pkRenderViewer();
-    const d = await pkJsonPost('/packs/check', body);
+    let d;
+    try { d = await pkJsonPost('/packs/check', body); }
+    catch (e) { d = {error: (e && e.message) || t('error')}; }     // no answer: say so instead of "loading"
     if (d.need_signin) {
         v.check = null;
         pkOpenSignin(d.error, () => pkRunCheck());

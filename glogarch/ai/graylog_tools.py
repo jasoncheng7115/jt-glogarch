@@ -823,7 +823,7 @@ async def _top_values(args: dict, ctx: Ctx):
         if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,100}", df):
             raise ValueError("distinct_field: a Graylog field name")
         body["metrics"].append({"function": "card", "field": df})
-    res = await _graylog_post(ctx, "/api/search/aggregate", body)
+    res = await _aggregate_by_input(ctx, body, total=False)
     rows = []
     for r in res.get("datarows") or []:
         item = {"value": r[0], "count": int(r[1])}
@@ -832,7 +832,7 @@ async def _top_values(args: dict, ctx: Ctx):
         rows.append(item)
     return {"field": fld, "query": body["query"], "timerange": body["timerange"],
             "exact": True, "rows": rows,
-            "note": '"(Empty Value)" counts the matching messages that have no value in this field.'}
+            "note": res.get("left_out") or '"(Empty Value)" counts the matching messages that have no value in this field.'}
 
 
 async def _network_graph(args: dict, ctx: Ctx):
@@ -850,11 +850,17 @@ async def _find_fields(args: dict, ctx: Ctx):
     return await zero_hint.run_find_fields(args, ctx)
 
 
+async def _aggregate_by_input(ctx: Ctx, body: dict, *, total: bool) -> dict:
+    """See glogarch.graylog.by_input: restored messages have no input, which Graylog refuses to group."""
+    from glogarch.graylog import by_input
+    return await by_input.ask(lambda b: _graylog_post(ctx, "/api/search/aggregate", b), body, total=total)
+
+
 async def _count(args: dict, ctx: Ctx):
     body = {"query": str(args.get("query") or "*"), "timerange": _timerange(args),
             "group_by": [{"field": "gl2_source_input", "limit": 1000}],
             "metrics": [{"function": "count"}]}
-    res = await _graylog_post(ctx, "/api/search/aggregate", body)
+    res = await _aggregate_by_input(ctx, body, total=True)
     rows = res.get("datarows") if isinstance(res, dict) else None
     if not isinstance(rows, list):
         # an answer without rows is not "0 messages": it says nothing
@@ -875,9 +881,9 @@ async def _unique_total(ctx: Ctx, q: str, tr: dict) -> int | None:
     """How many messages match, each once, over the streams this account may read (an aggregation needs
     no stream filter). None when it cannot be told: refused, no rows, or the input limit reached."""
     try:
-        res = await _graylog_post(ctx, "/api/search/aggregate", {
+        res = await _aggregate_by_input(ctx, {
             "query": q, "timerange": tr, "group_by": [{"field": "gl2_source_input", "limit": COUNT_GROUP_LIMIT}],
-            "metrics": [{"function": "count"}]})
+            "metrics": [{"function": "count"}]}, total=True)
     except Exception as e:      # the messages are still read; only the exact total is missing
         log.info("Unique total not counted", error=str(e)[:200])
         return None
@@ -1289,7 +1295,9 @@ async def _aggregate(args: dict, ctx: Ctx):
     refreshed = False
     for _ in range(AGG_MAX_METRICS + 1):
         try:
-            res = await _graylog_post(ctx, "/api/search/aggregate", body)
+            res = await _aggregate_by_input(ctx, body, total=False)
+            if res.get("left_out"):
+                notes.append(res["left_out"])
             break
         except Exception as e:
             if _TEXT_REFUSED in str(e) and not refreshed:

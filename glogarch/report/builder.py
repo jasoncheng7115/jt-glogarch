@@ -133,6 +133,14 @@ def _cat_ticks(time_axis: bool) -> dict:
             "font": {"size": 10}}
 
 
+def _point_radius(data):
+    """0, or per point 3 where a value has no neighbour: no line reaches it, so it would not show."""
+    n = len(data)
+    lone = [v is not None and (i == 0 or data[i - 1] is None) and (i == n - 1 or data[i + 1] is None)
+            for i, v in enumerate(data)]
+    return [3 if x else 0 for x in lone] if any(lone) else 0
+
+
 def line_chart(labels, series, axis_type="linear", fill=False,
                interpolation="linear", stacked=False, time_axis=True):
     """series: list of {label, data}.
@@ -153,7 +161,7 @@ def line_chart(labels, series, axis_type="linear", fill=False,
         d = {"label": s.get("label", ""), "data": s["data"], "borderColor": c,
              "backgroundColor": (c + "22") if fill else c,
              "fill": (("origin" if i == 0 else "-1") if (fill and stacked) else fill),
-             "tension": tension, "pointRadius": 0, "borderWidth": 2}
+             "tension": tension, "pointRadius": _point_radius(s["data"]), "borderWidth": 2}
         if stepped:
             d["stepped"] = stepped
         ds.append(d)

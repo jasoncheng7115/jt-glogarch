@@ -27,6 +27,8 @@ from glogarch.graylog import alerting as gla
 from glogarch.utils.logging import get_logger
 from glogarch.utils.sanitize import sanitize
 from glogarch.web import gl_identity
+from glogarch.web.login_limit import limiter
+from glogarch.web.routes.pages import _name_for_audit
 
 log = get_logger("web.alerting")
 router = APIRouter()
@@ -138,13 +140,24 @@ async def alerting_signin(request: Request):
     if not user or not pw:
         return JSONResponse({"error": "Username and password are required"}, status_code=400)
     host = request.client.host if request.client else ""
+    # the same limit as the login page: this form also checks a Graylog password
+    scope = f"graylog:{srv.name}"
+    wait, first = limiter.begin(host, user, scope)
+    if wait:
+        if first:
+            _audit(request, "login_limited", f"Graylog sign-in @ {srv.name}; too many failed sign-ins, paused for {wait} s")
+        return JSONResponse({"error": f"Too many failed sign-ins. Try again in {wait} seconds."},
+                            status_code=429, headers={"Retry-After": str(wait)})
     try:
         d = await gla.create_session(srv.url, user, pw, srv.verify_ssl, host)
     except gla.GraylogAuthError as e:
-        _audit(request, "alerting_signin_failed", f"Graylog user {user} @ {srv.name}")
+        # the typed name is kept only when it is a known account: it may be a password
+        _audit(request, "alerting_signin_failed", f"Graylog user {_name_for_audit(request, user)} @ {srv.name}")
         return JSONResponse({"error": str(e)}, status_code=400)
     except Exception as e:
+        limiter.not_a_failure(host, user, scope)
         return JSONResponse({"error": sanitize(str(e))}, status_code=502)
+    limiter.success(host, user, scope)
     gl_identity.put(request.session, srv.name, gl_identity.Identity(
         kind="session", secret=d["session_id"], username=d.get("username") or user,
         server_url=srv.url, verify_ssl=srv.verify_ssl,

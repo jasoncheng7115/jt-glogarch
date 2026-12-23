@@ -1,4 +1,4 @@
-# jt-glogarch v1.42.1
+# jt-glogarch v1.47.0
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.42.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.47.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -190,6 +190,12 @@ Telegram・Discord・Slack・Microsoft Teams・Nextcloud Talk・Zulip・標準 W
 
 Graylog が保存できなかったメッセージの送信元を探します。Graylog Open は書き込み失敗の入力や送信元を記録しないため、同じフィールドを持つ保存済みメッセージから送信元を推定します（確定/可能性が高い/特定できません）。フィールドと日ごとの失敗件数、インデックスごとに型が異なるフィールド、インデックスセットごとのフィールド数とクラスター自身の上限（超えるとフィールド名なしの検索が拒否されます。上限は OpenSearch の indices.query.bool.max_clause_count で、OpenSearch から読み取ります）を表示します。「文字列に固定」は Graylog 自体のカスタムフィールド型をインデックスセットに設定します（次のローテーションから有効、ログイン中のユーザーの Graylog アカウントで実行し、操作監査に記録）。定期確認は既定で 1 時間ごとに実行されます（ページでオフにできます）。新しい送信元は一度だけ通知します。
 
+**送ったログが検索に出ない（v1.43.0 以降）**：Graylog のインプットを監視しながら機器からログを 1 件送ると、どこで止まったかを表示します（インプットが動いていない、何も届いていない、形式が読めない、ルールで破棄、処理の一時停止や滞留、OpenSearch による拒否、保存されたが時刻が違う）。jt-glogarch ホストで一時的に UDP/TCP ポートを開き、機器が実際に送る内容、推定される形式、対応するインプットの種類を確認することもできます。読み取りのみで、Graylog の設定は変更しません。
+
+**拒否されたメッセージの原文と送信元（v1.44.0 以降）**：任意で各 Graylog ホストにキャプチャーエージェントを入れると、入力ポートの直近の通信をメモリーに保持し、OpenSearch が拒否したメッセージだけを渡します。ページには送信元と内容が表示され、専用のインデックスセット（`jt_failures`）へ再送できます。拒否された値は文字列として保存されるため、検索できます。エージェントのアカウントはパケットの読み取りだけが許可され、ポートを開かず、ディスクにも書き込みません。TLS を有効にした入力と Beats の入力は読み取れません。
+
+**性能分析（v1.46.0 以降）**：Graylog のどの段階が遅いのか、その理由を示します。1 件のログが Input から各バッファー、Disk Journal を経て OpenSearch に届くまでを、現在の数値とボトルネックの印を付けた流れ図で表示し、各ノードの CPU・メモリー・ディスク、推移グラフ、根拠の数値を添えた推奨事項を示します。ボトルネックが続くと通知し、PDF レポートと言語モデルによる説明も利用できます。読み取り専用で、Graylog や OpenSearch の設定は変更しません。
+
 ### アラート管理（v1.17.0 以降）
 
 Graylog のイベント定義と通知を一括で管理します。クイックフィルター、タイトルのタグ（`[ベンダー]`/`製品 - `）、
@@ -225,6 +231,8 @@ IDS アラート、Web スキャン。読み取るのは件数だけ（Graylog �
 同じツールは `/mcp` で外部の AI クライアント（Claude Desktop、Open WebUI、opencode）にも提供され、各ユーザーの
 Graylog API トークンで認証します。mcp_graylog 1.10.2 では Graylog 自体の状態（クラスターとノードの指標、
 インデックス失敗、システム通知、レコードの送信が止まった送信元）も確認できます。
+
+**回答の活用（v1.45.0 以降）**：回答に出てきた外部アドレスのブロックリスト（FortiGate、pfSense / OPNsense、テキスト、CSV。ファイルを作るだけで、ファイアウォールには送りません）、Graylog の保存済み検索、結論の同僚への送信、以前の期間との比較、自分の最近の会話をまとめた引き継ぎ。長い会話は自動で圧縮できます（既定では無効）。
 
 v1.37.0 以降、回答のクエリから実際の Graylog ダッシュボードを作成できます（ダイアログで名前、期間、グラフと種類を選びます。
 jt-glogarch が作成し、あなた自身の Graylog セッションで作成します。作成のみで、変更や削除はしません）。会話はレポートエンジンで

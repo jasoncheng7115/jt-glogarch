@@ -10,12 +10,14 @@ Supported
   * detection: named selections, each a map (AND of its fields), a list of maps
     (OR), or a list of keywords (searched in `message`);
   * values: a scalar or a list (OR; AND with `|all`), null = field absent;
-  * modifiers: contains, startswith, endswith, all, re, exists, cased, gt, gte, lt, lte;
+  * modifiers: contains, startswith, endswith, all, exists, cased, gt, gte, lt, lte, windash, cidr,
+    base64, base64offset (after wide / utf16le / utf16be), re (with i, s; see sigma_regex.py);
+  * `'|all': [...]`: keywords that must all be there;
   * condition: and / or / not / parentheses, `1 of x*`, `any of x*`, `all of x*`,
     `1 of them`, `all of them`;
   * a per-site field map (Sigma field -> Graylog field).
-Refused: aggregations (`| count() ...`), `near`, base64/base64offset, windash,
-cidr, wide/utf16, expand, fieldref, and keyword lists with inner wildcards.
+Refused: aggregations (`| count() ...`), `near`, utf16 (with a byte order mark), expand, fieldref,
+keywords with inner wildcards, empty values, and the PCRE syntax sigma_regex.py lists.
 
 Graylog refuses a LEADING wildcard by default, so `contains`, `endswith` and a
 value starting with `*` become a regular expression (`field:/.*x.*/`) on the
@@ -26,10 +28,14 @@ case-sensitive (Sigma's default is case-insensitive): the page says so.
 """
 from __future__ import annotations
 
+import base64
 import fnmatch
+import ipaddress
 import re
 
 import yaml
+
+from glogarch.security.sigma_regex import RegexError, check_size, to_lucene
 
 MAX_RULE_BYTES = 64 * 1024
 # libyaml's loader when present (PyYAML wheels ship it): the same safe subset, ~10x
@@ -40,10 +46,13 @@ YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 # short_message matched nothing).
 TEXT_FIELDS = {"message", "full_message"}
 _GELF_FIELDS = {"short_message": "message"}
+# raised when the same rule gives another query than before: stored rules are converted again once
+# (sigma_library.reconvert_after_upgrade)
+CONVERTER = "2"
 LEVELS = {"informational": "low", "low": "low", "medium": "medium", "high": "high", "critical": "high"}
 _FIELD = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,99}$")   # never a leading '-' (a negation)
-_UNSUPPORTED = {"base64", "base64offset", "windash", "cidr", "wide", "utf16", "utf16le", "utf16be",
-                "expand", "fieldref"}
+_MODIFIERS = {"contains", "startswith", "endswith", "all", "re", "i", "s", "exists", "cased", "gt", "gte", "lt",
+              "lte", "windash", "cidr", "base64", "base64offset", "wide", "utf16le", "utf16be"}
 _LUCENE_SPECIAL = set('+-&|!(){}[]^"~:\\/ *?<>=')   # *? here are LITERAL ones (escaped in Sigma)
 _REGEX_SPECIAL = set('.?+*|{}[]()"\\#@&<>~/')
 
@@ -153,56 +162,136 @@ def _phrase(s: str) -> str:
 def _glob_to_query(field: str, parts: list[tuple[str, str]]) -> str:
     if not any(k != "lit" for k, _ in parts):
         return f"{field}:{_phrase(''.join(t for _, t in parts))}"
-    if parts and parts[0][0] != "lit":
-        # a leading wildcard: Graylog refuses it as a wildcard query -> regex
-        rx = "".join(_regex_lit(t) if k == "lit" else (".*" if k == "star" else ".") for k, t in parts)
+    rx = "".join(_regex_lit(t) if k == "lit" else {"star": ".*", "one": ".", "dash": _DASHES}[k]
+                 for k, t in parts)
+    as_regex = parts[0][0] != "lit" or any(k == "dash" for k, _ in parts)
+    # plain text between `*` costs at most the square of its length, so only the rest is measured
+    if any(k in ("one", "dash") for k, _ in parts) or len(rx) > 300:
+        try:
+            check_size(rx)
+        except RegexError as e:
+            raise SigmaError(f"{field}: the expression is too large for OpenSearch, which would then find nothing") from e
+    if as_regex:      # a leading wildcard: Graylog refuses it as a wildcard query
         return f"{field}:/{rx}/"
     return f"{field}:" + "".join(_lucene_lit(t) if k == "lit" else t for k, t in parts)
 
 
-def _lucene_regex(rx: str, field: str) -> str:
-    """Sigma regexes are unanchored PCRE; Lucene's are anchored and smaller. Anchor
-    the meaning (`^`/`$` kept by dropping the .* on that side), refuse what Lucene
-    lacks (\\d, \\w, \\s, \\b, (?i), lookarounds, classes like [:alpha:])."""
-    i = 0
-    depth = 0          # open groups; a ( or ) inside [...] is a literal
-    in_class = False
-    while i < len(rx):                      # walk the escapes: \\\\W is a backslash then W, not \\W
-        c = rx[i]
-        if c == "\\":
-            nxt = rx[i + 1] if i + 1 < len(rx) else ""
-            if nxt.isalnum():
-                raise SigmaError(f"{field}|re: this regular expression uses PCRE syntax Lucene does not have")
-            i += 2
+def _lucene_regex(rx: str, field: str, icase: bool = False) -> str:
+    try:
+        return to_lucene(rx, icase)
+    except RegexError as e:
+        raise SigmaError(f"{field}|re: {e}")
+
+
+# `windash` (Sigma specification): the command-line dash or slash in front of an option is written
+# with any of these. pySigma's rule: a - or / with no word character before it and one after it.
+_DASHES = "[\\-\\/\u2013\u2014\u2015]"
+_WINDASH = re.compile(r"\B[-/]\b")
+
+
+def _dash_parts(parts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for kind, text in parts:
+        if kind != "lit":
+            out.append((kind, text))
             continue
-        if rx.startswith("(?", i) or rx.startswith("[:", i):
-            raise SigmaError(f"{field}|re: this regular expression uses PCRE syntax Lucene does not have")
-        if in_class:
-            if c == "]":
-                in_class = False
-        elif c == "[":
-            in_class = True
-            # a ] right after [ or [^ is a literal member, not the end of the class
-            if rx.startswith("[^]", i):
-                i += 2
-            elif rx.startswith("[]", i):
-                i += 1
-        elif c == "(":
-            depth += 1
-        elif c == ")":
-            depth -= 1
-            if depth < 0:
-                raise SigmaError(f"{field}|re: unbalanced parentheses")
-        i += 1
-    if depth or in_class:
-        # it would make a broken Graylog query (e.g. "(" became a:/.*(().*/)
-        raise SigmaError(f"{field}|re: unbalanced parentheses or brackets")
-    head, tail = rx.startswith("^"), rx.endswith("$") and not rx.endswith("\\$")
-    core = rx[1 if head else 0:len(rx) - (1 if tail else 0)]
-    if "^" in core.replace("[^", "") or ("$" in core.replace("\\$", "")):
-        raise SigmaError(f"{field}|re: anchors are only supported at the start and end")
-    core = re.sub(r"(?<!\\)/", r"\\/", core)          # escape an unescaped delimiter, once
-    return ("" if head else ".*") + "(" + core + ")" + ("" if tail else ".*")
+        pos = 0
+        for m in _WINDASH.finditer(text):
+            if m.start() > pos:
+                out.append(("lit", text[pos:m.start()]))
+            out.append(("dash", text[m.start()]))
+            pos = m.end()
+        if pos < len(text):
+            out.append(("lit", text[pos:]))
+    return out
+
+
+def _octets(lo: int, hi: int) -> str:
+    return "[0-9]{1,3}" if (lo, hi) == (0, 255) else "(" + "|".join(str(n) for n in range(lo, hi + 1)) + ")"
+
+
+def _hex(c: str) -> str:
+    return f"[{c}{c.upper()}]" if c in "abcdef" else c
+
+
+def _ipv6_prefix(net) -> str:
+    """The start of every way to write an address of this network, or '' when that is not certain:
+    a group of zeros may be left out (::), a leading zero may be dropped."""
+    lo, hi = net.network_address.packed, net.broadcast_address.packed
+    full, rest = divmod(net.prefixlen, 16)
+    if not net.prefixlen:
+        return ""
+    out = ""
+    for g in range(full):
+        v = int.from_bytes(lo[g * 2:g * 2 + 2], "big")
+        if not v:
+            return ""
+        h = f"{v:x}"
+        out += ("0{0,%d}" % (4 - len(h)) if len(h) < 4 else "") + "".join(_hex(c) for c in h) + ":"
+    if rest:
+        a, b = (int.from_bytes(x[full * 2:full * 2 + 2], "big") for x in (lo, hi))
+        if a < 0x1000:                       # it could be written shorter
+            return ""
+        for sh in (12, 8, 4, 0):
+            digits = [f"{v:x}" for v in range((a >> sh) & 15, ((b >> sh) & 15) + 1)]
+            out += "[" + "".join(dict.fromkeys(c for d in digits for c in (d, d.upper()))) + "]"
+        out += ":"
+    return out + ".*"
+
+
+def _cidr_query(field: str, value) -> str:
+    """A network, on a field of either type: an ip field is compared as a network, a keyword field by
+    the text of the address (a regular expression on an ip field matches nothing and is no error;
+    a network on a keyword field is only that literal text). Both measured on OpenSearch 2.19."""
+    try:
+        net = ipaddress.ip_network(str(value).strip(), strict=False)
+    except ValueError:
+        raise SigmaError(f"{field}|cidr takes a network such as 192.0.2.0/24")
+    if field in TEXT_FIELDS:
+        raise SigmaError(f"{field}|cidr: a network cannot be matched in the analyzed {field} field")
+    lo, hi = net.network_address, net.broadcast_address
+    if net.version == 4:
+        a, b = lo.packed, hi.packed
+        n = net.prefixlen
+        rx = r"\.".join(_octets(a[i], b[i]) if i * 8 < n else "[0-9]{1,3}" for i in range(4))
+        rx = "(::[fF]{4}:)?" + rx                # the same address as Windows may write it
+    elif net.prefixlen == 128:
+        full = lo.exploded
+        forms = dict.fromkeys([lo.compressed, ":".join(f"{int(x, 16):x}" for x in full.split(":")), full])
+        rx = "|".join("".join(_hex(c) for c in f) for f in forms)
+    else:
+        rx = _ipv6_prefix(net)
+        if not rx:
+            raise SigmaError(f"{field}|cidr: this IPv6 network cannot be told from the text of an address")
+    return f'({field}:"{net.with_prefixlen}" OR {field}:/{rx}/)'
+
+
+_WIDE = {"wide": "utf-16-le", "utf16le": "utf-16-le", "utf16be": "utf-16-be"}
+
+
+def _base64_values(field: str, value, mods: list[str]) -> list[str]:
+    """The text a value has inside base64: one form, or with `base64offset` the three it can have
+    depending on where in the encoded data it starts (the characters shared with what stands before
+    and after it are cut off, as the Sigma specification says)."""
+    if field in TEXT_FIELDS:
+        raise SigmaError(f"{field}: part of a base64 text cannot be matched in the analyzed {field} field")
+    parts = _glob_parts(str(value)) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else []
+    if not parts or any(k != "lit" for k, _ in parts):
+        raise SigmaError(f"{field}: base64 takes a text without wildcards")
+    enc = next((_WIDE[m] for m in mods if m in _WIDE), "utf-8")
+    raw = "".join(t for _, t in parts).encode(enc)
+    if "base64" in mods:
+        return [base64.b64encode(raw).decode()]
+    if "contains" not in mods:
+        raise SigmaError(f"{field}|base64offset needs |contains")
+    out = []
+    for i in range(3):
+        cut = (0, 2, 3)[i], (None, -3, -2)[(len(raw) + i) % 3]
+        part = base64.b64encode(b" " * i + raw).decode()[cut[0]:cut[1]]
+        if len(part) < 4:
+            raise SigmaError(f"{field}|base64offset: the text is too short")
+        out.append(part)
+    return out
 
 
 def _value_query(field: str, value, mods: list[str]) -> str:
@@ -217,6 +306,12 @@ def _value_query(field: str, value, mods: list[str]) -> str:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise SigmaError(f"{field}|{op} takes a number")
             return f"{field}:{sym}{value}"
+    if "cidr" in mods:
+        return _cidr_query(field, value)
+    if "base64" in mods or "base64offset" in mods:
+        qs = [_glob_to_query(field, [("star", "*"), ("lit", v), ("star", "*")] if "contains" in mods
+                             else [("lit", v)]) for v in _base64_values(field, value, mods)]
+        return qs[0] if len(qs) == 1 else "(" + " OR ".join(qs) + ")"
     if isinstance(value, bool):
         value = "true" if value else "false"
     if isinstance(value, (int, float)):
@@ -228,7 +323,7 @@ def _value_query(field: str, value, mods: list[str]) -> str:
     if "re" in mods:
         if field in TEXT_FIELDS:
             raise SigmaError(f"{field}|re: a regular expression cannot match the analyzed {field} field")
-        return f"{field}:/{_lucene_regex(value, field)}/"
+        return f"{field}:/{_lucene_regex(value, field, 'i' in mods)}/"
     if field in TEXT_FIELDS:
         if "startswith" in mods or "endswith" in mods or "contains" not in mods:
             raise SigmaError(f"{field}: on analyzed text only |contains (or keywords) can be matched exactly")
@@ -238,6 +333,8 @@ def _value_query(field: str, value, mods: list[str]) -> str:
             raise SigmaError(f"{field}: wildcards inside a text value are not supported")
         return f"{field}:{_phrase(inner)}"
     parts = _glob_parts(value)
+    if "windash" in mods:
+        parts = _dash_parts(parts)
     if "contains" in mods:
         parts = [("star", "*")] + parts + [("star", "*")]
     elif "startswith" in mods:
@@ -247,13 +344,36 @@ def _value_query(field: str, value, mods: list[str]) -> str:
     return _glob_to_query(field, parts)
 
 
+def _check_together(key: str, mods: list[str]) -> None:
+    """Modifiers that change nothing or mean something else together are refused, not ignored."""
+    have = set(mods)
+    enc = have & {"base64", "base64offset"}
+    wide = have & set(_WIDE)
+    alone = have & {"cidr", "re", "exists", "gt", "gte", "lt", "lte"}
+    bad = (have & {"i", "s"} and "re" not in have
+           or wide and not enc or len(wide) > 1 or len(enc) > 1
+           or enc and have & {"windash", "startswith", "endswith"}
+           or alone and have & ({"windash", "contains", "startswith", "endswith"} | enc)
+           or wide and mods.index(next(iter(wide))) > mods.index(next(iter(enc))))
+    if bad:
+        raise SigmaError(f"{key}: these modifiers are not supported together")
+
+
 def _field_item(key: str, value, field_map: dict) -> str:
     name, *mods = key.split("|")
     mods = [m.lower() for m in mods]
-    bad = [m for m in mods if m in _UNSUPPORTED or m not in {"contains", "startswith", "endswith", "all", "re", "exists",
-                                                           "cased", "gt", "gte", "lt", "lte"}]
+    bad = [m for m in mods if m not in _MODIFIERS]
     if bad:
         raise SigmaError(f"{key}: modifier {bad[0]!r} is not supported")
+    _check_together(key, mods)
+    if not name:
+        # `'|all': [a, b]`: keywords that must all be there (a list of keywords alone is an OR)
+        if set(mods) - {"all", "contains", "cased"}:
+            raise SigmaError(f"{key}: keywords only take |all")
+        qs = [_keyword(v) for v in (value if isinstance(value, list) else [value])]
+        if not qs:
+            raise SigmaError(f"{key}: empty value list")
+        return qs[0] if len(qs) == 1 else "(" + (" AND " if "all" in mods else " OR ").join(qs) + ")"
     field = field_map.get(name, _GELF_FIELDS.get(name, name))
     if not _FIELD.match(field):
         raise SigmaError(f"{key}: {field!r} is not a usable Graylog field name (map it)")

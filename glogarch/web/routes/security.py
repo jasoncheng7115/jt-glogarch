@@ -734,28 +734,10 @@ async def save_sigma_fieldmap(request: Request):
         cfg["security"] = new.model_dump()
     update_config(_config_path(request), _mut)
     settings.security = new
-    # every stored rule is converted again with the new map
-    db = _db(request)
-    changed = 0
-    for r in db.list_sigma_rules():
-        full = db.get_sigma_rule(r["id"])
-        conv, err = _sigma_convert(full["yaml"], fmap)
-        q = conv["query"] if conv else ""
-        if q != full["query"] or err != full["error"]:
-            db.update_sigma_rule(r["id"], {"query": q, "error": err, **({"enabled": False} if err else {})})
-            changed += 1
-    # and the library, so its "converts" / "fields" columns follow the map too
-    import json as _json
-
-    from glogarch.security.sigma_library import convert_entry
-
-    def _reconvert_library():
-        rows = []
-        for e in db.list_sigma_library(with_yaml=True):
-            c = convert_entry(e["yaml"], fmap)
-            rows.append((c["query"], c["error"], _json.dumps(c["fields"]), e["sigma_id"]))
-        db.update_sigma_library_conversions(rows)
-    await asyncio.to_thread(_reconvert_library)
+    # every stored rule is converted again with the new map, and the library, so its "converts" /
+    # "fields" columns follow the map too
+    from glogarch.security.sigma_library import reconvert
+    changed = await asyncio.to_thread(reconvert, _db(request), fmap)
     _audit(request, "security_sigma_fieldmap", f"fields={len(fmap)} rules_reconverted={changed}")
     return {"fields": len(fmap), "reconverted": changed}
 

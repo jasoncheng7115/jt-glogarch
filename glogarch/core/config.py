@@ -277,9 +277,9 @@ class WebConfig(BaseModel):
     port: int = 8990
     ssl_certfile: str = "/opt/jt-glogarch/certs/server.crt"
     ssl_keyfile: str = "/opt/jt-glogarch/certs/server.key"
-    # Emergency local admin — SHA256 hash of password. Used as fallback
-    # when Graylog API is unreachable. Empty string = disabled (default).
-    # Generate with: python3 -c "import hashlib;print(hashlib.sha256(input('Password: ').encode()).hexdigest())"
+    # Local admin password, as a salted scrypt hash. Empty string = disabled (default).
+    # Generate with: glogarch hash-password. The unsalted SHA-256 of versions before
+    # 1.47 still works and is replaced at the next localadmin sign-in.
     localadmin_password_hash: str = ""
     # Graylog roles that may sign in (case-insensitive); an account holding the
     # `*` permission always may. ["*"] admits every Graylog account (not
@@ -399,6 +399,7 @@ class AiConfig(BaseModel):
     chat_export: bool = False
     chat_to_case: bool = False
     ipam_tools: list[str] = Field(default_factory=list)   # jt-ipam tools offered in chat; empty = the default set
+    compact_history: bool = False    # long chats: summarise the turns that no longer fit (1.45, ai/compact.py)
     identity_expand: bool = True     # a search on one name of a person covers all their names here (identity/)
 
     def model_post_init(self, __context: Any) -> None:
@@ -496,6 +497,16 @@ class OpsConfig(BaseModel):
     digest_hour: int = 8
     infer_days: int = 10             # how far back the sender aggregation looks
     max_failures_per_run: int = 2000 # failure details read per run (newest first)
+    # refused messages found by a packet-capture agent (1.44, clusterops/capture.py)
+    capture_days: int = 14           # kept this long, with their original text
+    capture_ports: list[int] = Field(default_factory=list)  # watched besides the inputs' own ports
+    resend_auto: bool = False        # send each one into the jt_failures index set as it is found
+    # performance analysis (1.46, clusterops/perf.py): a few read-only requests per sample
+    perf_enabled: bool = True
+    perf_interval_seconds: int = 60  # 15..3600
+    perf_notify: bool = True         # a bottleneck that lasts -> one notification
+    perf_minutes: int = 10           # how long it has to last first
+    perf_days: int = 7               # samples kept this long
 
 
 class Settings(BaseModel):

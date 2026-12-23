@@ -1,4 +1,4 @@
-# jt-glogarch v1.42.1
+# jt-glogarch v1.47.0
 
 **語言**： [English](README.md) | **繁體中文** | [日本語](README-ja.md)  
 **網站**： <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open (6.x / 7.x) 的記錄歸檔與還原工具
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.42.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.47.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 Graylog Open 版本不支援 Enterprise 版的 Archive 功能。
@@ -180,6 +180,9 @@ GELF 模式還有：
     - 內建在 Jason Tools 套件庫（v1.18.1 起）：**Windows Active Directory**、**Linux 登入與 SSH**、**Apache HTTP Server**、**QNAP NAS**、**SQL Server**、**Windows 登入事件**、**Synology NAS**（這三個 v1.36.0 起）、**FortiADC**、**FortiWAN**、**Proxmox VE**、**Microsoft DNS Server**、**NetFlow**、**PCAP 封包分析**（這六個 v1.37.0 起）、**BIND DNS**、**UCS 網域控制站**（這兩個 v1.39.2 起，說明含 BIND 與 UCS 端的設定）、**Wazuh**、**UniFi**、**Nginx**、**IIS**、**Hyper-V**（這五個 v1.41.2 起）、**VMware vCenter**（v1.41.3 起）、**Linux auditd**（v1.41.4 起）。在內容套件頁面直接安裝，下載時附 SOP（.md），涵蓋新安裝、舊版升級與解除安裝。
     - 另外下載：[CubeCOS / OpenStack Log Pipeline](https://github.com/jasoncheng7115/it-scripts/blob/master/graylog/cubecos_contentpack_graylog63.json)，CubeCOS、OpenStack、Ceph、Masakari 記錄用的 1 條管線與 147 條規則（套件標示適用 Graylog 6.3 以上）。請從該連結下載，再到內容套件頁面上傳。
 - **叢集維運（v1.42.0 起）** — 找出 Graylog 寫不進去的訊息是誰送的。Graylog Open 不記錄寫入失敗的 Input 與來源，這個頁面從同一欄位已寫入的訊息推斷來源（確定/高度可能/無法判斷），依欄位與日期統計失敗筆數，在掉訊息之前列出在不同索引型別不同的欄位，並顯示各索引集的欄位數與這個叢集自己的上限（超過時沒有指定欄位的查詢會被拒絕；上限是 OpenSearch 的 indices.query.bool.max_clause_count，從 OpenSearch 讀取）。「固定成字串」用 Graylog 本身的自訂欄位型別設定索引集（下次換索引時生效，以登入者的 Graylog 帳號執行，記入行為稽核）。定期檢查預設開啟，每小時一次（可在頁面上關閉）；發現新的來源時通知一次。
+- **叢集維運：送出的記錄在搜尋裡找不到（v1.43.0 起）** — 觀察 Graylog 輸入，讓設備送一筆記錄，頁面會告訴您停在哪一步：輸入沒有執行、沒有收到、格式無法解讀、被規則丟棄、處理暫停或積壓、被 OpenSearch 拒收，或已存入但時間不對。也可以在 jt-glogarch 主機上暫時開一個 UDP/TCP 連接埠，看設備實際送了什麼、可能是什麼格式、該用哪一種輸入。只讀取，不變更 Graylog 的設定。
+- **叢集維運：被拒收訊息的原文與送出者（v1.44.0 起）** — 可以選擇在每台 Graylog 主機安裝擷取代理程式，它把輸入連接埠最近的流量留在記憶體，只交出被 OpenSearch 拒收的訊息。頁面會顯示是誰送的、內容是什麼，也可以把它們重新送進專用的索引集（`jt_failures`），被拒收的值會以文字儲存，可以搜尋。代理程式使用的帳號只有讀取封包的權限，不開連接埠，也不寫入磁碟。啟用 TLS 的輸入與 Beats 輸入無法讀取。
+- **叢集維運：效能分析（v1.46.0 起）** — 指出 Graylog 慢在哪個階段與原因：把一筆記錄從 Input、各個 Buffer、Disk Journal 到 OpenSearch 的過程畫成流程圖，帶有即時數字並標出瓶頸，再加上每個節點的 CPU、記憶體與磁碟、趨勢圖，以及附上依據數字的建議。瓶頸持續時會送出通知，也可以下載 PDF 報告，或由您的語言模型撰寫說明。只讀取，不會變更 Graylog 或 OpenSearch 的設定。
 - **告警管理（v1.17.0 起）** — 批次管理 Graylog 的事件定義與通知方式：快速篩選、依標題標籤（`[廠商]`/`產品 - `）點選、多關鍵字搜尋（`checkpoint -notif:Zulip`）、Shift 點選範圍與全選符合的結果，再對數百個定義一次加入/移除/替換通知方式。每次變更都先預覽，每個定義維持原本的啟用/停用狀態；預覽之後被人在 Graylog 改過的定義會略過；以作業執行並記錄在作業歷程，可在「變更紀錄」復原。健檢會列出啟用中卻沒有人會收到通知的定義、已刪除或沒人使用的通知方式，以及從未或已久未觸發的定義。所有變更都以登入者自己的 Graylog 帳號執行（套用該帳號的權限）；登入時密碼會換成 Graylog 工作階段，不會儲存。
 - **資安事件（v1.20.0 起，預設關閉）** — 定時統計 Graylog 裡的資安相關記錄（登入失敗、未被阻擋的 IDS 告警、WAF 記錄），彙整成資安事件：同一來源的暴力破解、密碼噴灑（同一來源嘗試多個帳號）、同一來源或同一帳號在多台主機登入失敗、多次失敗後登入成功、IDS 告警未被阻擋、網站掃描。只讀取筆數（Graylog 的彙總 API，每次 6 到 7 次查詢），不讀取記錄內容；Graylog 記憶體吃緊時會略過該次分析。每件事件記錄首次與最後發現時間、「首次出現」標記（90 天內沒出現過），並可直接連到 Graylog 搜尋查看這些記錄；持續中的事件只通知一次，不會每次分析都通知。「涵蓋狀況」表會列出每項偵測在此站台的記錄裡有沒有需要的欄位，無法運作的偵測會直接標示出來，而不是顯示 0 件。欄位名稱依 GIM 慣例（`event_category`、`event_outcome`、`source_ip`、`user_name`），每項偵測也會嘗試常見的替代欄位（`client_ip`），並可依站台調整門檻或排除條件。
 - **資安總覽（v1.29.0 起）** — 「資安事件」頁先開啟總覽：未處理事件、進行中的調查、監看中的 ATT&CK 技術、最近 14 天依嚴重程度的每日新增事件圖表、最常見的偵測與技術，以及風險最高的對象。
@@ -197,6 +200,7 @@ GELF 模式還有：
 - **MITRE ATT&CK 對應（v1.23.0 起）** — 每件資安事件會標示它可作為哪些 ATT&CK 技術的證據（IDS 告警依簽章關鍵字對應）；ATT&CK 檢視依戰術列出各項偵測涵蓋的技術，以及在這個站台是否真的有在監看（偵測已開啟，且記錄有它需要的欄位）。
 - **資安事件 AI 分析（v1.22.0 起，預設關閉）** — 每件資安事件旁的 AI 按鈕會請模型給出判斷（惡意、可疑、無害或無法判斷）、把握程度、重點發現、建議處置，以及在什麼情況下可能無害。證據來自針對這件事件的固定查詢（事件時間範圍內的精確計數與前幾名、同一來源或帳號的成功登入、幾筆範例記錄、這個對象先前的事件），模型不自行決定查詢；每次分析約對 Graylog 查詢十次。範例記錄會送給模型，但不會保存。回覆會經過驗證；回覆提到證據裡沒有的位址時，頁面會標示出來。也可以設定在每次分析後，自動分析新增或升級的事件（每次最多 3 件，在通知送出後才執行）。只提供建議，不會變更任何設定。按「到智慧問答詢問」可以在智慧問答繼續追查。
 - **智慧問答與 MCP 伺服器（v1.21.0 起，預設關閉）** — 在「智慧問答」頁面用自然語言詢問記錄和資安事件：模型以唯讀工具查詢（透過 Graylog 彙總 API 的精確計數與前幾名、資安事件、歸檔涵蓋範圍，以及原封不動收進來的 [mcp_graylog](https://github.com/jasoncheng7115/jasontools-mcp/tree/main/mcp_graylog) 工具），回答時附上它用的查詢。每個回答下方都可以展開它實際執行的查詢、時間範圍和結果，並在 Graylog 開啟同樣的搜尋；回答會邊寫邊顯示。查詢使用你自己的 Graylog 帳號，套用 Graylog 權限，每一次查詢都會記入稽核。任何 OpenAI 相容的 LLM 伺服器都能用（llama.cpp、vLLM、LM Studio、Ollama 的 `/v1`）；內網以外的伺服器預設拒絕，除非你允許，因為工具查回的記錄資料會送到那台伺服器。同一組工具也透過 `/mcp` 提供給外部 AI 用戶端（Claude Desktop、Open WebUI、opencode），以各使用者的 Graylog API token 驗證。mcp_graylog 1.10.2 也能查看 Graylog 本身的狀況：叢集與節點指標、索引失敗、系統通知，以及停止傳送記錄的來源。**v1.37.0 起**，回答中的查詢可以建立成真正的 Graylog 看板（在對話框選名稱、時間範圍、圖表與圖表類型；由 jt-glogarch 產生，以你自己的 Graylog 工作階段建立，只會新增）；整段對話可以用報表引擎產製摘要 PDF（模型寫發現，圖表是重新查詢的結果，內文中資料裡找不到的數字或位址會標示在第一頁）；有開始/結束時間的表格可以畫成時間軸。
+- **智慧問答：回答的後續操作（v1.45.0 起）** — 把回答提到的外部位址存成封鎖清單檔（FortiGate、pfSense / OPNsense、純文字、CSV，只產生檔案，不會連線到防火牆）、存成 Graylog 已存搜尋、把結論傳送給同事、與先前時段比較，以及把自己最近的對話整理成值班交接。較長的對話可以自動壓縮（預設關閉）。
 - 深色/淺色主題、English/繁體中文/日本語 三種介面語言
 - 可收摺側邊欄、HTTPS、Session 認證
 
@@ -220,7 +224,7 @@ Telegram • Discord • Slack • Microsoft Teams • Nextcloud Talk • Zulip 
 
 ### 安全與效能
 
-- **緊急本機登入** — Graylog 離線時可用 `localadmin` 帳號登入 Web UI（SHA256 hash 密碼，需預先設定。`glogarch hash-password` 產生）
+- **緊急本機登入** — Graylog 離線時可用 `localadmin` 帳號登入 Web UI（密碼以加鹽的 scrypt 雜湊儲存，需預先設定，以 `glogarch hash-password` 產生）
 - **健康檢查端點** — `GET /api/health`（免認證），回傳 DB/磁碟/排程器狀態，可供 Prometheus / Uptime Kuma 監控
 - **Graylog heap 保護**：依 Graylog 的 GC 指標判斷 heap，GC 後 heap 超過 70% 就逐頁放慢 API 匯出，發生 Full GC 或達到 90% 才暫停，壓力解除後自動繼續（30 分鐘仍未解除才停止）
 - **OpenSearch 暫態錯誤自動重試** — 500/502/503/429 自動 backoff retry

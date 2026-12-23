@@ -563,7 +563,7 @@ function secBindSettings() {
     const edited = e => {
         if (e.target && SEC_NEEDS[e.target.id]) secApplyNeeds();
         // the saved note is about what was saved: an edit after it makes it stale
-        if (e.target && e.target.closest('.sec-set')) secSetStatus('');
+        if (e.target && e.target.closest('.sec-set')) secSetNote('');
     };
     el.addEventListener('change', edited);
     el.addEventListener('input', edited);
@@ -571,7 +571,7 @@ function secBindSettings() {
 
 // The result of Save next to the button: the page message is at the top, out of sight
 // when the button is reached at the bottom of the form.
-function secSetStatus(text, level) {
+function secSetNote(text, level) {
     const el = document.getElementById('sec-set-status');
     if (!el) return;
     el.className = 'sec-set-status' + (text ? (level === 'err' ? ' pk-err' : ' pk-ok') : '');
@@ -616,7 +616,7 @@ async function secSaveSettings() {
     };
     const btn = document.getElementById('sec-set-save-btn');
     if (btn) btn.disabled = true;
-    secSetStatus(t('sec_saving'));
+    secSetNote(t('sec_saving'));
     let d;
     try {
         d = await fetchJSON(`${API}/security/settings`, {method: 'POST',
@@ -627,13 +627,13 @@ async function secSaveSettings() {
     if (!d || d.error) {
         const msg = (d && d.error) || t('sec_save_failed');
         secMsg(msg, 'err');
-        secSetStatus(msg, 'err');
+        secSetNote(msg, 'err');
         return;
     }
     const done = t(d.registered ? 'sec_saved_on' : 'sec_saved_off');
     secMsg(done, 'ok');
     await secLoadOverview();
-    secSetStatus(done, 'ok');     // after the reload, which may re-render the form
+    secSetNote(done, 'ok');     // after the reload, which may re-render the form
 }
 
 async function secDigestPreview() {

@@ -19,6 +19,7 @@ it only asserts the section's controls and collapsed state.
 import asyncio
 import json
 import os
+import re
 import sys
 
 BASE = os.environ.get("UI_URL", "https://localhost:8990").rstrip("/")
@@ -61,6 +62,15 @@ async def main():
         pg.on("console", lambda m: errs.append(f"console: {m.text}")
               if m.type == "error" and "Content Security Policy" not in m.text
               and "Failed to fetch" not in m.text else None)
+
+        # 0) the pause after too many failed sign-ins: shown with its seconds, in each language
+        await pg.goto(f"{BASE}/login?error=too_many&wait=120", wait_until="networkidle")
+        said = []
+        for lang in ("zh-TW", "ja", "en"):
+            await pg.evaluate(f"setLang('{lang}')")
+            said.append(await pg.inner_text(".login-error"))
+        check("login: a paused sign-in says how long, in 3 languages",
+              len(set(said)) == 3 and all(s.rstrip().endswith("120") for s in said), " | ".join(said))
 
         await pg.goto(f"{BASE}/login", wait_until="networkidle")
         await pg.fill("#username, input[name=username]", USER)
@@ -415,7 +425,65 @@ async def main():
               form["ph"] == "セキュリティ週報", str(form.get("ph")))
         check("no JS errors while opening the report form in Japanese", len(errs) == n2,
               "; ".join(errs[n2:])[:200])
+        # fields side by side stay level in every state of the form (one, two or three of them shown)
+        level = """() => { const bad = [];
+            document.querySelectorAll('.rp-row, .rp-grid3, .u037').forEach(r => {
+                const c = [...r.querySelectorAll(':scope > .form-group')].filter(g => g.offsetParent)
+                    .map(g => g.querySelector('.custom-select-trigger, input, select')).filter(e => e && e.offsetParent).map(e => e.getBoundingClientRect());
+                if (!c.length) return;
+                window.__rows = (window.__rows || 0) + 1;
+                if (c.some(x => Math.abs(x.top - c[0].top) > 1.5 || Math.abs(x.bottom - c[0].bottom) > 1.5)) bad.push(r.innerText.slice(0, 40)); });
+            return bad; }"""
+        off = []
+        for lang in ("en", "zh-TW", "ja"):
+            await pg.evaluate("l => { closeReportModal(); setLang(l); return openReportModal(); }", lang)
+            await _until(pg, "() => { const e = document.getElementById('rp-searchwait'); return !!(e && e.offsetParent); }")
+            for mode, own in (("rebuild", True), ("rebuild", False), ("screenshot", False)):
+                await pg.evaluate("""([m, o]) => { const s = document.getElementById('rp-mode'); s.value = m;
+                    s.dispatchEvent(new Event('change', {bubbles: true}));
+                    const c = document.getElementById('rp-usedbtime'); if (c.checked !== o) { c.checked = o; c.dispatchEvent(new Event('change', {bubbles: true})); } }""", [mode, own])
+                await pg.wait_for_timeout(150)
+                bad = await pg.evaluate(level)
+                off += [f"{lang}/{mode}/{own}: {x}" for x in bad]
+        rows = await pg.evaluate("() => window.__rows || 0")
+        check("report form: fields side by side are level in every mode and language", rows >= 9 and not off,
+              f"{rows} rows; " + "; ".join(off)[:300])
         await pg.evaluate("setLang('en')")
+
+        # 6b) security incidents: Acknowledge, Close and Reopen by a real click. The list and the status
+        # request are answered here, so no incident of the site under test is changed.
+        inc = {"id": 987654, "server": "s1", "detector": "web_attack", "detector_title": "", "entity": "203.0.113.9",
+               "entity_field": "src_ip", "severity": "high", "status": "open", "status_by": "", "external": 1, "is_new": 0,
+               "first_seen": "2026-12-23T05:39:17", "last_seen": "2026-12-23T07:39:17", "runs": 2, "peak_count": 3,
+               "last_count": 3, "metrics": {"count": 3}, "query": "", "threat_intel": [], "asset": None, "ai": None,
+               "cases": [], "ai_running": False, "graylog_url": "", "attack": []}
+        sent = []
+
+        async def _inc_list(route):
+            await route.fulfill(json={"incidents": [inc], "total": 1})
+
+        async def _inc_status(route):
+            sent.append(json.loads(route.request.post_data or "{}").get("status"))
+            inc["status"], inc["status_by"] = sent[-1], "tester"
+            await route.fulfill(json={"ok": True})
+        await pg.route(re.compile(r"/api/security/incidents\?"), _inc_list)
+        await pg.route(re.compile(r"/api/security/incidents/987654/status$"), _inc_status)
+        n2b = len(errs)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        if not await _until(pg, "() => { const e = document.getElementById('sec-tbody'); return !!(e && e.offsetParent); }", 3000):
+            await pg.evaluate("secTab('incidents')")
+        for want in ("acknowledged", "closed", "open"):
+            btn = pg.locator(f'#sec-tbody [data-act=secSetStatus][data-args*="{want}"]')
+            try:
+                await btn.click(timeout=8000)
+                done = await _until(pg, "() => !!document.querySelector('#sec-tbody .sec-st-%s')" % want, 8000)
+            except Exception as e:  # noqa: BLE001 - reported as the failure
+                done = False
+                print("   ", str(e)[:200])
+            check(f"security incident: a click sets it to {want}", done and sent[-1:] == [want], str(sent))
+        await pg.unroute(re.compile(r"/api/security/incidents\?"))
+        await pg.unroute(re.compile(r"/api/security/incidents/987654/status$"))
+        check("no JS errors while changing an incident's status", len(errs) == n2b, "; ".join(errs[n2b:])[:200])
 
         # 7) job lists refresh by themselves, and Cancel confirms against the LIVE
         # state. Admins saw different states for the same job because
@@ -462,7 +530,9 @@ async def main():
 
         # stale row: the screen still says running, the server says it ended
         state.update(status="running", pct=10)
-        await pg.wait_for_timeout(6500)
+        # click right after the row is drawn: the page refreshes itself every few seconds, and a
+        # fixed wait could end just before a refresh that removes the button
+        await _until(pg, "() => !!document.querySelector('#jobs-table [data-act=cancelJob]')")
         state.update(status="completed", pct=100)
         await pg.click("#jobs-table [data-act=cancelJob]")
         await pg.wait_for_timeout(800)
@@ -548,7 +618,8 @@ async def main():
             await pg.goto(f"{BASE}/jobs", wait_until="networkidle")
             await pg.wait_for_timeout(800)
             await pg.click("#jobs-table [data-act=retryImport]")
-            await pg.wait_for_timeout(800)
+            # the dialog opens after the job was read from the server
+            await _until(pg, "() => !!document.getElementById('confirm-message')")
             msg = await pg.evaluate("document.getElementById('confirm-message').textContent")
             check("Retry on an import that sent nothing keeps its mode and says it cannot duplicate",
                   "GELF" in msg and "不會重複" in msg and "Bulk" not in msg, msg[:120])
@@ -577,7 +648,8 @@ async def main():
             await pg.goto(f"{BASE}/jobs", wait_until="networkidle")
             await pg.wait_for_timeout(800)
             await pg.click("#jobs-table [data-act=retryImport]")
-            await pg.wait_for_timeout(800)
+            # the dialog opens after the job was read from the server
+            await _until(pg, "() => !!document.getElementById('confirm-message')")
             msg = await pg.evaluate("document.getElementById('confirm-message').textContent")
             check("Retry on a GELF job that sent messages warns about duplicates instead of promising none",
                   "150" in msg and "重複" in msg and "不會重複" not in msg, msg[:120])
@@ -587,7 +659,8 @@ async def main():
             await pg.goto(f"{BASE}/jobs", wait_until="networkidle")
             await pg.wait_for_timeout(800)
             await pg.click("#jobs-table [data-act=retryImport]")
-            await pg.wait_for_timeout(800)
+            # the dialog opens after the job was read from the server
+            await _until(pg, "() => !!document.getElementById('confirm-message')")
             msg = await pg.evaluate("document.getElementById('confirm-message').textContent")
             dn = await pg.evaluate("window._hasDataNode === true")
             check("Retry on a Bulk job stays Bulk (dedups by message id)",
@@ -668,7 +741,206 @@ async def main():
                 await pg.evaluate("aiExportClose()")
             else:
                 print("  [skip] AI chat alert: the newest answer ran no message search")
+            # "More actions" (1.45): each dialog is opened and read; nothing is saved, sent or created
+            more = pg.locator(".ai-more-btn")
+            check("AI chat: every answer has More actions", await more.count() > 0)
+            if await more.count():
+                for act, form in (("aiBlocklistDialog", "#aif-bl-fmt"), ("aiSavedSearchDialog", "#aif-ss-q"),
+                                  ("aiCompareDialog", "#aif-cmp-s"), ("aiShareDialog", "#aif-sh-note")):
+                    if not await pg.locator(".ai-more-acts").count():
+                        await more.last.click()
+                    await pg.locator(f".ai-more-acts [data-act={act}]").last.click()
+                    await _until(pg, "() => { const b = document.querySelector('#ai-export-content'); return b && "
+                                     "b.innerText.trim() && !b.querySelector('.spinner-text'); }", timeout=30000)
+                    said = (await pg.inner_text("#ai-export-content")).strip()
+                    check(f"AI chat: {act} shows its form, or says why there is nothing to do",
+                          await pg.locator(form).count() == 1
+                          or (len(said) > 10 and await pg.locator("#ai-export-content .pk-err").count() == 0), said[:120])
+                    await pg.evaluate("aiExportClose()")
+            await pg.evaluate("aiHandoverDialog()")
+            check("AI chat: the shift handover dialog offers a period",
+                  await _until(pg, "() => !!document.querySelector('#aif-ho-h')", timeout=15000))
+            await pg.evaluate("aiExportClose()")
         check("no JS errors in the AI chat action dialogs", len(errs) == n9, "; ".join(errs[n9:])[:200])
+
+        # Layout on every page, both themes: controls side by side have one height, no tab row has a
+        # scrollbar, no table reaches past its card, and every button stays readable under the pointer
+        # (a <button> used as a tile gets the page's accent hover unless it states its own).
+        LAYOUT = """() => { const bad = [], vis = e => e && e.offsetParent;
+            document.querySelectorAll('.arch-tabs').forEach(e => { if (vis(e) && getComputedStyle(e).overflowY !== 'visible' && getComputedStyle(e).overflowY !== 'hidden') bad.push('tab scrollbar ' + e.id); });
+            document.querySelectorAll('.card table').forEach(t => { if (!vis(t)) return; let clip = t.closest('.card').getBoundingClientRect().right;
+                for (let x = t; x && !x.classList.contains('card'); x = x.parentElement) if (getComputedStyle(x).overflowX !== 'visible') return;
+                if (t.getBoundingClientRect().right > clip + 1) bad.push('table past its card ' + (t.className || t.id)); });
+            document.querySelectorAll('.filter-row, .ops-set-grid, .form-row').forEach(r => { const by = {};
+                r.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .custom-select-trigger, .dp-trigger').forEach(e => { if (!vis(e)) return;
+                    const b = e.getBoundingClientRect(); (by[Math.round(b.top / 8)] = by[Math.round(b.top / 8)] || []).push(b.height); });
+                Object.values(by).forEach(h => { if (Math.max(...h) - Math.min(...h) > 1) bad.push('uneven heights ' + h.join('/')); }); });
+            return bad; }"""
+        CONTRAST = """el => { const P = c => { const m = c.match(/[\\d.]+/g).map(Number), k = /^color/.test(c) ? 255 : 1; return [m[0]*k, m[1]*k, m[2]*k, m[3] === undefined ? 1 : m[3]]; };
+            const bg = e => { const st = []; for (let x = e; x; x = x.parentElement) { const c = P(getComputedStyle(x).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] >= 1) break; } }
+                let r = [255, 255, 255]; st.reverse().forEach(c => { r = r.map((v, i) => v * (1 - c[3]) + c[i] * c[3]); }); return r; };
+            const L = c => { const f = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+            let w = 99; const tw = document.createTreeWalker(el, 4);
+            while (tw.nextNode()) { const n = tw.currentNode; if (!n.data.trim()) continue; const e = n.parentElement, b = bg(e), c = P(getComputedStyle(e).color);
+                const a = L([0, 1, 2].map(i => c[i] * c[3] + b[i] * (1 - c[3]))), d = L(b); w = Math.min(w, (Math.max(a, d) + .05) / (Math.min(a, d) + .05)); }
+            return w; }"""
+        off, faint, seen = [], [], set()
+        await pg.set_viewport_size({"width": 1240, "height": 950})
+        theme0 = await pg.evaluate("document.documentElement.getAttribute('data-theme')")
+        for path in ("/", "/archives", "/jobs", "/schedules", "/notify-settings", "/op-audit", "/reports", "/settings", "/alerting", "/packs", "/security",
+                     "/cluster-ops", "/cluster-ops#perf", "/cluster-ops#arrival", "/cluster-ops#refused", "/cluster-ops#fields", "/cluster-ops#setup"):
+            await pg.goto("about:blank")
+            await pg.goto(f"{BASE}{path}", wait_until="networkidle")
+            await pg.wait_for_timeout(500)
+            off += [f"{path}: {x}" for x in await pg.evaluate(LAYOUT)]
+            for theme in ("light", "dark"):
+                await pg.evaluate("t => document.documentElement.setAttribute('data-theme', t)", theme)
+                for h in (await pg.query_selector_all("button:visible"))[:80]:
+                    try:
+                        key = await h.evaluate("e => e.disabled ? '' : e.className + '|' + (e.dataset.act || e.id)")
+                        if not key or (theme, key) in seen:
+                            continue
+                        await h.hover(timeout=1500)
+                        await pg.wait_for_timeout(260)
+                        seen.add((theme, key))
+                        c = await h.evaluate(CONTRAST)
+                        if c < 3:
+                            faint.append(f"{theme} {path} {key} {c:.1f}")
+                    except Exception as e:      # redrawn or covered while waiting: not measured, so not counted
+                        print(f"    not hovered: {theme} {path}: {str(e).splitlines()[0][:80]}")
+        await pg.evaluate("t => document.documentElement.setAttribute('data-theme', t)", theme0)
+        check("every page: level controls, no stray scrollbar, tables inside their card", not off, "; ".join(off)[:400])
+        check("every button is readable under the pointer, both themes", len(seen) > 60 and not faint, f"{len(seen)} buttons; " + "; ".join(faint)[:400])
+
+        # Graylog Ops: "a log you sent does not show in Search". Watching only reads counters; the
+        # test port opens on the jt-glogarch host for a minute and is closed again.
+        n10 = len(errs)
+        await pg.goto(f"{BASE}/cluster-ops", wait_until="networkidle")
+        # one task per tab; the page opens on the list of what needs attention
+        PANES = "[...document.querySelectorAll('[id^=ops-pane-]')].filter(e => e.offsetParent).map(e => e.id.slice(9)).join()"
+        check("Graylog Ops: opens on the overview, with its list",
+              await _until(pg, "() => document.querySelectorAll('#ops-pane-overview .ops-todo li').length > 0", timeout=20000)
+              and await pg.evaluate(PANES) == "overview")
+        shown = []
+        for tab in ("perf", "arrival", "refused", "fields", "setup", "overview"):
+            await pg.click(f"#ops-tabs [data-arg={tab}]")
+            if await pg.evaluate(PANES) != tab or await pg.evaluate("location.hash") != ("" if tab == "overview" else f"#{tab}"):
+                shown.append(tab)
+        check("Graylog Ops: each tab shows its own part only", not shown, ", ".join(shown))
+        await pg.click("#ops-pane-overview .ops-todo li:last-child button")
+        check("Graylog Ops: an overview button opens its tab", await pg.evaluate(PANES) == "arrival")
+        await pg.wait_for_selector("#ops-arrival [data-act=arrStart]", timeout=15000)
+        check("Graylog Ops: the panel lists the server's inputs",
+              await _until(pg, "() => document.querySelectorAll('#arr-input option').length > 1"))
+        await pg.click("#ops-arrival [data-act=arrStart]")
+        check("Graylog Ops: watching all inputs shows one row per input",
+              await _until(pg, "() => document.querySelectorAll('#ops-arrival .ops-table tbody tr').length > 0", timeout=30000))
+        await pg.click("#ops-arrival [data-act=arrStop]")
+        await pg.click('#ops-arrival [data-act=arrTab][data-args*=port]')
+        await pg.fill("#arr-port", "25997")
+        await pg.click("#ops-arrival [data-act=arrPortOpen]")
+        opened = await _until(pg, "() => !!document.querySelector('#ops-arrival [data-act=arrPortClose]')")
+        check("Graylog Ops: the test port opens", opened)
+        if opened:
+            await pg.click("#ops-arrival [data-act=arrPortClose]")
+            check("Graylog Ops: the test port closes",
+                  await _until(pg, "() => !!document.querySelector('#ops-arrival [data-act=arrPortOpen]')"))
+        # Graylog Ops (1.44): the capture panel makes an install command (a one-time code, used by nobody
+        # here: it ends by itself) and shows no action on Graylog without a click.
+        await pg.click("#ops-tabs [data-arg=setup]")
+        await pg.wait_for_selector("#ops-capture-setup [data-act=capToggle]", timeout=15000)
+        await pg.click('#ops-capture-setup [data-act=capToggle][data-args*=install]')
+        await pg.click("#ops-capture-setup [data-act=capCommand]")
+        check("Graylog Ops: the agent's install command is shown, with the pinned key and a code",
+              await _until(pg, "() => /--pinnedpubkey .*X-Code: /s.test((document.querySelector('#ops-capture-setup .cap-cmd') || {}).textContent || '')"))
+        await pg.click('#ops-capture-setup [data-act=capToggle][data-args*=install]')
+        check("Graylog Ops: the install box closes",
+              await _until(pg, "() => !document.querySelector('#ops-capture-setup .cap-cmd')"))
+        # Performance analysis: one real measurement (read-only), then what a user clicks on the page
+        await pg.click("#ops-tabs [data-arg=perf]")
+        await pg.wait_for_selector("#perf-check", timeout=20000)
+        await pg.click("#perf-check")
+        check("Graylog Ops: a measurement fills the six stages of the flow",
+              await _until(pg, "() => document.querySelectorAll('#ops-pane-perf [data-act=perfPickStage]').length >= 6"
+                               " && !document.querySelector('#perf-check:disabled')", timeout=60000))
+        said = await pg.evaluate("() => (document.querySelector('#ops-pane-perf') || {}).innerText || ''")
+        title = await pg.evaluate("() => t('perf_tops')")
+        check("Graylog Ops: single extractors and lookup tables have their own part, without empty values",
+              title in said and not re.search(r"undefined|NaN|null", said), said[-120:])
+        dead = []
+        for i in range(6):
+            box = pg.locator("#ops-pane-perf [data-act=perfPickStage]").nth(i)
+            if await box.get_attribute("aria-expanded") != "true":
+                await box.click()
+            if await pg.locator("#ops-pane-perf [data-act=perfPickStage]").nth(i).get_attribute("aria-expanded") != "true":
+                dead.append(str(i + 1))
+        check("Graylog Ops: every stage opens its details", not dead, ", ".join(dead))
+        check("Graylog Ops: the trend charts are drawn",
+              await _until(pg, "() => document.querySelectorAll('#perf-charts svg').length >= 3", timeout=20000))
+        plot = pg.locator("#perf-charts .perf-plot").first
+        await plot.scroll_into_view_if_needed()
+        await plot.hover()
+        check("Graylog Ops: pointing at a chart shows its figures",
+              await _until(pg, "() => !!document.querySelector('.perf-tip:not(.is-hidden) b')", timeout=5000))
+        try:
+            async with pg.expect_download(timeout=120000) as dl:
+                await pg.click("#perf-pdf")
+            f = await (await dl.value).path()
+            check("Graylog Ops: the performance report is a PDF", open(f, "rb").read(5) == b"%PDF-")
+        except Exception as e:  # noqa: BLE001 - a missing download is the failure reported here
+            check("Graylog Ops: the performance report is a PDF", False, str(e)[:150])
+        check("no JS errors in the Graylog Ops panel", len(errs) == n10, "; ".join(errs[n10:])[:200])
+
+        # what a user sees and clicks, on every page. A dropdown inside a <label> closed in the moment
+        # it opened (earlier checks set the value from code and never clicked); bullets hung outside their card;
+        # a button was shorter than the fields beside it.
+        n11 = len(errs)
+        for path in ("/", "/archives", "/jobs", "/schedules", "/notify-settings", "/logs", "/op-audit", "/reports",
+                     "/alerting", "/security", "/cluster-ops", "/cluster-ops#perf", "/cluster-ops#arrival", "/cluster-ops#refused", "/cluster-ops#fields",
+                     "/cluster-ops#setup", "/ai-chat", "/packs", "/settings"):
+            if "#" in path:
+                await pg.goto("about:blank")            # a changed hash alone does not load the page again
+            await pg.goto(f"{BASE}{path}", wait_until="networkidle")
+            await pg.wait_for_timeout(1200)
+            if "#" in path:
+                check(f"{path}: the link opens its tab", await pg.evaluate(PANES) == path.split("#")[1])
+            dead, n = [], await pg.locator(".custom-select-trigger:visible").count()
+            for i in range(n):
+                tr = pg.locator(".custom-select-trigger:visible").nth(i)
+                if await tr.evaluate("e => e.parentElement.classList.contains('is-disabled')"):
+                    continue
+                await tr.click(timeout=5000)
+                if not await tr.evaluate("e => e.parentElement.classList.contains('open')"):
+                    dead.append(await tr.evaluate("e => e.parentElement.dataset.for || e.textContent"))
+                await pg.evaluate("document.querySelectorAll('.custom-select.open').forEach(c => c.classList.remove('open'))")
+            check(f"{path}: every dropdown opens on a click ({n})", not dead, ", ".join(dead))
+            await pg.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true; })")
+            bad = await pg.evaluate("""() => {
+                const out = [];
+                document.querySelectorAll('.content ul, .content ol').forEach(u => {
+                    if (!u.offsetParent || !u.querySelector(':scope > li')) return;
+                    const li = getComputedStyle(u.querySelector(':scope > li')), s = getComputedStyle(u);
+                    if (li.listStyleType === 'none' || li.display !== 'list-item' || li.listStylePosition === 'inside') return;
+                    if (parseFloat(s.paddingLeft) + parseFloat(s.marginLeft) < 14) out.push('list: ' + u.textContent.trim().slice(0, 30));
+                });
+                document.querySelectorAll('.arr-form').forEach(f => {
+                    if (!f.offsetParent) return;
+                    const b = [...f.querySelectorAll('input:not([type=checkbox]), .custom-select-trigger, :scope > button')]
+                        .filter(e => e.offsetParent).map(e => e.getBoundingClientRect());
+                    b.forEach(r => b.forEach(q => { if (r.top < q.bottom && q.top < r.bottom && Math.abs(r.top - q.top) + Math.abs(r.bottom - q.bottom) > 1.5) out.push('form row not level'); }));
+                });
+                document.querySelectorAll('table th.num, table td.num').forEach(c => {
+                    if (c.offsetParent && getComputedStyle(c).textAlign !== 'right') out.push('number not right-aligned: ' + c.textContent.trim().slice(0, 30));
+                });
+                return [...new Set(out)];
+            }""")
+            check(f"{path}: bullets inside their box, form rows level, numbers right-aligned", not bad, "; ".join(bad))
+        await pg.goto("about:blank")
+        await pg.goto(f"{BASE}/cluster-ops#arrival", wait_until="networkidle")
+        await pg.click('#ops-arrival [data-act=arrTab][data-args*=port]')
+        hs = await pg.evaluate("[...document.querySelectorAll('.arr-form input, .arr-form > button')].filter(e => e.offsetParent).map(e => Math.round(e.getBoundingClientRect().height))")
+        check("Graylog Ops: the test port's button is as tall as its fields", len(hs) >= 4 and len(set(hs)) == 1, str(hs))
+        check("no JS errors while opening every dropdown", len(errs) == n11, "; ".join(errs[n11:])[:200])
 
         check("no JS errors during record-search flow", len(errs) == n0,
               "; ".join(errs[n0:][:2]))

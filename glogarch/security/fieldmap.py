@@ -270,7 +270,7 @@ async def detect(ctx, group: str, fm: FieldMap) -> dict:
     per field key and query one count of events with none of them."""
     import asyncio
 
-    from glogarch.ai.graylog_tools import _graylog_get, _graylog_post, _timerange
+    from glogarch.ai.graylog_tools import _aggregate_by_input, _graylog_get, _graylog_post, _timerange
     from glogarch.security.engine import EMPTY, lucene_quote
     if group not in GROUPS or group == "other":
         raise ValueError("Unknown field group")
@@ -285,7 +285,7 @@ async def detect(ctx, group: str, fm: FieldMap) -> dict:
     async def by_input(query: str, fields: list[str]) -> list[list]:
         body = {"query": query, "timerange": tr, "group_by": [{"field": GROUP_BY_INPUT, "limit": 100}],
                 "metrics": [{"function": "count"}] + [{"function": "count", "field": f} for f in fields]}
-        return (await _graylog_post(ctx, "/api/search/aggregate", body)).get("datarows") or []
+        return (await _aggregate_by_input(ctx, body, total=False)).get("datarows") or []
 
     out: dict = {"group": group, "days": DETECT_DAYS, "queries": {}, "fields": {}, "sampled": 0}
     for qk in qkeys:

@@ -15,6 +15,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from glogarch.core.config import get_settings
+from glogarch.web import settings_rev
 from glogarch.web.authz import ACCESS_AI, ai_only_api_allowed, session_access, session_is_authenticated
 from glogarch.core.database import ArchiveDB
 from glogarch.scheduler.scheduler import ArchiveScheduler
@@ -107,6 +108,11 @@ class APIAuthMiddleware(BaseHTTPMiddleware):
         "/api/health",
         "/api/setup/status",
         "/api/setup/admin-password",
+        # packet-capture agents (1.44): no browser session; each route checks the agent's own token
+        # or the one-time install code before it reads anything else
+        "/api/ops/agent/install",
+        "/api/ops/agent/register",
+        "/api/ops/agent/turn",
     }
 
     # Endpoints the first-run wizard writes to BEFORE the local admin password
@@ -137,6 +143,8 @@ class APIAuthMiddleware(BaseHTTPMiddleware):
                     return JSONResponse({"error": "Not authenticated"}, status_code=401)
                 if access == ACCESS_AI and not ai_only_api_allowed(request.method, path, settings.ai):
                     return JSONResponse({"error": "This account may use AI chat only"}, status_code=403)
+        if settings_rev.concerns(request.method, path):
+            return await settings_rev.guard(request, call_next)
         return await call_next(request)
 
 
@@ -189,6 +197,9 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Clean up stale running jobs from previous crashes/restarts
+        import platform
+        log.info("jt-glogarch started", version=__version__, python=platform.python_version(),
+                 config=settings._config_path or "-", database=str(settings.database_path))
         _cleanup_stale_jobs(db)
         scheduler.start()
         await audit_listener.start()
@@ -240,6 +251,7 @@ def create_app() -> FastAPI:
                        same_site="strict", max_age=28800, https_only=True)
 
     app.state.db = db
+    app.state.settings_revs = settings_rev.Revisions()
     app.state.settings = settings
     app.state.scheduler = scheduler
     app.state.audit_listener = audit_listener
@@ -257,6 +269,8 @@ def create_app() -> FastAPI:
     from glogarch.web.routes.alerting import router as alerting_router
     from glogarch.web.routes.packs import router as packs_router
     from glogarch.web.routes.ops import router as ops_router
+    from glogarch.web.routes.ops_capture import router as ops_capture_router
+    from glogarch.web.routes.ops_perf import router as ops_perf_router
     from glogarch.web.routes.security import router as security_router
     from glogarch.web.routes.ai import router as ai_router, mcp_router
 
@@ -265,8 +279,12 @@ def create_app() -> FastAPI:
     app.include_router(alerting_router, prefix="/api")
     app.include_router(packs_router, prefix="/api")
     app.include_router(ops_router, prefix="/api")
+    app.include_router(ops_capture_router, prefix="/api")
+    app.include_router(ops_perf_router, prefix="/api")
     app.include_router(security_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
+    from glogarch.web.routes.ai_followup import router as ai_followup_router
+    app.include_router(ai_followup_router, prefix="/api")
     from glogarch.web.routes.ipam import router as ipam_router
     app.include_router(ipam_router, prefix="/api")
     from glogarch.web.routes.websearch import router as websearch_router

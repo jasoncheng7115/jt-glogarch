@@ -2,6 +2,141 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.47.0] - 2026-12-23
+
+### Security
+- **Failed sign-ins are limited.** Five failures for one name from one address within 15 minutes pause that name from that address for 1 minute, then 2, then 5 at most; thirty failures from one address pause the address. The pause ends by itself, attempts during it do not extend it, and other addresses are not affected. The Graylog sign-in on the Alerting page is limited the same way.
+- **The `localadmin` password is stored as a salted scrypt hash** instead of plain SHA-256. An existing password keeps working and is stored in the new form at the next successful sign-in. Versions before 1.47.0 cannot read the new form: after going back to one, set the `localadmin` password again.
+- **The audit log no longer keeps the typed name of a failed sign-in unless it is a known account**, because a password is sometimes typed into the name field. Entries written by earlier versions are not changed.
+- The system log cannot be given extra lines by text from outside: line breaks and control characters are written as escapes. Tracebacks no longer list the values of local variables.
+
+### Added
+- The system log now records sign-ins and failed sign-ins, changed settings, who deleted an archive, report downloads, refused MCP tokens, and the version at start. It contains no credentials.
+- After each scheduled export, a time range that newly has no archive is written to the system log as a warning.
+- Downloading a report is recorded in the audit log.
+
+### Changed
+- The system log contains no colour codes, so `journalctl` output and exported logs are plain text.
+
+## [1.46.3] - 2026-12-23
+
+### Fixed
+- **Security incidents: Acknowledge, Close and Reopen had no effect since 1.38.4.** Two functions of the page had the same name, so the buttons called the wrong one and no request was sent.
+- Report form: "Search wait", "Time range" and "Max widgets" are level again; the explanation is now under the whole row.
+- Performance analysis: a stage of the flow no longer turns purple with dark text under the pointer. In the dark theme, primary and green buttons are easier to read under the pointer.
+- Alerting and Graylog Ops: the tab row no longer shows a vertical scrollbar.
+- Graylog Ops: the table of refused messages stays inside its card, and the explanations use the full width.
+- Graylog Ops settings: each switch is on one row with its numbers, and both blocks share the same columns.
+- Archives: the server, stream and date filters have the same height.
+- Buttons that delete something, and links in the accent colour, are easier to read in both themes.
+- Security incidents: the Acknowledge button is no longer cut off in English and Japanese, and the times take two lines so the columns fit.
+- Task Log: job types are shown in the language of the page. Task Log and Scheduled Jobs fit a 1440-pixel screen.
+- Operation Audit: the filter boxes look like the filters on the other pages.
+- Drop-down lists keep a long choice on one line.
+- Sigma rules: a query in the list ends at a whole line; the full query is shown when the pointer rests on it.
+- On a phone: the Sigma page is no longer wider than the screen, toolbars wrap, the selected tab is scrolled into view, choosing an AI conversation shows it, and the dashboard cards no longer draw their chart over the text.
+- Content packs: the install preview shows the error when the check gets no answer, instead of loading without end; on a phone the close button stays on the title's line.
+
+### Changed
+- Alerting, Health: the cards have an icon, the number is next to the title, only what needs attention is red or orange, and the buttons sit at the bottom of the card.
+- Performance analysis: names of extractors and lookup tables are shown without quotation marks.
+- Investigations, assets and long lists show how many entries there are.
+- Japanese: several labels were reworded.
+
+## [1.46.2] - 2026-12-23
+
+### Fixed
+- Performance analysis: "One node receives most of the messages" showed the number of cluster nodes as a number of lost messages. No messages were lost; it is now shown as the number of nodes.
+
+## [1.46.1] - 2026-12-23
+
+### Fixed
+- **Performance analysis: the times of single extractors and lookup tables were missing on sites with many extractors.** All of them were read in one request, but Graylog gives each node about one second to answer a cluster-wide request and leaves a slower node out of the answer. They are now read in parts, and a node that is missing is asked again with half as many. The main figures are read the same way, so a busy node is less likely to be missing.
+- Performance analysis: a lookup table that is slow per call but rarely called is no longer named as the reason for slow processing.
+- Performance analysis PDF: number columns are aligned right.
+- PDF reports: a value in a line chart with no value before or after it is drawn as a point; it was not visible before.
+
+### Changed
+- Performance analysis: single extractors and lookup tables have their own table with the time per call, the calls per second and the time they take per second, the largest first. The PDF and the material for the language model contain them too.
+
+## [1.46.0] - 2026-12-23
+
+### Added
+- **Graylog Ops: Performance.** A new tab that shows which stage slows Graylog down, on what evidence, and what to do about it.
+  - The way of a message is drawn as one flow with live figures: Input, Input Buffer, Disk Journal, Process Buffer, Output Buffer, OpenSearch. The bottleneck is marked. When several stages are full, the last full one is the slow one; those before it only wait for it. Click a stage for its details.
+  - Each finding lists the figures it rests on and a recommendation. A full Process Buffer, for example, is told apart as too little CPU, too few processor threads, or one slow step such as a pipeline, an extractor or a DNS lookup.
+  - CPU, memory, swap, disk, JVM heap and CPU time taken by the virtualization host are read from each Graylog node's own API address, and the OpenSearch nodes from the cluster. A node that cannot be reached is shown as "Not read".
+  - Trend charts for 1 hour up to 7 days, a PDF report, and an explanation written by the language model in AI Chat (when one is set up).
+  - **A notification when a bottleneck lasts** (10 minutes by default), and again when it is over.
+  - It only reads. No Graylog or OpenSearch setting is changed.
+- Performance is measured once a minute from this version on, and measurements are kept for 7 days. The interval, the time kept and the notification can be changed or switched off under Graylog Ops > Settings.
+
+### Changed
+- An error from the language model server is shown in the language of the page.
+
+## [1.45.1] - 2026-12-22
+
+### Changed
+- **Graylog Ops now has five tabs, one task each.** Everything used to be on one page, with what needs attention, long explanations and settings mixed together.
+  - **Overview** lists what needs attention now (messages not written, an index set close to its field limit, type conflicts that cause refusals, an agent that is not connected, ...), each with a button to the place that handles it. When there is nothing, it says so.
+  - **Missing messages**, **Refused messages** and **Fields** have a tab each; the last two show how many items are waiting.
+  - **Settings** holds the scheduled check, the capture agents and their options.
+  - Longer explanations are folded into "Details". The list of refused messages starts with the newest 5.
+  - The link in a notification opens the refused messages.
+- When no stored message has the field, "Cannot tell" now gives that reason instead of "0 senders".
+
+### Fixed
+- **Graylog Ops, "Fields per index set": the limit shown was the wrong one.** The page called 2,048 the field limit of an index set. That number (`indices.query.bool.max_clause_count`) only decides whether a search without a field name is accepted. How many fields an index may hold is `index.mapping.total_fields.limit`, set per index.
+  - The index limit is now read from OpenSearch for each index set and shown with its own state. The search without a field name has a column of its own.
+  - Without an OpenSearch connection for the server the index limit is shown as "Not read", never as an assumed number.
+- **Graylog Ops: the "Input" list and the input list of sending refused messages again did not open when clicked.** The click reached the page a second time through the label and closed the list at once.
+- **Graylog Ops: a field that is already pinned as string was still offered "Pin as string".** It now shows "Pinned as string", which applies from the next index on.
+- **Number columns are right-aligned** in Graylog Ops, Cases and the identity tables, header included.
+- Bullets of a list stay inside their card, and the buttons beside a row of fields have the same height as the fields.
+- Capture: an open list or the opened "What the agent cannot see" part is no longer closed by the page refreshing itself.
+
+## [1.45.0] - 2026-12-22
+
+### Added
+- **AI chat: long chats can be compressed automatically (AI settings, off by default).** When the earlier part of a chat no longer fits what the model can take, only its questions used to be sent along and the model knew nothing of the answers. With the setting on, the model first writes a summary of that part and answers with it.
+  - The messages stay as they are. A line in the chat shows where the compressed part ends, and opens to show the summary.
+  - A line of the summary whose number or address is not in the chat is left out. Data from jt-ipam is not passed on to an LLM server that may not receive it.
+  - The summary costs extra tokens (counted in the usage and the limits) and makes that one answer slower. If it fails, the question is answered as before.
+- **AI chat: "More actions" under an answer.**
+  - **Export a block list**: the outside addresses and domains an answer names, saved as a file: a FortiGate CLI script, a pfSense / OPNsense alias list, plain text or CSV. Your own networks and internal addresses are left out. Entries found in a threat intelligence list are ticked beforehand; shared services and entries marked as harmless are labelled. Only a file is made: nothing is sent to a firewall, and it holds no policy rule.
+  - **Save as a Graylog search**: created with the signed-in person's own Graylog account, so colleagues can open it without jt-glogarch.
+  - **Send to colleagues**: the conclusion as text through the notification channels that are turned on, with a preview and an optional note.
+  - **Compare with an earlier period**: the same search for the same hours of the day before, the week before or four weeks before, with what rose, fell, is new or is gone. If Graylog no longer holds any message of the earlier period, the page says that no comparison is possible.
+- **AI chat: shift handover.** Pick your own conversations of the last 8, 12, 24 or 72 hours; the model writes one handover from them (what was asked, conclusions, still open). It is saved as a new conversation you can ask about, send or export. A line with a number or address the conversations do not hold is left out.
+- **A warning when someone else changed the same settings meanwhile.** A settings form is saved as a whole, so the second of two administrators used to put the first one's values back without noticing. A save from a form that is no longer current is now held back; the page says who saved in between and when, and asks whether to replace it. This covers AI, security, detection rule and threat list settings, Graylog Ops, notifications, Graylog servers, OpenSearch, import defaults, jt-ipam, web search and vulnerability lookup. Replacing is recorded in the operation log of jt-glogarch.
+  - Schedules and single switches are not covered.
+- **Sigma: more of the rule language.** `base64`, `base64offset`, `wide` / `utf16le` / `utf16be`, `windash`, `cidr` (IPv4 and IPv6, on ip and on text fields), `re|i`, `re|s` and keywords with `|all` are converted, and `|re` takes the common PCRE syntax (`\d`, `\w`, `\s`, lazy quantifiers, `(?i)`, anchors in one branch). Of the 1,376 rules in the SigmaHQ core package of December 2026, 1,357 convert; it was 1,268.
+  - A rule that still cannot be converted faithfully is refused with its reason, now also in Traditional Chinese and Japanese.
+
+### Fixed
+- **Counts failed for periods that hold messages restored by Bulk import.** Such messages carry no input, and Graylog refuses a figure grouped by input as soon as one of them is in the period (HTTP 400, "hexString has 24 characters"). It affected exact counts and breakdowns in AI chat, the hints for a search without results, the field check, the identity list and the sender of messages OpenSearch refused. The figure is now asked for again in a way Graylog accepts; where messages without an input cannot be shown per input, the result says so.
+- **AI chat: with a small model context (seen at 16,000 and 32,000 tokens), a follow-up question could be answered without any search.** The earlier turns took the room the search needed, and the model answered from older answers. The question now gets its room first. The newest question and answer always stay, shortened if they must be. If there is no room to search at all, the model is told to say so.
+- **Sigma: some rules with a regular expression or a wildcard never matched, without any error.** The characters `"` `&` `<` `>` `#` `@` `~` mean something else in OpenSearch's regular expressions and are now escaped; `^a|b$` and lazy quantifiers were read differently. An expression too large for OpenSearch, which then finds nothing and reports no error, is refused.
+  - Rules already added are converted again once after the upgrade. This turns no rule on or off; a rule that would be refused now keeps the query it had, and the service log names it. A corrected rule may start to match messages it missed before.
+
+## [1.44.0] - 2026-12-22
+
+### Added
+- **Graylog Ops: the original text and the sender of messages OpenSearch refused.** Graylog Open keeps neither. An optional capture agent on each Graylog host holds the recent traffic of the input ports in memory; when Graylog reports a refused value, the agent looks for the message that carried it and hands over that message only. The page shows its sender, protocol, port and text.
+  - **Installing it** takes one command, made on the page. The command works once, within 30 minutes, and checks the certificate of jt-glogarch. The agent is one Python file (Python 3.6 or later, no packages) and a systemd service with an account of its own that may read packets and nothing else. It opens no port, writes nothing to disk, and uses at most 400 MB of memory and half a CPU core. SSH, the Graylog API, OpenSearch and MongoDB ports are never captured. `uninstall.sh` removes everything it installed.
+  - UDP and TCP, IPv4 and IPv6, fragmented packets, and GELF that is compressed or sent in chunks are read. A match says whether the message holds both the field and the value, or the value only. Refused values that no agent found are listed with the reason.
+  - **Make refused messages searchable.** With one step on the page, an index set and a stream named `jt_failures` are created in Graylog, as the signed-in Graylog user. Refused messages can then be sent there again, by hand or automatically (off by default). A copy carries the original text and the fields `jt_failure_field`, `jt_failure_value` (stored as text), `jt_failure_type`, `jt_failure_ip`, `jt_failure_port` and `jt_failure_index`. The original field is not filled again, because that would cause the same type conflict. The page says "Searchable" once the copy has been found in Graylog.
+  - A notification names the sender when a refused message is found. The text is kept for 14 days (adjustable), at most 1,000 messages or 10 MB per 24 hours. Only administrators see it, and every view, every stored batch and every automatic re-send is audited.
+  - What it cannot read: inputs with TLS, and Beats. The page names those inputs.
+- Without an agent, nothing changes on Graylog and the page works as before.
+
+## [1.43.0] - 2026-12-22
+
+### Added
+- **Graylog Ops: "A log you sent does not show in Search".** Finding out why used to mean a temporary raw input or `nc` on the Graylog host. The page now has two tools for it.
+  - **Watch a Graylog input.** Pick the input the device sends to, press Start and let the device send one log. The page reads the input's own counters and searches for the new log, then says where it stopped: the input is not running (with Graylog's own error, for example a port already in use), nothing arrived, the format could not be read, a pipeline rule dropped it, processing is paused or behind, OpenSearch refused it, or it was stored. A stored log whose time is hours ahead or behind is named as a time zone or a clock problem, since a search such as "last 5 minutes" does not show it. The sender's IP can be given for a busy input. A Syslog input whose "Allow overriding date?" is not ticked throws away a log whose time it cannot read; the page says so when that happens. Watching all inputs at once shows which one a device really reaches. It changes nothing in Graylog.
+  - **See what the device really sends.** Opens a UDP and TCP port on the jt-glogarch host for up to 30 minutes and shows each packet with its sender, content, likely format (syslog, GELF, CEF, JSON, NetFlow, IPFIX, Beats, TLS and others), the Graylog input type that reads it, and what is wrong with it (no end of line over TCP, a time in another time zone, text that is not UTF-8, a GELF message without `short_message`). Ports from 1024 up. The last 50 packets are kept in memory only and cleared 30 minutes after the port closes. Opening and closing are audited.
+
 ## [1.42.1] - 2026-12-20
 
 ### Fixed

@@ -298,12 +298,12 @@ def blocked_query() -> str:
 async def pick_net_layout(ctx, q: str, tr: dict) -> tuple[tuple | None, dict]:
     """The (name, src, dst, port) layout with the most connections for this query: one aggregation with
     a count of every candidate field (count with a field = messages that have it)."""
-    from glogarch.ai.graylog_tools import _graylog_post
+    from glogarch.ai.graylog_tools import _aggregate_by_input
     fields = sorted({f for lo in NET_LAYOUTS for f in lo[1:]})
     try:
-        res = await _graylog_post(ctx, "/api/search/aggregate", {
+        res = await _aggregate_by_input(ctx, {
             "query": q, "timerange": tr, "group_by": [{"field": "gl2_source_input", "limit": 200}],
-            "metrics": [{"function": "count", "field": f} for f in fields]})
+            "metrics": [{"function": "count", "field": f} for f in fields]}, total=True)
         rows = res.get("datarows") or []
         have = {f: int(sum(float(r[1 + i] or 0) for r in rows)) for i, f in enumerate(fields)}
     except Exception as e:

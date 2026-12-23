@@ -595,7 +595,7 @@ web:
   port: 8990                            # 監聽埠號
   ssl_certfile: /opt/jt-glogarch/certs/server.crt
   ssl_keyfile: /opt/jt-glogarch/certs/server.key
-  localadmin_password_hash: ""          # 緊急登入密碼（SHA256 hash）
+  localadmin_password_hash: ""          # 緊急登入密碼（加鹽的 scrypt 雜湊）
   allowed_graylog_roles: [Admin]        # 可登入的 Graylog 角色（1.18.2 起）
 ```
 
@@ -610,6 +610,18 @@ Graylog 帳號必須具有 `allowed_graylog_roles` 列出的角色（不分大�
 - 升級到 1.18.2 會讓所有人登出一次。沒有允許角色的帳號會看到「這個 Graylog 帳號不能使用 jt-glogarch」；
   請改用 Graylog 管理員帳號或 `localadmin` 登入，或把角色加進設定。
 
+### 登入失敗次數限制（1.47.0 起）
+
+同一個位址以同一個帳號在 15 分鐘內登入失敗五次，會暫停該位址以該帳號登入：第一次 1 分鐘，
+之後 2 分鐘，最長 5 分鐘。同一個位址不論帳號累計失敗三十次，也會以同樣方式暫停該位址。暫停會自行
+結束，暫停期間再嘗試不會延長時間，其他位址不受影響，重新啟動服務也會清除。沒有任何 Graylog 伺服器
+回應的登入不計入失敗次數。
+
+如果前面有反向代理且沒有傳遞用戶端位址，所有使用者會共用代理的位址。
+
+登入失敗時，只有已知帳號的名稱會寫入稽核記錄；其他情況記為 `(not recorded: no known account)`，
+因為密碼有時會誤填到帳號欄位。
+
 ### 緊急本機管理員
 
 Graylog 離線時 Web UI 無法登入（認證委派給 Graylog API）。設定緊急密碼可在 Graylog 不可用時 fallback 登入：
@@ -619,6 +631,9 @@ Graylog 離線時 Web UI 無法登入（認證委派給 Graylog API）。設定�
 glogarch hash-password
 # 輸入兩次密碼，把產生的 hash 貼入 config.yaml
 ```
+
+1.47.0 起密碼以加鹽的 scrypt 雜湊儲存（`scrypt$...`）。舊版產生的雜湊（64 個十六進位字元）仍可使用，
+下次 `localadmin` 登入成功時會改存為新格式。1.47.0 之前的版本讀不懂新格式：如果改回舊版，請重新設定密碼。
 
 **登入帳密：** 帳號 `localadmin`，密碼為你設定的緊急密碼。
 

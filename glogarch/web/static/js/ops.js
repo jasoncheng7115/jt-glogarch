@@ -4,9 +4,27 @@
 'use strict';
 
 const _ops = {server: '', data: null, loginUser: '', pending: null, busy: false};
+const OPS_TABS = ['overview', 'perf', 'arrival', 'refused', 'fields', 'setup'];
+
+// one task per tab; the address keeps the tab, so a notification can link straight to it
+function opsTab(name) {
+    if (!OPS_TABS.includes(name)) name = 'overview';
+    document.querySelectorAll('#ops-tabs .arch-tab').forEach(b => b.classList.toggle('active', b.dataset.arg === name));
+    tabIntoView('#ops-tabs');
+    OPS_TABS.forEach(k => document.getElementById('ops-pane-' + k).classList.toggle('is-hidden', k !== name));
+    history.replaceState(null, '', name === 'overview' ? location.pathname : '#' + name);
+    if (name === 'perf') perfShown();
+}
+
+function _opsMore(...texts) {
+    return `<details class="ops-more"><summary>${esc(t('ops_more'))}</summary>${texts.map(x => `<p>${esc(x)}</p>`).join('')}</details>`;
+}
+
 
 async function opsInit() {
-    if (!document.getElementById('ops-body')) return;
+    if (!document.getElementById('ops-tabs')) return;
+    const first = location.hash.slice(1);
+    window.addEventListener('hashchange', () => opsTab(location.hash.slice(1)));
     const d = await fetchJSON(`${API}/alerting/servers`);
     const servers = d.items || [];
     _ops.loginUser = d.login_user || '';
@@ -15,20 +33,28 @@ async function opsInit() {
     _ops.server = d.default || (servers[0] || {}).name || '';
     sel.value = _ops.server;
     initCustomSelects();
+    opsTab(first);          // after the server is known: the performance tab loads its data
+    arrServerChanged();
+    capServerChanged();
     await opsReload();
 }
 
 function opsServerChange(v) {
     _ops.server = (v && v.target) ? v.target.value : (typeof v === 'string' ? v : document.getElementById('ops-server').value);
+    perfServerChanged();
+    arrServerChanged();
+    capServerChanged();
     opsReload();
 }
 
 async function opsReload() {
-    const el = document.getElementById('ops-body');
+    const el = document.getElementById('ops-pane-overview');
     if (!el) return;
     const d = await fetchJSON(`${API}/ops?server=${encodeURIComponent(_ops.server)}`);
     if (!d || d.error) {
         el.innerHTML = `<div class="card"><span class="pk-err">${esc((d && d.error) || '')}</span></div>`;
+        ['ops-failures', 'ops-fields', 'ops-settings'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+        _ops.data = null;
         document.getElementById('ops-status').textContent = '';
         return;
     }
@@ -56,7 +82,7 @@ function _opsSources(r) {
         h = inf.sources.slice(0, 4).map(s => `<div class="ops-src"><span class="ops-src-head">${_opsConf(s.confidence)}<span class="ops-who">${_opsWho(s)}</span></span>
             <span class="ops-src-sample text-muted fs-085" title="${esc(why[s.why] || '')}">${esc(t('ops_sample'))} <code>${esc(String(s.sample ?? ''))}</code></span></div>`).join('');
     } else {
-        h = `<div class="ops-src">${_opsConf('unknown')} <span class="text-muted fs-085">${esc(t('ops_unknown_help').replace('{n}', inf.senders || 0))}</span></div>`;
+        h = `<div class="ops-src">${_opsConf('unknown')} <span class="text-muted fs-085">${esc(inf.senders ? t('ops_unknown_help').replace('{n}', formatNumber(inf.senders)) : t('ops_unknown_none'))}</span></div>`;
     }
     if ((inf.setters || []).length) {
         h += `<div class="text-muted fs-085">${esc(t('ops_setters').replace('{t}', r.ftype))} ${inf.setters.slice(0, 3).map(_opsWho).join(', ')}</div>`;
@@ -87,19 +113,14 @@ function _opsRender() {
     const btn = document.getElementById('ops-check-btn');
     if (btn) btn.disabled = _ops.busy || d.running;
 
-    const notes = [];
-    if (!c.enabled) notes.push(t('ops_off_note'));
-    if (d.unread && d.unread.count) notes.push(t('ops_unread').replace('{n}', formatNumber(d.unread.count)));
-    (last.errors || []).forEach(e => notes.push(t('ops_error').replace('{e}', e)));
-
     const rows = d.fields.map((r, i) => `<tr title="${esc(_opsDays(r))}">
         <td><code>${esc(r.field)}</code><div class="text-muted fs-085" title="${esc(t('ops_col_type'))}"><code>${esc(r.ftype)}</code> · ${esc(r.index_set_title || '')}</div></td>
-        <td>${(r.samples || []).slice(0, 2).map(v => `<code class="ops-val">${esc(v)}</code>`).join('<br>')}</td>
+        <td>${(r.samples || []).slice(0, 2).map(v => `<code class="ops-val">${esc(v)}</code>`).join('')}</td>
         <td class="num">${formatNumber(r.today)}</td>
         <td class="num">${formatNumber(r.total)}</td>
         <td class="ops-when">${_opsWhen(r.last_at)}</td>
         <td class="ops-sources">${_opsSources(r)}</td>
-        <td class="ops-act">${r.can_pin ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPin" data-args="${esc(JSON.stringify([i]))}">${icon('lock', 13)} ${esc(t('ops_pin_btn'))}</button>` : ''}</td>
+        <td class="ops-act">${r.pinned ? _opsPinned() : r.can_pin ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPin" data-args="${esc(JSON.stringify([i]))}">${icon('lock', 13)} ${esc(t('ops_pin_btn'))}</button>` : ''}</td>
       </tr>`).join('');
     const other = d.other.map(r => `<tr title="${esc(_opsDays(r))}">
         <td>${esc(t('ops_kind_' + r.kind))}</td><td>${esc(r.index_set_title || '')}</td>
@@ -113,18 +134,18 @@ function _opsRender() {
     const conflictRows = conflicts.map(x => `<tr>
         <td><code>${esc(x.field)}</code></td><td>${x.types.map(tp => `<code>${esc(tp)}</code>`).join(' / ')}</td>
         <td>${x.failing ? `<span class="ops-chip ops-lv-over">${esc(t('ops_failing_now'))}</span>` : `<span class="text-muted fs-085">${esc(t('ops_not_failing'))}</span>`}</td>
-        <td>${logSets.length === 1 && x.types.includes('string') ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPinConflict" data-args="${esc(JSON.stringify([x.field]))}">${icon('lock', 13)} ${esc(t('ops_pin_btn'))}</button>` : ''}</td></tr>`).join('');
+        <td>${logSets.length === 1 && (logSets[0].pinned || {})[x.field] === 'string' ? _opsPinned() : logSets.length === 1 && x.types.includes('string') ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPinConflict" data-args="${esc(JSON.stringify([x.field]))}">${icon('lock', 13)} ${esc(t('ops_pin_btn'))}</button>` : ''}</td></tr>`).join('');
     const setRows = sets.map(s => `<tr>
         <td>${esc(s.title || s.index_prefix)} <span class="text-muted fs-085"><code>${esc(s.index_prefix || '')}</code></span></td>
-        <td class="num ops-count">${s.fields === null ? '' : `${formatNumber(s.fields)} <span class="text-muted">/ ${formatNumber(d.limit)}</span>`}</td>
-        <td class="ops-meter">${s.fields === null ? '' : `<meter min="0" max="${d.limit}" low="${Math.round(d.limit * 0.9)}" high="${d.limit - 1}" optimum="0" value="${Math.min(s.fields, d.limit)}" title="${esc(formatNumber(s.fields))} / ${esc(formatNumber(d.limit))}"></meter><span class="ops-pct">${Math.round(s.fields / d.limit * 100)}%</span>`}</td>
-        <td>${s.level === 'error' ? `<span class="pk-err">${esc(s.error || '')}</span>` : `<span class="ops-chip ops-lv-${esc(s.level)}">${esc(t('ops_level_' + s.level))}</span>`}</td></tr>`).join('');
+        <td class="num">${s.fields === null ? '' : formatNumber(s.fields)}</td>
+        <td class="num">${s.index_limit ? formatNumber(s.index_limit) : `<span class="text-muted fs-085">${esc(t('ops_index_limit_unread'))}</span>`}</td>
+        <td class="ops-meter">${s.fields === null || !s.index_limit ? '' : `<meter min="0" max="${s.index_limit}" low="${Math.round(s.index_limit * 0.9)}" high="${s.index_limit - 1}" optimum="0" value="${Math.min(s.fields, s.index_limit)}" title="${esc(formatNumber(s.fields))} / ${esc(formatNumber(s.index_limit))}"></meter><span class="ops-pct">${Math.round(s.fields / s.index_limit * 100)}%</span>`}</td>
+        <td>${s.level === 'error' ? `<span class="pk-err">${esc(s.error || '')}</span>` : s.index_level ? `<span class="ops-chip ops-lv-${esc(s.index_level)}">${esc(t('ops_level_' + s.index_level))}</span>` : ''}</td>
+        <td>${s.level === 'error' ? '' : `<span class="ops-chip ops-lv-${esc(s.level)}">${esc(t('ops_bare_' + s.level).replace('{n}', formatNumber(d.limit)))}</span>`}</td></tr>`).join('');
 
-    document.getElementById('ops-body').innerHTML = `
-      ${notes.length ? `<div class="card mb15">${notes.map(n => `<div class="override-note">${icon('info', 15)}<span>${esc(n)}</span></div>`).join('')}</div>` : ''}
+    document.getElementById('ops-failures').innerHTML = `
       <div class="card mb15">
         <h3>${icon('warning', 18)} ${esc(t('ops_failures_title'))}</h3>
-        <p class="text-muted fs-085">${esc(t('ops_failures_help'))}</p>
         ${d.fields.length ? `<div class="table-wrap"><table class="ops-table"><thead><tr>
             <th>${esc(t('ops_col_field_type'))}</th><th>${esc(t('ops_col_value'))}</th>
             <th class="num">${esc(t('ops_col_today'))}</th><th class="num">${esc(t('ops_col_7d'))}</th><th>${esc(t('ops_col_last'))}</th>
@@ -133,36 +154,85 @@ function _opsRender() {
         ${d.other.length ? `<h4>${esc(t('ops_other_title'))}</h4><div class="table-wrap"><table class="ops-table"><thead><tr>
             <th>${esc(t('ops_col_kind'))}</th><th>${esc(t('ops_col_index_set'))}</th><th class="num">${esc(t('ops_col_today'))}</th>
             <th class="num">${esc(t('ops_col_7d'))}</th><th>${esc(t('ops_col_last'))}</th></tr></thead><tbody>${other}</tbody></table></div>` : ''}
-      </div>
+        ${_opsMore(t('ops_failures_help'))}
+      </div>`;
+    document.getElementById('ops-fields').innerHTML = `
       <div class="card mb15">
         <h3>${icon('info', 18)} ${esc(t('ops_conflicts_title'))}</h3>
-        <p class="text-muted fs-085">${esc(t('ops_conflicts_help').replace('{d}', c.infer_days))}</p>
         ${!fc ? `<p class="text-muted">${esc(t('ops_not_checked'))}</p>` : conflicts.length ? `<div class="table-wrap"><table class="ops-table"><thead><tr>
             <th>${esc(t('ops_col_field'))}</th><th>${esc(t('ops_col_types'))}</th><th>${esc(t('ops_col_state'))}</th><th></th></tr></thead>
             <tbody>${conflictRows}</tbody></table></div>` : `<p class="text-muted">${esc(t('ops_no_conflicts'))}</p>`}
+        ${_opsMore(t('ops_conflicts_help').replace('{d}', c.infer_days))}
       </div>
       <div class="card mb15">
         <h3>${icon('db', 18)} ${esc(t('ops_fields_title'))}</h3>
-        <p class="text-muted fs-085">${esc(t('ops_fields_help').replace('{n}', formatNumber(d.limit)))} ${esc(t('ops_limit_src_' + (d.limit_source || 'unknown')).replace('{n}', formatNumber(d.limit)))}</p>
         ${!fc ? `<p class="text-muted">${esc(t('ops_not_checked'))}</p>` : `<div class="table-wrap"><table class="ops-table"><thead><tr>
-            <th>${esc(t('ops_col_index_set'))}</th><th class="num">${esc(t('ops_col_fields_limit').replace('{n}', formatNumber(d.limit)))}</th><th></th><th>${esc(t('ops_col_state'))}</th></tr></thead>
+            <th>${esc(t('ops_col_index_set'))}</th><th class="num">${esc(t('ops_col_fields'))}</th><th class="num">${esc(t('ops_col_index_limit'))}</th><th>${esc(t('ops_col_used'))}</th><th>${esc(t('ops_col_state'))}</th><th>${esc(t('ops_col_bare'))}</th></tr></thead>
             <tbody>${setRows}</tbody></table></div>
             <p class="text-muted fs-085">${esc(t('ops_checked_at').replace('{t}', d.fields_checked_at ? formatDT(d.fields_checked_at) : ''))}</p>`}
-      </div>
+        ${_opsMore(t('ops_fields_help'), t('ops_bare_help').replace('{n}', formatNumber(d.limit)) + (getLang() === 'en' ? ' ' : '')
+            + t('ops_limit_src_' + (d.limit_source || 'unknown')).replace('{n}', formatNumber(d.limit)))}
+      </div>`;
+    document.getElementById('ops-settings').innerHTML = `
       <div class="card mb15">
-        <h3>${icon('settings', 18)} ${esc(t('ops_settings_title'))}</h3>
-        <div class="ops-settings">
+        <h3>${icon('settings', 18)} ${esc(t('ops_check_settings_title'))}</h3>
+        <div class="ops-set-grid">
           <label class="sec-chk"><input type="checkbox" id="ops-enabled" ${c.enabled ? 'checked' : ''}> ${esc(t('ops_set_enabled'))}</label>
           <label>${esc(t('ops_set_interval'))} <input type="number" id="ops-interval" min="1" max="1440" value="${esc(String(c.interval_minutes))}"></label>
+          <label>${esc(t('ops_set_days'))} <input type="number" id="ops-days" min="1" max="90" value="${esc(String(c.infer_days))}"></label>
           <label class="sec-chk"><input type="checkbox" id="ops-notify" ${c.notify ? 'checked' : ''}> ${esc(t('ops_set_notify'))}</label>
           <label class="sec-chk"><input type="checkbox" id="ops-digest" ${c.digest ? 'checked' : ''}> ${esc(t('ops_set_digest'))}</label>
           <label>${esc(t('ops_set_digest_hour'))} <input type="number" id="ops-digest-hour" min="0" max="23" value="${esc(String(c.digest_hour))}"></label>
-          <label>${esc(t('ops_set_days'))} <input type="number" id="ops-days" min="1" max="90" value="${esc(String(c.infer_days))}"></label>
+          ${perfSettings(c)}
         </div>
-        <p class="text-muted fs-085">${esc(t('ops_settings_help'))}</p>
         <div class="u048"><button type="button" class="btn-primary btn-sm" data-act="opsSaveSettings">${icon('check', 14)} ${esc(t('btn_save'))}</button>
           <span id="ops-settings-result"></span></div>
+        ${_opsMore(t('ops_settings_help'))}
       </div>`;
+    _opsOverview();
+}
+
+// What needs a look, worst first: [level, sentence, tab it is handled on]
+function _opsTodo(d, cap) {
+    const c = d.config || {}, all = d.fields.concat(d.other), out = [];
+    const sum = k => all.reduce((a, r) => a + (r[k] || 0), 0);
+    const today = sum('today'), week = sum('total');
+    (((d.last_run || {}).errors) || []).forEach(e => out.push(['over', t('ops_error').replace('{e}', e), '']));
+    out.push(..._perfTodo(d.perf));
+    if (today) out.push(['over', t('ops_td_today').replace('{n}', formatNumber(today)).replace('{k}', formatNumber(all.filter(r => r.today).length)), 'refused']);
+    const fc = d.fields_check || {}, sets = fc.index_sets || [];
+    sets.filter(s => s.index_level === 'over' || s.index_level === 'near').forEach(s => out.push([s.index_level,
+        t('ops_td_index').replace('{s}', s.title || s.index_prefix).replace('{p}', Math.round(s.fields / s.index_limit * 100)), 'fields']));
+    const failing = (fc.conflicts || []).filter(x => x.failing);
+    if (failing.length) out.push(['near', t('ops_td_conflicts').replace('{n}', formatNumber(failing.length)), 'fields']);
+    if (cap) cap.agents.filter(a => !a.online && a.seen_at).forEach(a => out.push(['near', t('ops_td_agent').replace('{h}', a.host), 'setup']));
+    if (d.unread && d.unread.count) out.push(['info', t('ops_unread').replace('{n}', formatNumber(d.unread.count)), '']);
+    if (!today && week) out.push(['info', t('ops_td_week').replace('{n}', formatNumber(week)), 'refused']);
+    if (week && cap && !cap.agents.length) out.push(['info', t('ops_td_noagent'), 'setup']);
+    if (!c.enabled) out.push(['info', t('ops_off_note'), 'setup']);
+    return out;
+}
+
+function _opsBadge(id, n) {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.textContent = n ? formatNumber(n) : '';
+    b.classList.toggle('is-hidden', !n);
+}
+
+function _opsOverview() {
+    const el = document.getElementById('ops-pane-overview'), d = _ops.data;
+    if (!el || !d) return;
+    const todo = _opsTodo(d, _cap.data);
+    const urgent = todo.filter(x => x[0] !== 'info').length;
+    const go = (tab, key) => `<button type="button" class="btn-sm btn-secondary" data-act="opsTab" data-args="${esc(JSON.stringify([tab]))}">${icon('arrow_right', 13)} ${esc(t(key))}</button>`;
+    el.innerHTML = `<div class="card mb15"><h3>${icon(urgent ? 'warning' : 'check', 18)} ${esc(t(urgent ? 'ops_todo_title' : 'ops_todo_none'))}</h3>
+        <ul class="ops-todo">${todo.map(([lv, text, tab]) => `<li class="ops-td-${lv}"><span class="ops-td-dot">${icon(lv === 'info' ? 'info' : 'warning', 16)}</span>
+          <span class="ops-td-text">${esc(text)}</span>${tab ? go(tab, 'ops_td_go') : ''}</li>`).join('')}
+          <li class="ops-td-info"><span class="ops-td-dot">${icon('search', 16)}</span><span class="ops-td-text">${esc(t('ops_td_arrival'))}</span>${go('arrival', 'ops_td_find')}</li></ul></div>`;
+    const fc = d.fields_check || {};
+    _opsBadge('ops-badge-refused', d.fields.concat(d.other).filter(r => r.today).length);
+    _opsBadge('ops-badge-fields', (fc.index_sets || []).filter(s => s.index_level === 'over' || s.index_level === 'near').length + (fc.conflicts || []).filter(x => x.failing).length);
 }
 
 async function opsCheckNow() {
@@ -182,7 +252,7 @@ async function opsSaveSettings() {
     const num = id => parseInt(document.getElementById(id).value, 10);
     const body = {enabled: document.getElementById('ops-enabled').checked, interval_minutes: num('ops-interval'),
         notify: document.getElementById('ops-notify').checked, digest: document.getElementById('ops-digest').checked,
-        digest_hour: num('ops-digest-hour'), infer_days: num('ops-days')};
+        digest_hour: num('ops-digest-hour'), infer_days: num('ops-days'), ...perfSettingsBody(num)};
     const r = await fetchJSON(`${API}/ops/settings`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const out = document.getElementById('ops-settings-result');
     if (r.error) { out.innerHTML = `<span class="pk-err">${esc(r.error)}</span>`; return; }
@@ -196,6 +266,10 @@ function opsPin(i) {
     const r = _ops.data.fields[i];
     if (!r) return;
     _opsConfirmPin(r.field, r.index_set_id, r.index_set_title, r.ftype);
+}
+
+function _opsPinned() {
+    return `<span class="ops-pinned" title="${esc(t('ops_pinned_tip'))}">${icon('lock', 13)} ${esc(t('ops_pinned'))}</span>`;
 }
 
 function opsPinConflict(field) {
@@ -215,6 +289,7 @@ async function _opsDoPin(field, setId) {
     if (r.need_signin) { _opsOpenSignin(r.error, () => _opsDoPin(field, setId)); return; }
     if (r.error) { showConfirm(esc(t('ops_pin_btn')), esc(r.error)); return; }
     showConfirm(esc(t('ops_pin_btn')), esc(t('ops_pin_done').replace('{f}', field).replace('{s}', r.index_set || '')));
+    opsReload();
 }
 
 function _opsOpenSignin(why, after) {
@@ -251,4 +326,4 @@ async function opsSignin() {
 }
 
 document.addEventListener('DOMContentLoaded', opsInit);
-document.addEventListener('langchange', () => { if (_ops.data && document.getElementById('ops-body')) _opsRender(); });
+document.addEventListener('langchange', () => { if (_ops.data && document.getElementById('ops-tabs')) _opsRender(); });

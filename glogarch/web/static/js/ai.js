@@ -256,6 +256,12 @@ async function aiLoadStatus() {
     _ai.server = d.server;
     const sb = document.getElementById('ai-settings-btn');
     if (sb) sb.classList.toggle('is-hidden', _aiAccess().ai_only);
+    const ho = document.getElementById('ai-side-ho');
+    if (ho) {
+        ho.innerHTML = icon('log', 16);
+        ho.setAttribute('aria-label', t('ai_ho_btn'));
+        ho.classList.toggle('hidden', !!_aiAccess().ai_only || !d.settings.enabled);
+    }
     const s = d.settings;
     // left: what answers (state, model, where the LLM is); right: whose Graylog it reads
     const left = [s.enabled
@@ -498,7 +504,7 @@ async function aiLoadConvs() {
         const pinned = !!c.pinned_at;
         const pinKey = pinned ? 'ai_unpin' : (npinned >= maxPin ? 'ai_pin_full' : 'ai_pin');
         return `<div class="ai-conv ${_ai.conv && _ai.conv.id === c.id ? 'ai-conv-current' : ''} ${pinned ? 'ai-conv-pinned' : ''}">
-        <button class="ai-conv-open" data-act="aiOpenConv" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}"><span class="ai-conv-title">${esc(c.title || '—')}</span><span class="text-muted fs-08">${c.running ? `<span class="ai-conv-running"><span class="ai-dot ai-dot-busy"></span>${esc(t('ai_conv_running'))}</span>` : `<span title="${esc(formatDT(c.updated_at))}">${esc(_aiShort(c.updated_at))}</span>`}</span></button>
+        <button class="ai-conv-open" data-act="aiPickConv" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}"><span class="ai-conv-title">${esc(c.title || '—')}</span><span class="text-muted fs-08">${c.running ? `<span class="ai-conv-running"><span class="ai-dot ai-dot-busy"></span>${esc(t('ai_conv_running'))}</span>` : `<span title="${esc(formatDT(c.updated_at))}">${esc(_aiShort(c.updated_at))}</span>`}</span></button>
         <button class="ai-conv-pin" data-act="aiTogglePin" data-args="${esc(JSON.stringify([c.id, !pinned]))}" title="${esc(t(pinKey).replace('{n}', maxPin))}" aria-label="${esc(t(pinKey).replace('{n}', maxPin))}" aria-pressed="${pinned}"${!pinned && npinned >= maxPin ? ' disabled' : ''}>${icon(pinned ? 'pin_off' : 'pin', 14)}</button>
         <button class="ai-conv-del" data-act="aiDeleteConv" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(t('btn_delete'))}" aria-label="${esc(t('btn_delete'))}">${icon('trash', 14)}</button>
     </div>`;
@@ -626,6 +632,15 @@ function aiExportConv() {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// Chosen in the list: on a narrow screen the conversation is below the list, out of sight
+async function aiPickConv(id) {
+    await aiOpenConv(id);
+    const box = document.getElementById('ai-thread');
+    if (box && _ai.conv && _ai.conv.id === id && window.matchMedia('(max-width: 900px)').matches) {
+        (box.closest('.ai-main') || box).scrollIntoView({block: 'start', behavior: 'smooth'});
+    }
 }
 
 async function aiOpenConv(id, keepMsg) {
@@ -916,7 +931,9 @@ function _aiActions(i, m) {
         : b('aiCopyMsg', 'copy', 'ai_act_copy') + b('aiRetryMsg', 'refresh', 'ai_act_retry')
           + (m.id && _aiAccess().export && typeof aixChartable === 'function' && aixChartable(m) ? b('aiDashboardDialog', 'view_grid', 'ai_act_dashboard') : '')
           + (m.id && !_aiAccess().ai_only && typeof aiAlertDialog === 'function' && (m.calls || []).some(c => c && c.ok && c.graylog_url) ? b('aiAlertDialog', 'bell', 'ai_act_alert') : '')
-          + (m.id && !_aiAccess().ai_only && typeof aiFalsePositiveDialog === 'function' ? b('aiFalsePositiveDialog', 'eye_closed', 'ai_act_false_positive') : '')}</span>`;
+          + (m.id && !_aiAccess().ai_only && typeof aiFalsePositiveDialog === 'function' ? b('aiFalsePositiveDialog', 'eye_closed', 'ai_act_false_positive') : '')
+          + (m.id && !_aiAccess().ai_only && typeof aiMoreToggle === 'function'
+              ? `<button type="button" class="ai-act ai-more-btn" data-act="aiMoreToggle" data-arg="${i}" aria-expanded="${_aif.open === m.id}" title="${esc(t('ai_act_more'))}" aria-label="${esc(t('ai_act_more'))}">${icon('chevron_down', 14)}</button>` : '')}</span>`;
 }
 
 // the last question has no answer and nothing is working on it (a restart, a failure)
@@ -981,12 +998,17 @@ function aiRenderThread() {
     }
     // a question the user stopped and that never got an answer
     const stopped = i => msgs[i].stopped_at && !(msgs[i + 1] && msgs[i + 1].role === 'assistant');
-    el.innerHTML = msgs.map((m, i) => m.role === 'user'
+    // a long chat whose earlier part goes to the model as a summary: a line where that part ends
+    const upto = _ai.conv.summary ? Number(_ai.conv.summary_upto) || 0 : 0;
+    const cut = upto ? msgs.reduce((at, m, i) => m.id && m.id <= upto ? i : at, -1) : -1;
+    const mark = i => i !== cut ? '' : `<details class="ai-compact"><summary>${icon('archive', 14)}<span>${esc(t('ai_compact_mark').replace('{n}', formatNumber(cut + 1)))}</span></summary>
+        <div class="ai-compact-body"><p class="text-muted">${esc(t('ai_compact_note'))}</p>${aiMarkdown(_ai.conv.summary)}</div></details>`;
+    el.innerHTML = msgs.map((m, i) => (m.role === 'user'
         ? `<div class="ai-msg ai-msg-user"><div class="ai-bubble ai-user">${esc(m.content).replace(/\n/g, '<br>')}</div>
             <div class="ai-foot">${stopped(i) ? `<span class="ai-q-stopped">${icon('close', 12)}${esc(t('ai_q_stopped'))}</span>` : ''}${_aiActions(i, m)}${_aiTime(m.created_at)}</div></div>`
         : `<div class="ai-msg ai-msg-bot" data-mid="${esc(String(m.id || ''))}"><div class="ai-bubble ai-bot">${aiMarkdown(m.content)}${m.truncated
             ? `<div class="ai-truncated">${icon('warning', 14)}<span>${esc(t('ai_truncated'))}</span></div>` : ''}${_aiChecks(m)}</div>
-            <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${typeof aiGraphsHtml === 'function' ? aiGraphsHtml(m, i) : ''}${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) + _aiChartIdeas(m) : ''}</div>`).join('')
+            <div class="ai-foot">${_aiTime(m.created_at)}${_aiMeta(m, i)}${_aiActions(i, m)}</div>${typeof aiMoreHtml === 'function' ? aiMoreHtml(m, i) : ''}${typeof aiGraphsHtml === 'function' ? aiGraphsHtml(m, i) : ''}${(m.calls || []).length ? _aiCalls(i, m) : ''}${i === msgs.length - 1 ? _aiFollowups(m) + _aiChartIdeas(m) : ''}</div>`) + mark(i)).join('')
         + (_aiUnanswered() ? `<div class="ai-unanswered">${icon('warning', 16)}<span>${esc(t(stopped(msgs.length - 1) ? 'ai_unanswered_stopped' : 'ai_unanswered'))}</span>
             <button type="button" class="btn-primary btn-sm" data-act="aiAnswerAgain">${icon('refresh', 14)} ${esc(t('ai_answer_now'))}</button></div>` : '');
     _aiDecorateBlocks(el);
@@ -1270,6 +1292,7 @@ function _aiProgress(ev) {
         return;
     } else if (ev.phase === 'composing') text = t('ai_ph_composing');
     else if (ev.phase === 'continuing') text = t('ai_ph_continuing');
+    else if (ev.phase === 'compacting') text = t('ai_ph_compacting') + (ev.of > 1 ? ` ${ev.n}/${ev.of}` : '');
     else if (ev.phase === 'waiting_model') text = t('ai_ph_waiting_model');
     else if (ev.phase === 'loop_retry') text = t('ai_ph_loop_retry');
     else if (ev.phase === 'empty_retry') text = t('ai_ph_empty_retry').replace('{n}', ev.n || 1).replace('{m}', ev.max || 3);
@@ -1434,6 +1457,7 @@ async function _aiReadStream(resp) {
             if (ev === 'start') {
                 if (!_ai.conv.id) _ai.conv.title = obj.title || (_ai.conv.messages[0] || {}).content.slice(0, 80);
                 _ai.conv.id = obj.conversation_id;
+                if (obj.summary) { _ai.conv.summary = obj.summary; _ai.conv.summary_upto = obj.summary_upto; }
                 _ai.pvWatch = obj.conversation_id;   // its answer opens the preview however it lands
                 if (!_ai.conv.server) _ai.conv.server = _ai.server;
                 aiRenderHead();
@@ -1828,7 +1852,7 @@ function aiRenderSettings(keepEdit) {
     const d = _ai.status;
     if (!d) return;
     const s = d.settings;
-    if (!keepEdit || !_ai.llmEdit) { _ai.llmEdit = _aiLlmEditFrom(s); _ai.llmDefault = s.default_llm || ''; }
+    if (!keepEdit || !_ai.llmEdit) { _ai.llmEdit = _aiLlmEditFrom(s); _ai.llmDefault = s.default_llm || ''; revUse('ai'); }
     const num = (id, v, min, max, step) => `<input type="number" id="${id}" value="${esc(String(v ?? ''))}" min="${min}" max="${max}" ${step ? `step="${step}"` : ''}>`;
     const chk = (id, v, label) => `<label class="sec-chk"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}> ${esc(label)}</label>`;
     const mg = d.mcp_graylog;
@@ -1853,6 +1877,8 @@ function aiRenderSettings(keepEdit) {
                 <div class="text-muted fs-08">${esc(t('ai_s_sum_llm_note'))}</div></div>
             <div class="sec-wide">${chk('ai-s-identity', kv('ai-s-identity', s.identity_expand !== false), t('ai_s_identity'))}
                 <div class="text-muted fs-08">${esc(t('ai_s_identity_note'))}</div></div>
+            <div class="sec-wide">${chk('ai-s-compact', kv('ai-s-compact', !!s.compact_history), t('ai_s_compact'))}
+                <div class="text-muted fs-08">${esc(t('ai_s_compact_note'))}</div></div>
         </div>
         <div class="sec-save-row ai-btns"><button class="btn-primary" data-act="aiSaveSettings">${icon('check', 16)} ${esc(t('btn_save'))}</button></div>`)}
         ${_aiSetSec('llm', t('ai_llm_title'), `
@@ -2117,7 +2143,7 @@ function _aiSettingsBody() {
     const llms = _aiCaptureLlms();
     return {
         enabled: c('ai-s-enabled'), analysis_enabled: c('ai-s-analysis'), summary_cover_llm: c('ai-s-sumllm'),
-        identity_expand: c('ai-s-identity'),
+        identity_expand: c('ai-s-identity'), compact_history: c('ai-s-compact'),
         llm_servers: llms, default_llm: _ai.llmDefault || (llms[0] || {}).name || '',
         max_tool_rounds: Number(v('ai-s-rounds')), max_range_hours: Number(v('ai-s-range')),
         daily_tokens: Number(v('ai-s-daily')), monthly_tokens: Number(v('ai-s-monthly')),

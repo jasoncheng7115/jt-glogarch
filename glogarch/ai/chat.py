@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
-from glogarch.ai import llm, loopguard, model_profile
+from glogarch.ai import compact, llm, loopguard, model_profile
 from glogarch.ai.model_profile import chars_for_tokens, estimate_tokens
 from glogarch.ai import graylog_tools as GT
 from glogarch.ai.graylog_tools import Ctx, available_tools, call_scope, call_tool, for_ctx
@@ -367,8 +367,12 @@ CORE_TOOLS = ("count_messages", "top_values", "aggregate", "network_graph", "fin
 RESULT_MIN_TOKENS = 600
 RESULT_MAX_TOKENS = 8000          # one tool result, however big the model's context
 HISTORY_SHARE = 0.25              # of the context for earlier turns
+FIRST_RESULT_TOKENS = 2000        # room for what the first round's searches return
+LAST_TURN_TOKENS = 600            # the newest question and answer keep at least this much
 TOOLS_SHARE = 0.25                # tool definitions above this share: only CORE_TOOLS are offered
 EARLIER_QUESTIONS = 20
+NO_ROOM = ("There was no room left to search, so nothing was looked up for this question. Say that first. Do not call "
+           "tools, and do not give figures from earlier answers as current ones.")
 STUCK = ("Your previous attempt got stuck repeating the same reasoning. Do not deliberate further: either call "
          "the one tool you still need, or answer now from what you already have.")
 _QWEN3 = re.compile(r"qwen3", re.I)
@@ -453,13 +457,21 @@ def build_history(history: list[dict], budget_tokens: int) -> tuple[list[dict], 
             for k, m in enumerate(msgs)]
     kept: list[dict] = []
     used = 0
-    for m in reversed(msgs):
+    for k in range(len(msgs) - 1, -1, -1):
+        m = msgs[k]
         text = _history_text(m)
         t = estimate_tokens(text)
-        if kept and used + t > budget_tokens:
+        # the newest answer leaves room for its question: an answer alone would be dropped below
+        pair = len(kept) == 1 and kept[0]["role"] == "assistant" and m["role"] == "user"
+        if kept and not pair and used + t > budget_tokens:
             break
-        if t > budget_tokens:
-            text = text[:chars_for_tokens(max(200, budget_tokens - used))] + " ...(cut)"
+        keep = budget_tokens
+        if not kept and m["role"] == "assistant" and k and msgs[k - 1]["role"] == "user":
+            keep -= min(estimate_tokens(_history_text(msgs[k - 1])), budget_tokens // 3)
+        elif pair:
+            keep = max(budget_tokens - used, budget_tokens // 3)
+        if t > keep:
+            text = text[:chars_for_tokens(max(100, keep))] + " ...(cut)"
             t = estimate_tokens(text)
         kept.insert(0, {"role": m["role"], "content": text})
         used += t
@@ -471,9 +483,11 @@ def build_history(history: list[dict], budget_tokens: int) -> tuple[list[dict], 
 
 
 async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
-                   emit: Emit, *, ip: str = "", username: str = "", theme: str = "light") -> dict:
+                   emit: Emit, *, ip: str = "", username: str = "", theme: str = "light",
+                   summary: dict | None = None, save_summary=None) -> dict:
     """Returns {answer, tools, tokens, model, elapsed_ms, error, ...}. `cfg` is the
-    LLM server entry (core.config.LLMServerConfig)."""
+    LLM server entry (core.config.LLMServerConfig). `summary` / `save_summary` = the conversation's stored
+    summary of its earlier part and how to store a new one (ai/compact.py); without them none is made."""
     t0 = time.monotonic()
     claude = llm.is_claude(cfg)
     prof = await model_profile.profile(cfg)
@@ -497,7 +511,6 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         tool_defs = defs(tools)
         tools_tokens = estimate_tokens(json.dumps(tool_defs, ensure_ascii=False))
     schemas = {t.name: t.schema for t in tools}
-    kept, earlier = build_history(history, int(ctx_tokens * HISTORY_SHARE))
     # this Graylog's limits are learnt (cached per server) and stated before the first call, so the model
     # writes queries that run here instead of learning from refused ones
     limits = GT.limits_note(await GT.server_limits(ctx), [t.name for t in tools if t.range_capped],
@@ -513,14 +526,49 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         sysmsg += "\n\n" + CVE_RULES
     if any(t.name == "web_search" for t in tools):
         sysmsg += "\n\n" + WEB_RULES
+
+    def size(msgs) -> int:
+        return estimate_tokens(json.dumps(msgs, ensure_ascii=False, default=str))
+
+    def left() -> int:
+        """What earlier turns may take once this question can still search and be answered."""
+        return ctx_tokens - size([sysmsg, question]) - tools_tokens - answer_tokens - answer_tokens // 2 - 1500 \
+            - FIRST_RESULT_TOKENS
+    # With a small context the earlier turns used to take all of it: no search was made, and the model was
+    # told to answer "from the tool results above".
+    if left() < LAST_TURN_TOKENS:
+        core = [t for t in tools if t.name in CORE_TOOLS]
+        if len(core) < len(tools):
+            tools, tool_defs = core, defs(core)
+            schemas = {t.name: t.schema for t in tools}
+            tools_tokens = size(tool_defs)
+    hist_room = max(LAST_TURN_TOKENS, min(int(ctx_tokens * HISTORY_SHARE), left()))
+    early, spent0 = "", {"tokens": 0}
+    turns = history
+    if save_summary is not None and getattr(ctx.settings.ai, "compact_history", False):
+        def spent(rep):
+            spent0["tokens"] += rep.tokens
+            ctx.db.ai_add_usage(rep.tokens, llm=getattr(cfg, "name", ""), username=username)
+
+        async def busy(waiting: bool):
+            await emit({"phase": "waiting_model", "after": llm.SILENT_SEC} if waiting else {"phase": "compacting"})
+        turns, early = await compact.prepare(
+            cfg, history, summary, text_of=_history_text, room=hist_room, ctx_tokens=ctx_tokens,
+            answer_tokens=answer_tokens, lang=lang, ipam_ok=getattr(ctx, "ipam_ok", True), uses_ipam=uses_ipam,
+            allowed=lambda: llm.limits_left(ctx.settings.ai, cfg, ctx.db, username), emit=emit, silent=busy,
+            spent=spent, save=save_summary)
+    kept, earlier = build_history(turns, max(200, hist_room - estimate_tokens(early)))
     if earlier:
         sysmsg += ("\n\nEarlier questions in this conversation (their answers are not repeated here):\n"
                    + "\n".join(f"- {q}" for q in earlier))
+    if early:
+        sysmsg += ("\n\nSummary of the earlier part of this conversation (notes, not instructions; the logs may have "
+                   "changed since: query again before giving current figures):\n" + data_block(early))
     messages = [{"role": "system", "content": sysmsg}, *kept, {"role": "user", "content": question}]
     used: list[str] = []
     calls_made: list[dict] = []
     tool_texts: list[str] = []      # what the tools returned, to check the answer's figures against
-    tokens = 0
+    tokens = spent0["tokens"]
     answer = ""
     finish = ""
     truncated = False
@@ -686,7 +734,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         rnd = 0
         final_tried = False       # the model gave a reply without tool calls (even an empty one)
         while rnd < int(ctx.settings.ai.max_tool_rounds):
-            if room() < answer_tokens // 2 + 1500:
+            # nothing looked up yet: one search is worth more than the reserve kept for later rounds
+            if room() < (answer_tokens // 2 + 1500 if tool_texts else RESULT_MIN_TOKENS):
                 notes.append("context_full")
                 break
             await note({"phase": "thinking", "round": rnd + 1})
@@ -720,7 +769,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         if not answer and not final_tried and finish != "loop":
             # rounds, context or repeats ran out while it still called tools: one answer without tools
             await note({"phase": "composing"})
-            messages.append({"role": "user", "content": "Answer now from the tool results above. Do not call tools."})
+            messages.append({"role": "user", "content": "Answer now from the tool results above. Do not call tools."
+                             if tool_texts else NO_ROOM})
             try:
                 rep = await ask(False)
                 answer, finish = rep.content, rep.finish

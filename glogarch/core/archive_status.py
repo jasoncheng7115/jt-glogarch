@@ -96,6 +96,38 @@ def coverage_gaps(spans, min_seconds: int = GAP_MIN_SECONDS) -> list[tuple[datet
     return gaps
 
 
+class GapWatch:
+    """Notices holes in the archive that were not there before.
+
+    The first look after a start only remembers what is there (one summary line), so an upgrade does
+    not report years of old holes as new. A hole that shrinks is not a new one."""
+
+    def __init__(self, days: int = 30):
+        self.days = days
+        self._known: dict[str, list[tuple[datetime, datetime]]] | None = None
+
+    def look(self, db, now: datetime | None = None) -> list[tuple[str, datetime, datetime]]:
+        """(server, from, to) of each new hole of an hour or more in the last `days` days."""
+        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        since = now - timedelta(days=self.days)
+        spans: dict[str, list] = {}
+        # two forms of the same time are stored (with and without a trailing Z): the date is enough here
+        for r in db.conn.execute("SELECT server_name, time_from, time_to FROM archives "
+                                 "WHERE status = 'completed' AND time_to >= ?", (since.strftime("%Y-%m-%d"),)):
+            spans.setdefault(r[0] or "", []).append((_ts(r[1]), _ts(r[2])))
+        found = {name: coverage_gaps(s) for name, s in spans.items()}
+        known, self._known = self._known, found
+        if known is None:
+            log.info("Archive coverage", days=self.days, servers=len(found), gaps=sum(map(len, found.values())))
+            return []
+        new = [(name, a, b) for name, gaps in found.items() if name in known for a, b in gaps
+               if not any(ka <= a and b <= kb for ka, kb in known[name])]
+        for name, a, b in new:
+            log.warning("New archive gap: no archive covers this time", server=name or "-",
+                        time_from=_iso(a), time_to=_iso(b), hours=round((b - a).total_seconds() / 3600, 1))
+        return new
+
+
 def _short(text) -> str | None:
     if not text:
         return None

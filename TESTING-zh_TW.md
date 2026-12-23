@@ -49,7 +49,7 @@ bash scripts/release-check.sh        # ALL PASS 即可出貨
 |---|---|---|---|
 | 1 | `test_audit.py` | 28 | 稽核解析器（帳號解碼、分類、敏感判定、噪音過濾、syslog/JSON 解析、process_raw_entry）、設定預設/自訂/YAML/缺欄位/無區段、DB 寫入/列表/統計、token 解析、獨立稽核保留期限清理、清理 fallback、通知事件 |
 | 2 | `test_sanitize.py` | 10 | 密碼/Token/URL/JSON/Basic Auth/Bearer 脫敏、截斷、無誤殺 |
-| 3 | `test_local_admin.py` | 9 | SHA256 hash、帳號必須 `localadmin`、Graylog 拒絕不 fallback、Graylog 離線有/無 hash、向下相容 |
+| 3 | `test_local_admin.py` | 9 | 舊版雜湊（SHA256）仍可使用、帳號必須 `localadmin`、Graylog 拒絕不 fallback、Graylog 離線有/無 hash、向下相容 |
 | 4 | `test_upgrade_script.py` | 9 | upgrade.sh 存在 + 5 步驟、root 檢查、版本顯示、README 引用、systemd 預設=Yes、git clone sudo、retention_days 遷移、op_audit retention_days 預設值 |
 | 5 | `test_repo_structure.py` | 8 | pyproject.toml 在根目錄、無 src/ 目錄、deploy 檔案、README/CHANGELOG/CONFIG 存在、版號同步、github/glogarch 與 source 一致 |
 | 6 | `test_bulk_import.py` | 7 | 保留欄位剝除、deflector alias、stream 改寫、marker 欄位、dedup id/none |
@@ -64,7 +64,7 @@ bash scripts/release-check.sh        # ALL PASS 即可出貨
 | 15 | `test_config.py` | 4 | 預設值、搜尋路徑 `/etc/jt-glogarch/`、檔案載入、WebConfig localadmin |
 | 16 | `test_upgrade.py` | 4 | 舊 DB 自動升級、舊 config 向下相容、歸檔升級後保留、DB 備份有效性 |
 | 17 | `test_api_error_handling.py` | 4 | Graylog API 401/502/連線失敗的錯誤處理（/api/index-sets 與 /api/streams） |
-| 18 | `test_cli_commands.py` | 3 | 16 個指令全註冊、hash-password help、root 警告邏輯 |
+| 18 | `test_cli_commands.py` | 4 | 16 個指令全註冊、hash-password help、root 警告邏輯 |
 | 19 | `test_cleanup_race.py` | 3 | 寬限常數 = 600 秒、新檔跳過、舊檔不跳過 |
 | 20 | `test_storage_ownership.py` | 3 | root chown 修復、非 root 報錯、限定 base_path 以下 |
 | 21 | `test_health_endpoint.py` | 2 | 回應結構（status/version/checks/issues）、公開路徑（免認證） |
@@ -584,6 +584,11 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
       [9]：在同一毫秒灌入 10,500 筆、API 匯出記下溢出、OS Direct 重跑恰好補回 500 筆。
       `tests/test_overflow_holes.py` 釘住 `covered_ranges()` 的洞，以及**兩條**重複資料刪除規則
       都看得到它。*通知給的補救方法過去會被該小時自己的 API 封存重複資料刪除掉。*
+- [ ] **e2e 等的是寫入索引真的切換，不是等固定秒數。** Graylog 接受輪替要求時就回 204；別名切換之前，
+      資料仍在寫入中的索引，OpenSearch Direct 會照設計略過它，步驟 [9] 看到的就是「+0」。這一步也會等
+      10,500 筆全部索引完成，失敗時會印出匯出本身的輸出。
+- [ ] **執行關卡的指令碼要回傳關卡的結束碼。** `cmd; echo "exit=$?"` 不論 `cmd` 結果如何都回傳 0，
+      結尾要寫成 `rc=$?; echo "exit=$rc"; exit $rc`。
 - [ ] **溢出通知寫出未讀取的筆數** —— 「（該毫秒共 N 筆：已保留 10,000，未讀取 K）」。
       `test_truncation_record_carries_the_count`。
 - [ ] **升級會新增 `archives.overflow_ms`** —— `upgrade-compat-test.sh`（自動遷移；
@@ -748,6 +753,11 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
       （.83 無法連線）：2026-11-21 ALL PASS。
 - [ ] **手機寬度（1.34）**：`UI_URL=https://<host>:8990 UI_USER=... UI_PASS=... python3 scripts/ui-phone-width-check.py`
       以 390 px 開啟每一頁，必須顯示 ALL PASS（頁面不能比螢幕寬；寬表格在自己的框內捲動）。
+- [ ] **每一頁、每個頁籤與對話框（1.46.3）**：`UI_URL=... UI_USER=... UI_PASS=... UI_OUT=<目錄> python3 scripts/ui-sweep.py
+      語言 佈景 寬度 1`，en / zh-TW / ja、淺色與深色、1440 與 390 px 各跑一次。它用原始碼的 css/js 畫出線上站台的頁面，
+      擋下所有寫入要求，列出被截斷的文字、超出卡片的文字、貼在一起的區塊與對比不足，並儲存每個畫面的截圖。
+      截圖必須打開來看：只看清單會漏掉沒對齊的列與不恰當的用字。對正式站台一次只跑一個。
+      新增頁面、頁籤或對話框時，要在指令碼的 `V` 清單加一筆。
       `tests/test_phone_layout.py` 確保手機規則位於 `refine.css` 最後。1.18.0 到 1.33 手機版面是壞的
       （選單文字變成直排、頁面寬 600–990 px）。
 
@@ -816,6 +826,41 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
       決定是否限定字詞範圍，並從拒絕訊息學到上限。實機：log3/log4 讀到 2,048（它們的 opensearch.yml），
       一般 OpenSearch 讀到 1,024。
 - [ ] 頁面在約 1436 px 與 390 px、兩種主題、三種語言：沒有版面溢出、沒有頁面錯誤。
+
+### 叢集維運：送出的記錄在搜尋裡找不到（v1.43.0）
+
+觀察輸入只讀取計數與搜尋。測試連接埠開在 jt-glogarch 主機上。
+
+- [ ] `tests/test_arrival.py`：記錄停在哪一步，就有對應的答案（輸入啟動失敗/停止/啟動中、無法解讀、被 OpenSearch
+      拒收、TCP 沒有行尾、空內容、等待處理、暫停、被規則丟棄、積壓、其他送出端、找不到）；時間不對時會說明是時區
+      還是時鐘；繁忙的輸入上，已存入的記錄不會蓋掉另一筆遺失的記錄；搜尋範圍包含未來時間，並指定欄位；格式判斷
+      （syslog 3164/5424、GELF、CEF、JSON、NetFlow、IPFIX、Beats、TLS、HTTP、Big5 文字）；測試連接埠能收 UDP 與
+      TCP，拒絕 1024 以下的連接埠與同時開第二個，最多保留 50 個封包、每個 4,096 位元組，關閉後會清除；每種結果在
+      en / zh-TW / ja 都有文字。
+- [ ] 實機，只能用測試用的 Graylog（會建立並刪除三個輸入）：
+      `GL_URL=… GL_PASS=… python3 scripts/e2e-arrival-test.py` 印出 `RESULT: ALL PASS`。計數或這個功能有變更時，
+      每個支援的 Graylog 版本都要執行。
+- [ ] `ui-sim-test.py`：頁面列出輸入、觀察全部輸入、開啟並關閉測試連接埠。
+- [ ] 以深淺兩種佈景、三種語言與 390 px 寬度看頁面：五個步驟、結論、最近的記錄、封包。
+
+### 叢集維運：被拒收訊息的原文與送出者（v1.44.0）
+
+代理程式在 Graylog 主機上只讀取封包，不做任何變更。設定 `jt_failures` 會寫入 Graylog，所以實機測試只能用測試用的
+Graylog。
+
+- [ ] `tests/test_ops_capture.py`：核心篩選器（以小型直譯器執行）只讓輸入連接埠通過，SSH、Graylog API、
+      OpenSearch 與 MongoDB 一律不通過；UDP、TCP 串流、IPv4 分割封包、IPv6、壓縮與分段的 GELF 都能組回；比對結果
+      區分「欄位與值」或「只有值」；記憶體不超過上限；安裝碼只能用一次，時間到就失效；token 以雜湊儲存；憑證指紋與
+      openssl 算出的相同；安裝指令碼通過 `bash -n`；每 24 小時最多 1,000 筆或 10 MB；複本只帶 `jt_failure_*` 欄位、
+      以自己的編號確認、不會送第二次；只能用智慧問答的帳號會被拒絕；每段文字在 en / zh-TW / ja 都有。
+- [ ] 實機，在測試用的 Graylog 主機上以 root 執行：
+      `sudo JT_URL=… JT_USER=… JT_PASS=… JT_SERVER=… GL_URL=… GL_PASS=… python3 scripts/e2e-capture-test.py`
+      印出 `RESULT: ALL PASS`（UDP、TCP、分割封包、gzip 與分段 GELF 各一筆被拒收的訊息：找到、重新送入、可搜尋）。
+- [ ] 在有 systemd 的測試主機執行頁面產生的安裝指令：服務使用專屬帳號，只有 `CAP_NET_RAW`；同一行指令第二次會被
+      拒絕；`uninstall.sh` 執行後不留下檔案、服務或帳號。
+- [ ] 啟用 TLS 的輸入或 Beats 輸入會列為無法讀取；由管線規則產生的值會列在「代理程式沒有找到的值」。
+- [ ] `ui-sim-test.py`：會顯示安裝指令，並能收合。
+- [ ] 沒有安裝代理程式的站台：只顯示安裝按鈕，不會多送請求到 Graylog。
 
 ### 告警管理：批次管理 Graylog 事件定義與通知方式（v1.17.0）
 
@@ -1174,10 +1219,17 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 
 **自動化**
 
-- [ ] `tests/test_security_sigma.py`（66 項）：每種支援形式的轉換（OR 裡的 NOT 仍是 NOT、`|re` 的錨定、字面的 `\*` 與 `<>=` 會跳脫）（相等比對用片語、清單、`all`、startswith 萬用字元、contains／
+- [ ] `tests/test_sigma_regex.py`（v1.45.0）：`|re` 的 PCRE 轉成意義相同的 Lucene 運算式（以相同文字與 Python 的結果比對）：
+      `\d \w \s`、非貪婪量詞、`(?i)`、`^a|b$`、空的選項；只有在 Lucene 才是運算子的字元會跳脫；預查、`\b`、反向參照與獨佔量詞
+      會拒絕；對 OpenSearch 來說太大的運算式會拒絕（OpenSearch 不會回報錯誤，只會找不到任何訊息）
+- [ ] 把整個 SigmaHQ 套組轉換後的查詢送到**測試**叢集 OpenSearch 的 `_validate/query?explain=true`（欄位都要有 mapping）：沒有無效的查詢，
+      也沒有 `MatchNoDocsQuery`。改動 `sigma.py` 或 `sigma_regex.py` 後要重做；同一條規則會轉出不同查詢時，要提高 `CONVERTER`
+- [ ] 升級後若 `CONVERTER` 不同，已儲存的規則會重新轉換一次：不會因此停用或啟用任何規則，現在會被拒絕的規則保留原本的查詢
+      （`tests/test_sigma_library.py`）
+- [ ] `tests/test_security_sigma.py`：每種支援形式的轉換（OR 裡的 NOT 仍是 NOT、`|re` 的錨定、字面的 `\*` 與 `<>=` 會跳脫）（相等比對用片語、清單、`all`、startswith 萬用字元、contains／
       endswith／開頭萬用字元轉為正規表示式、Lucene 跳脫、字面的 `\*`、null／exists、數值比較、`re`、關鍵字、對應表清單、and／not、
       `1 of`、`all of them`、括號、條件清單）；`message` 以片語查詢、`short_message` 對應到 `message`，該欄位不接受正規表示式；欄位對應；
-      16 種拒絕情況各有原因（base64、cidr、正規表示式旗標、彙總、near、不存在的選取條件、沒有符合的選取條件、括號未閉合、關鍵字內的萬用字元、
+      16 種拒絕情況各有原因（expand、fieldref、不能同時使用的修飾詞、正規表示式的預查、彙總、near、不存在的選取條件、沒有符合的選取條件、括號未閉合、關鍵字內的萬用字元、
       非數值的 gt、空的選取條件、沒有 condition、沒有標題、沒有 detection、兩份文件、YAML 錯誤）與大小上限；等級、id 與 ATT&CK 標籤；
       偵測引擎（依群組、門檻、空群組、失敗的規則會記錄、全域排除）；資料庫中的規則與結果；通知使用規則標題與技術；API（預覽、新增、啟用、
       上限、欄位對應重新轉換、測試、刪除、稽核）；規則開出的事件顯示標題與技術；頁面會跳脫規則內容（node）；三種語言字串。
@@ -1351,6 +1403,40 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 - [ ] `tests/test_security_ui_strip.py`（5）：狀態列有五個有標籤的項目且沒有「·」分隔符號，執行備註會跳脫，時區分開顯示，未處理高等級事件大於 0 時為紅色且可點選；點數字會篩選成未處理、高等級、24 小時；Sigma 規則與 SigmaHQ 規則庫是兩個分頁（tablist、aria-controls、會記住、方向鍵）且從規則庫加入規則會切到規則分頁；沒有文字再說規則卡片在「上方」；「啟用」欄是一行的開關。
 - [ ] /security 約 1436 px 與 390 px、兩種主題、zh-TW、en、ja：狀態列是一排有標籤的項目，動作按鈕在右側（任何一行的開頭都不出現分隔線，約 1150 px 換行時也一樣；手機寬度為兩欄）；點未處理高等級事件的數字會顯示篩選成未處理、高等級、最近 24 小時的事件清單。
 - [ ] /security → Sigma 規則：兩個分頁顯示各自的數量；切換時一次只顯示一張卡片；重新整理後維持原分頁；左右鍵、Home、End 可切換分頁；標題列的按鈕（欄位對應、新增規則、下載設定、立即檢查）照常可用；約 1150 px 與 1436 px 時「啟用」文字與「測試」按鈕都不換行。
+
+### 設定同時被別人改過（v1.45.0）
+
+自動化：`tests/test_settings_rev.py`（新增的設定表單若沒有納入，也會失敗）。
+
+- [ ] 用兩個瀏覽器、兩個帳號開同一份設定。第一個先儲存，第二個改了內容再儲存：對話框會寫出第一個帳號與時間，此時尚未儲存
+- [ ] 選「取消」：畫面上輸入的內容還在，存下的設定仍是第一個帳號的
+- [ ] 選「用我的內容取代」：完成儲存，操作記錄中有 `settings_overwritten`
+- [ ] 同一個瀏覽器連續儲存兩次不會詢問；儲存另一份設定不會詢問
+- [ ] AI 設定：面板開著時新增一張 LLM 卡片，等一個回答結束（狀態會重新載入）再儲存：沒有別人改過就不會詢問
+
+### 智慧問答：回答的後續操作與值班交接（v1.45.0）
+
+- [ ] `tests/test_ai_followup.py`：封鎖清單不含自己的網路與內部位址、只收回答裡有的值、四種格式；比較時兩端時間一起往前移、先前時段沒有訊息時不下結論；傳送只到勾選的管道；別人的回答一律 404；交接只讀自己的對話、每個問題都在、拿掉對話裡沒有的數字、寫到一半不儲存、jt-ipam 的內容不交給外部 LLM
+- [ ] 實機：回答下方按「更多操作」，四個按鈕都能開啟對話框；沒有可用項目時說明原因，不出現空白清單
+- [ ] 封鎖清單：四種格式各存一次並打開檔案；FortiGate 檔案貼進測試用防火牆的 CLI，只建立位址物件與群組
+- [ ] 已存搜尋：未登入 Graylog 時先要求登入；建立後按「在 Graylog 開啟」，查詢、串流、時間範圍與回答相同
+- [ ] 傳送給同事：收到的文字與預覽相同，備註在問題之前；有案件時附連結
+- [ ] 比較：對一個分組查詢比較前一週，數字與 Graylog 用同一時段查到的相同
+- [ ] 值班交接：產生期間關閉視窗，完成後仍出現在對話清單；同時再按一次會說明已在產生
+
+### 沒有輸入資訊的訊息，以及小上下文的追問（v1.45.0）
+- [ ] `tests/test_aggregate_by_input.py`：依 `gl2_source_input` 分組而被 Graylog 拒絕的統計會再查一次（總數改依 `source`，
+  分組則加上 `_exists_:gl2_source_input` 並註明），其他錯誤照常回報，也沒有任何程式自行送出這種查詢。
+- [ ] 實機：在索引放幾筆沒有 `gl2_source_input` 的訊息（Bulk 匯入後就是這樣），請智慧問答統計筆數，再與前一天比較：
+  有數字，沒有 HTTP 400。
+- [ ] `tests/test_ai_compact.py::test_a_small_context_still_searches_for_a_follow_up`（16,000 與 32,000 Token）與
+  `::test_the_newest_pair_is_kept_whatever_the_room`。
+
+### 智慧問答：壓縮較長的對話（v1.45.0）
+
+- [ ] `tests/test_ai_compact.py`：預設關閉；放得下的對話不會多送要求；最新的幾輪保持原文；下一個問題不會再摘要一次；對話裡沒有的數字會被拿掉；失敗、額度用完或按停止時不存任何東西；jt-ipam 資料不會外流；要求次數有上限；舊資料庫會補上欄位。
+- [ ] 實機，開啟設定，對話超過模型長度的四分之一：先顯示「正在摘要對話的前段」再顯示回答；對話中的標示線可點開看摘要；詢問前段的發現能答出來；下一個問題不再摘要；重新載入後標示線仍在。淺色與深色、手機寬度、三種語言都要看。
+- [ ] 關閉設定：同一段對話不會多送要求；先前沒有存過摘要時，不顯示標示線。
 
 ### 調查案件：從智慧問答保存的附件（v1.38.2）
 
@@ -1691,4 +1777,48 @@ docker run --rm -t zaproxy/zaproxy zap-baseline.py -t https://<host>:8990
 嚴格 CSP、HSTS、`X-Frame-Options: DENY`、`nosniff`、Referrer/Permissions-Policy、COOP/COEP，
 以及 `HttpOnly; SameSite=Strict; Secure` cookie——因此 ZAP 最常見的標頭/cookie findings 已先擋掉。
 
+`scripts/zap-scan.sh` 會先刪除先前的報告；ZAP 沒有寫出報告，或報告不是這個網站的，就算失敗。
+
 每次掃描報告存到 `zap/<YYYY-MM-DD>/`（JSON ＋摘要）。**不要 commit 到 GitHub**（含掃描目標主機）——`zap/` 已在 gitignore。
+
+### 每一頁使用者看到與點到的東西（v1.45.1）
+
+- [ ] 叢集維運：開啟時停在「總覽」並列出項目；五個分頁各自只顯示自己的內容，網址的 `#` 會跟著變；`/cluster-ops#refused` 直接開到該分頁；總覽的按鈕會帶到對應的分頁（`scripts/ui-sim-test.py`、`tests/test_cluster_ops.py`）。
+- [ ] 叢集維運：在「找不到記錄」觀察進行中，切到其他分頁再切回來，觀察沒有中斷。
+- [ ] `scripts/ui-sim-test.py`：在 15 個頁面實際點擊每個看得到的下拉清單，必須打開（用程式設定值不算）；清單圓點不超出外框、同一列的欄位與按鈕等高、所有 `num` 數字欄靠右。
+- [ ] 叢集維運 → 測試連接埠：按鈕與旁邊的欄位一樣高。
+- [ ] 叢集維運 → 各索引集的欄位數：索引上限是該索引自己的設定（`GET <prefix>_deflector/_settings/index.mapping.total_fields.limit?include_defaults=true`），不是搜尋的上限；沒有 OpenSearch 連線的伺服器顯示「讀不到」（`tests/test_clause_limit.py`）。
+- [ ] 叢集維運 → 已在索引集固定的欄位顯示「已固定」，沒有固定按鈕（`tests/test_cluster_ops.py`）。
+- [ ] 封包擷取進行中、下拉清單已打開：下一次自動更新後仍維持打開。
+
+### 叢集維運：效能分析（v1.46.0）
+
+- [ ] `tests/test_ops_perf.py`：每條規則都有該成立與不該成立的數字、每項診斷都有三種語言、瓶頸是最後一個堆滿的階段、計數器歸零、缺少的指標、趨勢的缺口（中斷要留缺口，改變間隔則不留）、保留天數、設定、Graylog 沒有回應時的量測、以真正的函式送通知。
+- [ ] `tests/test_chart_extremes.py`：趨勢圖只有 1 點、全部為 0、極大值、有缺口、7 天。
+- [ ] `scripts/ui-sim-test.py`：打開「效能分析」，按「立即量測」後六個階段都有數字，每個階段點了都會展開細節，趨勢圖有畫出來，PDF 可以下載。
+- [ ] **在拋棄式 Graylog 做負載測試，不可在正式環境**：（A）限制 OpenSearch 的 CPU 或磁碟並持續送記錄：瓶頸要指向 OpenSearch/Output Buffer，不是後面跟著堆滿的 Process Buffer。（B）只留一個處理執行緒並加上很慢的管線：瓶頸要指向 Process Buffer，並指出花時間的步驟是管線。
+- [ ] 節點自己的 API 位址連不到時，CPU、記憶體與磁碟顯示「讀不到」，頁面其他部分仍正常。
+- [ ] AI 說明：在智慧問答開啟，只使用頁面上的數字，指出的瓶頸與頁面相同。
+- [ ] PDF 每一頁都要讀過。
+- [ ] 在設定關閉效能量測後不再取樣，頁面會說明。
+- [ ] `tests/test_perf_cluster_metrics.py`：Graylog 會漏掉來不及回應的節點，所以要分批查詢並重問缺少的節點；很少執行的慢速查詢不算原因；個別項目出現在頁面、PDF 與提供給模型的資料中。
+- [ ] `tests/test_ops_perf.py`：只有「Journal 丟棄了還沒處理的記錄」這個項目可以出現「遺失」；兩個診斷項目不得共用同一個參數名稱表示不同的意思。
+- [ ] 在有 100 個以上 Extractor 的站台按「立即量測」：每個節點都要列出「個別的 Extractor 與 Lookup Table」。測試環境的 Extractor 太少，測不出這個問題。
+- [ ] `tests/test_reports.py`：PDF 折線圖中單獨的一個數值會畫成點。
+- [ ] 頁面的 JS 檔之間沒有重複的函式名稱（`tests/test_static_sweeps.py::test_no_page_function_is_defined_twice`）：這些檔案共用同一個範圍，後面的會無聲地蓋掉前面的。
+- [ ] `scripts/ui-sim-test.py`：用滑鼠實際點擊資安事件的「確認」、「結案」、「重新開啟」，每次都送出對應的狀態，清單也跟著更新。
+- [ ] `scripts/ui-sim-test.py`：報表編輯表單中並排的欄位，在兩種內容模式、有無「時間範圍」欄位、三種語言下都對齊。
+- [ ] `scripts/ui-sim-test.py`：每一頁並排的控制項高度一致、分頁列沒有捲軸、表格不超出卡片。
+- [ ] `scripts/ui-sim-test.py`：兩種主題下，把游標移到每個看得見的按鈕上，文字對比至少 3:1。
+
+### 登入安全與系統記錄（v1.47.0）
+
+- [ ] `tests/test_login_security.py`：雜湊有加鹽；舊版雜湊仍可登入，成功後才改存；設定檔無法寫入時仍可登入；損毀的雜湊一律拒絕。
+- [ ] `tests/test_login_security.py`：失敗五次會暫停該帳號，暫停會自行結束且最長 5 分鐘，其他位址與帳號不受影響，Graylog 無法連線時不計入。
+- [ ] `tests/test_login_security.py`：未知的輸入名稱不會出現在稽核記錄與系統記錄；已知帳號會記錄。
+- [ ] `tests/test_login_security.py`：一個事件一行、非終端機不輸出顏色碼、錯誤追蹤不含區域變數、任何記錄都沒有密碼或權杖。
+- [ ] `tests/test_login_security.py`：只回報新的歸檔缺口，啟動時已存在的只統計一次。
+- [ ] 升級：`config.yaml` 內是舊版的 `localadmin` 雜湊時，升級後登入、重新啟動、再登入。
+- [ ] 實機：以 `localadmin` 輸入六次錯誤密碼，三種語言、兩種主題都顯示暫停與秒數；暫停結束後正確密碼可登入。
+- [ ] 實機：`journalctl -u jt-glogarch` 有啟動版本與登入記錄，沒有顏色碼。
+- [ ] `scripts/ui-sim-test.py`：登入失敗過多的暫停畫面，三種語言都顯示等待秒數。

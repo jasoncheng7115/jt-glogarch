@@ -263,6 +263,7 @@ function _slPkgParts(id) {
 function slSettingsForm() {
     const d = _sl.data || {settings: {}, packages: []};
     const s = d.settings;
+    revUse('sigmalib');
     const el = document.getElementById('sl-form');
     const sw = (id, on, label) => `<label class="tgl-switch sec-set-sw"><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}>`
         + `<span class="tgl-track" aria-hidden="true"></span><span class="tgl-label">${esc(label)}</span></label>`;

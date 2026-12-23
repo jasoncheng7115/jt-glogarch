@@ -114,7 +114,7 @@ th {
     letter-spacing: 0.02em;
 }
 th:hover { color: var(--text); }
-th.sort-asc, th.sort-desc { color: var(--accent); }
+th.sort-asc, th.sort-desc { color: var(--accent-text); }
 th.no-sort, th.no-sort:hover { cursor: default; color: var(--text-muted); }
 td { padding: 9px 14px; border-bottom-color: var(--line); font-size: 0.93em; }
 th { border-bottom-color: var(--border); }
@@ -150,6 +150,9 @@ td.u147 { font-size: 0.88em; white-space: nowrap; }
 }
 :root .btn-primary { background: var(--accent); border: 1px solid var(--accent); color: #fff; box-shadow: var(--shadow-xs); }
 :root .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+/* dark: the lighter hover and the light green are too pale behind white text */
+[data-theme="dark"] .btn-primary:not(:disabled):hover { background: #6057e6; border-color: #6057e6; }
+[data-theme="dark"] .btn-success, [data-theme="dark"] .btn-success:hover, :root[data-theme="dark"] td .btn-success:hover { background: #23784f; border-color: #23784f; color: #fff; }
 :root .btn-secondary, [data-theme="light"] .btn-secondary {
     background: var(--card-bg);
     border: 1px solid var(--border-strong);
@@ -161,8 +164,8 @@ td.u147 { font-size: 0.88em; white-space: nowrap; }
     border-color: var(--border-strong);
     color: var(--text);
 }
-:root .btn-danger { background: var(--danger); border: 1px solid var(--danger); color: #fff; }
-:root .btn-danger:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
+:root .btn-danger { background: var(--danger-solid); border: 1px solid var(--danger-solid); color: #fff; }
+:root .btn-danger:hover { background: var(--danger-solid-hover); border-color: var(--danger-solid-hover); }
 :root .btn-sm { height: var(--h-control-sm); padding: 0 10px; font-size: 0.84em; gap: 4px; }
 :root .btn-primary svg, :root .btn-secondary svg, :root .btn-danger svg { width: 15px; height: 15px; flex: none; }
 :root .btn-sm svg { width: 14px; height: 14px; }
@@ -172,7 +175,7 @@ td.u147 { font-size: 0.88em; white-space: nowrap; }
 :root td .btn-primary { background: var(--tint-accent); border-color: transparent; color: var(--accent-text); box-shadow: none; }
 :root td .btn-primary:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
 :root td .btn-danger { background: var(--tint-danger); border-color: transparent; color: var(--danger-text); }
-:root td .btn-danger:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+:root td .btn-danger:hover { background: var(--danger-solid); border-color: var(--danger-solid); color: #fff; }
 
 :root td .btn-success { background: var(--tint-success); border-color: transparent; color: var(--success-text); box-shadow: none; }
 :root td .btn-success:hover { background: var(--success); border-color: var(--success); color: #fff; }
@@ -208,8 +211,11 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 0.8
 .form-group input, .form-group select, .form-group textarea { background-color: var(--field-bg); }
 .form-group label { margin-bottom: 5px; font-size: 0.88em; font-weight: 500; }
 .form-group input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-.form-group select { height: var(--h-control); }
+.filter-item input, .form-group select { height: var(--h-control); }
 .custom-select-trigger { min-height: var(--h-control); padding: 6px 12px; }
+/* one line inside the box: a second line does not fit the control height */
+.custom-select-trigger > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.custom-select-trigger > .arrow { flex: none; }
 .custom-select-trigger:hover { border-color: var(--accent); }
 .custom-select-trigger .arrow { flex: none; display: inline-flex; width: 16px; height: 16px; margin-left: 10px; color: var(--text-muted); transition: transform 0.15s, color 0.15s; }
 .custom-select-trigger .arrow svg { width: 100%; height: 100%; }
@@ -251,7 +257,7 @@ select:not(.custom-done) {
 .custom-select[data-for="log-lines"] { width: 110px; }
 .custom-select[data-for="settings-export-mode"], .custom-select[data-for="settings-imp-proto"] { width: 260px; }
 .custom-select[data-for="alog-action"] { width: 150px; flex: none; }
-.audit-filters .custom-select { width: 120px; flex: none; }
+.audit-filters .custom-select { width: auto; min-width: 120px; max-width: 220px; flex: none; }
 .audit-filters .custom-select-trigger { min-height: 34px; padding: 0 10px; font-size: 0.85em; }
 .lang-switcher .custom-select { width: 100%; }
 .lang-switcher .custom-select-trigger { height: 34px; min-height: 34px; padding: 0 10px; font-size: 0.85em; }
@@ -280,6 +286,20 @@ select:not(.custom-done) {
     font-weight: 600;
 }
 .arch-tab svg { width: 16px; height: 16px; }
+
+/* ---- Even spacing and heights -------------------------------------------- */
+/* a help paragraph never touches the table, box or field under it */
+p.text-muted.fs-085:not(:last-child), .modal-card > p.u028 { margin-bottom: 10px; }
+/* controls side by side share one height, whatever their font makes of them */
+.form-group .custom-select-trigger, .sec-form .custom-select-trigger, .sec-set-f .custom-select-trigger,
+.filter-item .custom-select-trigger { height: var(--h-control); }
+:root .secret-field input:not([type="checkbox"]) { height: var(--h-control); padding-right: 42px; }   /* the eye never covers the text */
+/* the buttons that close a dialog: right-aligned, the main one last */
+.modal-card :is(.u047, .u048, .u110) { flex-direction: row-reverse; justify-content: flex-start; align-items: center; flex-wrap: wrap; }
+.confirm-modal-card .btn-row { flex-direction: row-reverse; }
+#schedules-table td:last-child { white-space: nowrap; }
+.sec-inc-table th[data-i18n="sec_th_severity"] { text-align: center; }
+.cov-chip.cov-warn { color: var(--warning); }
 
 /* ---- Dialogs ------------------------------------------------------------- */
 .modal-overlay, .confirm-modal-overlay { background: var(--scrim); backdrop-filter: blur(2px); }
@@ -495,6 +515,21 @@ input.dp-native { display: none !important; }
 .sec-filter-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 button.sec-det-name { display: block; font-weight: 600; color: var(--text); }
 
+/* the task list is the widest table of all: it scrolls in its own box, never the page */
+.jobs-wrap { overflow-x: auto; }
+.jobs-wrap #jobs-table { margin: 0; }
+.rec-total { color: var(--text-muted); }
+#jobs-table .rec-total { display: block; font-size: 0.92em; }
+#jobs-table .job-badge { white-space: nowrap; }
+#jobs-table td:nth-child(2) { min-width: 104px; word-break: keep-all; }
+#jobs-table td:nth-child(4) { white-space: nowrap; }
+#schedules-table .u051 { flex-wrap: nowrap; }
+#schedules-table .sched-name { white-space: nowrap; }
+#schedules-table th, #schedules-table td { padding-left: 9px; padding-right: 9px; }
+.id-head-r .ai-gl-label { font-size: 0.85em; }
+.id-head + .text-muted { margin-top: 8px; }
+.modal-card .dlg-end { display: flex; justify-content: flex-end; margin-top: 15px; }
+
 @media (max-width: 768px) {
     .sidebar-user { justify-content: center; width: 34px; align-self: center; }
     .sidebar-username { display: none; }
@@ -512,16 +547,31 @@ button.sec-det-name { display: block; font-weight: 600; color: var(--text); }
     .card { padding: 14px; }
 
     /* a wide table scrolls inside its card instead of widening the page */
-    .content table:not(.is-hidden) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .sl-filters input[type="search"], .sl-filters .custom-select { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+    .sec-form { grid-template-columns: minmax(0, 1fr); }
+    .content table:not(.is-hidden) { display: block; position: relative; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
     /* tab rows scroll sideways */
-    .arch-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+    .arch-tabs { overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; scrollbar-width: none; }
     .arch-tabs::-webkit-scrollbar { display: none; }
     .arch-tab { flex: none; }
 
     /* filter and tool bars wrap */
     .u054, .al-bar, .al-bar-left, .al-bar-right, .pk-toolbar, .filters { flex-wrap: wrap; }
     .audit-filters input[type="datetime-local"] { width: 100%; flex: 1 1 100%; }
+    .filter-actions, .content .u056 { flex-wrap: wrap; }
+    .filter-actions button, .content .u056 button, .content .u056 > span { white-space: nowrap; }
+    .al-bar-right > span:empty, .al-batch-sel > span:empty { display: none; }   /* an empty message still takes the gap */
+    .content table .row-actions { flex-wrap: nowrap; }
+    .content table td:last-child:has(> button) { white-space: nowrap; }
+    .al-chg-res { min-width: 150px; }
+    .nf-link-group .form-hint, .nf-link-group .u028 { margin-top: 6px; }
+    .stat-card { padding-bottom: 50px; } .stat-card .sparkline-svg { height: 32px; }
+    .content .u059 { grid-template-columns: repeat(2, minmax(0, 1fr)); }              /* audit counters: 4 in a row stood their names up */
+    .content .u058 { flex-wrap: wrap; } .content .u058 > span:nth-child(2) { order: 3; flex: 1 1 100%; text-align: center; }   /* archive timeline: dates, then totals */
+    .content .os-src, .content .u075, .host-label { white-space: nowrap; }
+    .content .host-label svg { flex: none; width: 13px; height: 13px; }
+    #dash-cards .card-sub { position: relative; z-index: 1; }
     .form-group { min-width: 0; }
     .content .custom-select { max-width: 100%; }
 
@@ -533,3 +583,11 @@ button.sec-det-name { display: block; font-weight: 600; color: var(--text); }
     .ai-calls { max-width: 100%; }
     .ai-acct:not(.hidden) { margin-left: 0; margin-right: 0; }
 }
+
+/* small text on the tinted box and tag of the export page */
+:root .u107 .form-hint { color: var(--text-label); }
+[data-theme="light"] .os-index-tag { color: #8a4700; }
+/* pack viewer: the close button stays on the title's line, a long title wraps inside its own space */
+:root .pk-v-head.modal-head-x { flex-wrap: nowrap; padding-right: 0; }
+:root .pk-v-head.modal-head-x > h3 { min-width: 0; }
+:root .pk-v-head.modal-head-x > #pk-v-rev, :root .pk-v-head.modal-head-x > .modal-x { flex: none; }

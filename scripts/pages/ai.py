@@ -532,6 +532,12 @@ def outputs():
     blocks += ('<div class="outcards">' + "".join(f'<div class="outcard"><h3>{h}</h3><p>{b}</p>{bigshot(n, h)}</div>'
                                                   for n, h, b in items if n not in wide) + '</div>')
     extra = ticks([
+        t("<b>More actions</b>: a block list of the outside addresses an answer names (FortiGate, pfSense/OPNsense, text or CSV; a file only, nothing is sent to a firewall), a Graylog saved search, the conclusion sent to colleagues, and the same search compared with the day, week or four weeks before.",
+          "<b>更多操作</b>：把回答提到的外部位址存成封鎖清單（FortiGate、pfSense/OPNsense、純文字或 CSV，只產生檔案，不會連線到防火牆）、存成 Graylog 已存搜尋、把結論傳送給同事，或與前一天、前一週、四週前比較。",
+          "<b>その他の操作</b>：回答に出てきた外部アドレスのブロックリスト（FortiGate、pfSense/OPNsense、テキスト、CSV。ファイルを作るだけで、ファイアウォールには送りません）、Graylog の保存済み検索、結論の同僚への送信、前日・前週・4 週間前との比較。"),
+        t("<b>Shift handover</b>: one summary of your own conversations of the last 8 to 72 hours.",
+          "<b>值班交接</b>：把自己最近 8 至 72 小時的對話整理成一份交接。",
+          "<b>引き継ぎ</b>：自分の直近 8〜72 時間の会話を 1 つにまとめます。"),
         t("<b>Download as Markdown</b>: the whole conversation, with the lookups.", "<b>下載為 Markdown</b>：整段對話，含查詢清單。",
           "<b>Markdown でダウンロード</b>：問い合わせを含む会話全体。"),
         t("<b>Copy</b> an answer, a code block or a table.", "可<b>複製</b>答案、程式碼區塊或表格。", "回答、コードブロック、表を<b>コピー</b>できます。"),

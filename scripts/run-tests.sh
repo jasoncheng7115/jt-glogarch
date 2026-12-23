@@ -93,6 +93,14 @@ fi
 # Vendored mcp_graylog must be the published upstream version, unmodified
 # (checked for a newer version on every change). A network
 # failure only warns; a newer upstream or an edited copy refuses the release.
+# The version check also runs after the tests (its text goes into the results file); first here, so that
+# a hardcoded version is found in a second and not after half an hour of tests.
+if ! ./scripts/check-version.sh >/dev/null 2>&1; then
+    ./scripts/check-version.sh | head -20
+    echo "❌ VERSION CHECK FAILED — refusing to release."
+    exit 1
+fi
+
 MCPG_RC=0
 MCPG_OUT=$(python3 scripts/check-mcp-graylog.py 2>&1) || MCPG_RC=$?
 echo "$MCPG_OUT"

@@ -624,7 +624,14 @@ _MSG = {
         "ops_src_unknown": "Sender: could not be determined from the messages that did get in",
         "ops_src_value": "Rejected value: {value}",
         "ops_src_setter": "Typed {ftype} by values from: {who}",
+        "ops_cap_title": "⚠️ Graylog refused messages from {ip}",
+        "ops_cap_body": "Server {server}: the capture agent on {host} found messages that were not stored.",
+        "ops_cap_line": "- Sender {ip}, input port {port}: field {field} is typed {ftype}, value {value}",
+        "ops_cap_more": "- {n} more",
         "ops_conf_certain": "same value seen", "ops_conf_likely": "likely",
+        "ops_perf_title": "⚠️ Graylog bottleneck: {what}",
+        "ops_perf_body": "Server {server}: this has lasted since {since}.",
+        "ops_perf_do": "What to do: {text}",
         "ops_digest_title": "Graylog write failures on {day}",
         "ops_digest_body": "Server {server}: {n} message(s) were not stored on {day}.",
         "ops_digest_field": "{field} ({ftype}): {n}",
@@ -758,7 +765,14 @@ _MSG = {
         "ops_src_unknown": "送來的來源：從已寫入的訊息判斷不出來",
         "ops_src_value": "被拒收的值：{value}",
         "ops_src_setter": "型別 {ftype} 是由這些來源的值決定：{who}",
+        "ops_cap_title": "⚠️ Graylog 拒收了 {ip} 送來的訊息",
+        "ops_cap_body": "伺服器 {server}：{host} 上的擷取代理程式找到沒有寫進去的訊息。",
+        "ops_cap_line": "- 送出者 {ip}，輸入連接埠 {port}：欄位 {field} 是 {ftype} 型別，值為 {value}",
+        "ops_cap_more": "- 另有 {n} 筆",
         "ops_conf_certain": "看到相同的值", "ops_conf_likely": "高度可能",
+        "ops_perf_title": "⚠️ Graylog 效能瓶頸：{what}",
+        "ops_perf_body": "伺服器 {server}：從 {since} 持續到現在。",
+        "ops_perf_do": "建議：{text}",
         "ops_digest_title": "Graylog {day} 的寫入失敗",
         "ops_digest_body": "伺服器 {server}：{day} 共有 {n} 則訊息沒有寫進去。",
         "ops_digest_field": "{field}（{ftype}）：{n} 則",
@@ -894,7 +908,14 @@ _MSG = {
         "ops_src_unknown": "送信元：保存されたメッセージからは特定できません",
         "ops_src_value": "拒否された値：{value}",
         "ops_src_setter": "{ftype} 型を決めた値の送信元：{who}",
+        "ops_cap_title": "⚠️ Graylog が {ip} からのメッセージを拒否しました",
+        "ops_cap_body": "サーバー {server}：{host} のキャプチャーエージェントが、保存されなかったメッセージを見つけました。",
+        "ops_cap_line": "- 送信元 {ip}、入力ポート {port}：フィールド {field} は {ftype} 型、値は {value}",
+        "ops_cap_more": "- ほか {n} 件",
         "ops_conf_certain": "同じ値を確認", "ops_conf_likely": "可能性が高い",
+        "ops_perf_title": "⚠️ Graylog のボトルネック：{what}",
+        "ops_perf_body": "サーバー {server}：{since} から続いています。",
+        "ops_perf_do": "推奨事項：{text}",
         "ops_digest_title": "Graylog {day} の書き込み失敗",
         "ops_digest_body": "サーバー {server}：{day} に {n} 件のメッセージが保存されませんでした。",
         "ops_digest_field": "{field}（{ftype}）：{n} 件",
@@ -1388,10 +1409,27 @@ async def notify_ops_sources(server: str, r: dict, fresh: list, count: int):
     if r.get("setters"):
         lines.append(_t("ops_src_setter", ftype=_plain(ftype, 20),
                         who=", ".join(_ops_who(s) for s in r["setters"][:3])))
-    url = _link("/cluster-ops")
+    url = _link("/cluster-ops#refused")
     if url:
         lines.append(url)
     return await send_notification(NotifyEvent.ERROR, _t("ops_src_title", field=_plain(field, 60)),
+                                   "\n".join(lines), rich=True)
+
+
+async def notify_ops_caught(server: str, rows: list[dict]):
+    """Graylog Ops (1.44): an agent found refused messages of a sender not reported before. The text of
+    the message stays on the page: only the field, its value and the sender are sent."""
+    lines = [_t("ops_cap_body", server=server, host=_plain(rows[0]["host"], 60))]
+    for r in rows[:5]:
+        lines.append(_t("ops_cap_line", ip=_plain(r["src"], 45), port=r["port"], field=_plain(r["field"], 60),
+                        ftype=_plain(r["ftype"], 20), value=_plain(r["value"], 80)))
+    if len(rows) > 5:
+        lines.append(_t("ops_cap_more", n=len(rows) - 5))
+    url = _link("/cluster-ops#refused")
+    if url:
+        lines.append(url)
+    ips = list(dict.fromkeys(r["src"] for r in rows))
+    return await send_notification(NotifyEvent.ERROR, _t("ops_cap_title", ip=_plain(", ".join(ips[:3]), 120)),
                                    "\n".join(lines), rich=True)
 
 
@@ -1409,7 +1447,29 @@ async def notify_ops_digest(server: str, day: str, rows: list[dict]):
         else:
             lines.append("- " + _t("ops_digest_kind_" + (r.get("kind") if r.get("kind") in
                                    ("field_limit", "node_unavailable") else "other"), n=r["count"]))
-    url = _link("/cluster-ops")
+    url = _link("/cluster-ops#refused")
     if url:
         lines.append(url)
     return await send_notification(NotifyEvent.ERROR, _t("ops_digest_title", day=day), "\n".join(lines), rich=True)
+
+
+async def notify_ops_perf(server: str, findings: list[dict]):
+    """Performance analysis (1.46): bottlenecks that have lasted longer than the set time."""
+    from glogarch.clusterops import perf_text as X
+    lang = get_settings().notify.language
+    lang = lang if lang in X.LANGS else "en"
+    lines, first = [], ""
+    since = min(float(f.get("since") or datetime.now().timestamp()) for f in findings)
+    lines.append(_t("ops_perf_body", server=server, since=datetime.fromtimestamp(since).strftime("%m-%d %H:%M")))
+    for f in findings[:5]:
+        d = X.describe(f, lang)
+        head = _plain(d["title"], 200)
+        first = first or head
+        lines.append(f"\n{head}" + (f" — {_plain(f['host'], 80)}" if f.get("host") else ""))
+        lines += ["- " + _plain(x, 300) for x in d["evidence"][:3]]
+        if d["advice"]:
+            lines.append(_t("ops_perf_do", text=_plain(d["advice"][0], 400)))
+    url = _link("/cluster-ops#perf")
+    if url:
+        lines.append("\n" + url)
+    return await send_notification(NotifyEvent.ERROR, _t("ops_perf_title", what=first), "\n".join(lines), rich=True)

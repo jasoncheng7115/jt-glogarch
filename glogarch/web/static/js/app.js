@@ -2,8 +2,42 @@
 
 const API = '/api';
 
-async function fetchJSON(url, opts) {
-    const resp = await fetch(url, opts);
+// Which revision of each settings form this page was filled from (1.45, web/settings_rev.py). `seen` is
+// the newest one read; `form` is set by a form that keeps what was typed while newer data arrives.
+const _rev = {seen: {}, form: {}};
+function revUse(form) { if (_rev.seen[form]) _rev.form[form] = _rev.seen[form]; }
+
+function _revSend(url, opts, overwrite) {
+    if (!opts || !opts.method || opts.method === 'GET' || !String(url).startsWith(API + '/')) return opts;
+    const now = Object.entries({..._rev.seen, ..._rev.form});
+    if (!now.length) return opts;
+    const headers = {...(opts.headers || {}), 'X-JT-Rev': now.map(([k, v]) => `${k}=${v}`).join(',')};
+    if (overwrite) headers['X-JT-Overwrite'] = overwrite;
+    return {...opts, headers};
+}
+
+function _revRead(resp, saved) {
+    const h = resp.headers && resp.headers.get('X-JT-Rev');
+    if (!h) return;
+    h.split(',').forEach(p => {
+        const i = p.indexOf('=');
+        const k = p.slice(0, i);
+        _rev.seen[k] = p.slice(i + 1);
+        if (saved && _rev.form[k]) _rev.form[k] = _rev.seen[k];
+    });
+}
+
+// Someone saved the same settings after this form was opened: replace theirs, or keep it.
+function _revAsk(c) {
+    const who = c.user && c.at ? t('rev_who').replace('{u}', esc(c.user)).replace('{t}', esc(formatDT(c.at))) : t('rev_changed');
+    return new Promise(done => showChoice(`${icon('warning')} ${t('rev_title')}`, `${who}<br><br>${t('rev_ask')}`, [
+        {label: t('rev_overwrite'), cls: 'btn-danger', cb: () => done(true)},
+        {label: t('btn_cancel'), cls: 'btn-secondary', cb: () => done(false)},
+    ]));
+}
+
+async function fetchJSON(url, opts, overwrite) {
+    const resp = await fetch(url, _revSend(url, opts, overwrite));
     if (resp.status === 401) {
         document.cookie = 'session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
         window.location.href = '/login';
@@ -11,6 +45,10 @@ async function fetchJSON(url, opts) {
     }
     try {
         const data = await resp.json();
+        if (resp.status === 409 && data.conflict && !overwrite) {
+            return await _revAsk(data.conflict) ? fetchJSON(url, opts, data.conflict.form) : {error: t('rev_kept')};
+        }
+        if (resp.ok) _revRead(resp, !!(opts && opts.method && opts.method !== 'GET'));
         if (!resp.ok && !data.error) {
             data.error = data.error || `HTTP ${resp.status}: ${resp.statusText}`;
         }
@@ -103,6 +141,13 @@ function showReportFingerprint(arg) {
 }
 
 /** Escape HTML to prevent XSS */
+// A row of tabs scrolls sideways on a narrow screen: bring the chosen one into the row's view
+function tabIntoView(sel) {
+    const b = document.querySelector(`${sel} .arch-tab.active`), row = b && b.parentElement;
+    if (!row || row.scrollWidth <= row.clientWidth) return;
+    row.scrollLeft += b.getBoundingClientRect().left - row.getBoundingClientRect().left - 24;
+}
+
 function esc(s) {
     if (!s) return '';
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -146,12 +191,20 @@ function _unitFor(jobType) {
     if (jobType === 'alerting') return t('unit_definitions');
     return t('unit_records'); // export, import, default
 }
+// the stored job type is an English word; the lists show it in the page's language
+function jobTypeName(v) {
+    const k = {export: 'sched_type_export', cleanup: 'sched_type_cleanup', verify: 'sched_type_verify',
+        report_cleanup: 'sched_type_report_cleanup', import: 'job_type_import', report: 'job_type_report',
+        alerting: 'job_type_alerting'}[v];
+    return k ? t(k) : (v || '');
+}
+
 function formatRecords(done, total, jobType) {
     const d = formatNumber(done);
     const u = jobType ? ` <span class="u024">${_unitFor(jobType)}</span>` : '';
-    if (!total) return `${d}${u}`;
-    const t_ = formatNumber(total);
-    return `<span class="u149"><strong>${d}</strong> <span class="u027">of</span> <span class="u028">${t_}</span>${u}</span>`;
+    // the total only says something while it differs from what was done
+    if (!total || total === done) return `<span class="u149"><strong>${d}</strong>${u}</span>`;
+    return `<span class="u149"><strong>${d}</strong> <span class="rec-total">/ ${formatNumber(total)}${u}</span></span>`;
 }
 
 function formatDT(iso) {
@@ -166,6 +219,13 @@ function formatDT(iso) {
     const tzH = pad(Math.floor(Math.abs(tz) / 60));
     const tzM = pad(Math.abs(tz) % 60);
     return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${tzSign}${tzH}:${tzM}`;
+}
+
+// A date and time on two lines, for tables with several time columns. The text (sorting, copying) is formatDT's.
+function formatDT2(iso) {
+    if (!iso) return '-';
+    const [d, ...tm] = formatDT(iso).split(' ');
+    return `<span class="dt2"><span>${esc(d)}</span> <span>${esc(tm.join(' '))}</span></span>`;
 }
 
 // Coarse "time left" for a running job, from the rate it has actually averaged.
@@ -558,7 +618,7 @@ async function loadRecentJobs() {
             return `
             <tr class="${isDim ? 'job-row-dim' : ''}">
                 <td title="${j.id}">${j.id.substring(0, 8)}</td>
-                <td>${j.job_type} ${badges}</td>
+                <td>${esc(jobTypeName(j.job_type))} ${badges}</td>
                 <td>${statusBadge(j.status, j.error_message)}</td>
                 <td>${j.progress_pct.toFixed(0)}%</td>
                 <td class="u147">${isDim ? '<span class="u024">' + t('job_no_new_data') + '</span>' : formatRecords(j.messages_done, j.messages_total, j.job_type)}</td>
@@ -1412,8 +1472,8 @@ async function loadArchiveTimeline() {
         el.innerHTML = `
         <div class="u057">
             <div class="u089">${icon('clock')} ${t('archive_timeline')} <span class="u029">(${totalDays} ${t('export_days')})</span></div>
-            <div class="u079" id="tl-tooltip">${t('tl_drag_hint')}</div>
             <button class="u148" id="tl-clear" data-act="clearTimelineSelection">${t('tl_clear')}</button>
+            <div class="u079" id="tl-tooltip">${t('tl_drag_hint')}</div>
         </div>
         <div class="u136">
             <svg class="u152" id="tl-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
@@ -2697,7 +2757,7 @@ async function loadAppAudit(page) {
     const tb = document.querySelector('#alog-table tbody');
     if (tb) {
         tb.innerHTML = (d.items || []).map(r => `<tr>
-            <td>${esc(formatDT(r.timestamp))}</td>
+            <td class="u-nowrap">${esc(formatDT(r.timestamp))}</td>
             <td>${esc(r.username || '')}</td>
             <td>${esc(r.ip_address || '')}</td>
             <td><span class="alog-op">${esc(r.action || '')}</span></td>
@@ -2799,7 +2859,7 @@ async function loadExportIndexSets() {
             const filtered = data.items.filter(s =>
                 !SYSTEM_INDEX_PREFIXES.some(p => s.index_prefix.startsWith(p))
             );
-            sel.innerHTML = '<option value="">-- All (default) --</option>' +
+            sel.innerHTML = `<option value="" data-i18n-opt="opt_all_default">${esc(t('opt_all_default'))}</option>` +
                 filtered.map(s =>
                     `<option value="${s.id}" data-prefix="${esc(s.index_prefix)}">${esc(s.title)} (${esc(s.index_prefix)})</option>`
                 ).join('');
@@ -2826,7 +2886,7 @@ async function loadSchedIndexSets() {
             const filtered = data.items.filter(s =>
                 !SYSTEM_INDEX_PREFIXES.some(p => s.index_prefix.startsWith(p))
             );
-            sel.innerHTML = '<option value="">-- All (default) --</option>' +
+            sel.innerHTML = `<option value="" data-i18n-opt="opt_all_default">${esc(t('opt_all_default'))}</option>` +
                 filtered.map(s =>
                     `<option value="${s.id}" data-prefix="${esc(s.index_prefix)}">${esc(s.title)} (${esc(s.index_prefix)})</option>`
                 ).join('');
@@ -3341,7 +3401,7 @@ async function loadJobs() {
 
         return `<tr class="${j.status === 'completed' && j.messages_done === 0 ? 'job-row-dim' : ''}">
             <td title="${j.id}">${j.id.substring(0, 8)}</td>
-            <td>${j.job_type} ${srcHtml}</td>
+            <td>${esc(jobTypeName(j.job_type))} ${srcHtml}</td>
             <td>${statusBadge(j.status)}${jobPausedLabel(j) ? `<div class="job-paused" title="${esc(jobNote(j.current_detail))}">⏸ ${esc(jobPausedLabel(j))}</div>` : ''}</td>
             <td class="u149">
                 <div class="progress-bar u155">
@@ -3350,8 +3410,8 @@ async function loadJobs() {
                 ${j.current_detail && j.status === 'running' ? `<div class="u074" title="${esc(jobNote(j.current_detail))}">${esc(jobNote(j.current_detail))}</div>` : ''}
             </td>
             <td class="u147">${recordsHtml}</td>
-            <td class="u-nowrap">${formatDT(j.started_at)}</td>
-            <td class="u-nowrap">${formatDT(j.completed_at)}</td>
+            <td class="u-nowrap">${formatDT2(j.started_at)}</td>
+            <td class="u-nowrap">${formatDT2(j.completed_at)}</td>
             <td class="u-nowrap">${elapsedWithEta(j)}</td>
             <td data-style="color:${j.status === 'failed' || (j.error_message || '').indexOf('Compliance violation') !== -1 || (j.error_message || '').indexOf('Interrupted') !== -1 ? 'var(--danger)' : (j.error_message || '').indexOf('Skipped') !== -1 ? 'var(--text-muted)' : 'var(--text-muted)'};font-size:0.85em;max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${esc(jobNote(j.error_message))}"><div class="job-note">${coverageChip(j)}${esc(jobNote(j.error_message))}</div></td>
             <td>${cancelBtn}${retryBtn}</td>
@@ -3413,7 +3473,7 @@ async function cancelJob(jobId) {
         return;
     }
     const rows = [
-        [t('th_type'), esc(j.job_type || '') + (j.source ? ' · ' + esc(j.source) : '')],
+        [t('th_type'), esc(jobTypeName(j.job_type)) + (j.source ? ' · ' + esc(j.source) : '')],
         [t('th_status'), esc(jobStatusText(j.status))],
         [t('th_progress'), `${Number(j.progress_pct || 0).toFixed(0)}%`],
         [t('th_messages'), formatRecords(j.messages_done, j.messages_total, j.job_type)],
@@ -3592,18 +3652,18 @@ async function loadSchedules() {
             </div>`;
         }
         return `<tr>
-            <td>${esc(s.name)}</td>
-            <td>${esc(s.job_type)}</td>
+            <td class="sched-name">${esc(s.name)}</td>
+            <td>${esc(jobTypeName(s.job_type))}</td>
             <td title="${esc(s.cron_expr)}"><span class="cron-human">${esc(cronHuman(s.cron_expr))}</span> <code class="u030 cron-raw">${esc(s.cron_expr)}</code></td>
             <td>${modeHtml}</td>
             <td>${configHtml}</td>
             <td>${s.enabled ? '<span class="status-completed">' + t('yes') + '</span>' : '<span class="status-failed">' + t('no') + '</span>'}</td>
-            <td>${formatDT(s.last_run_at)}${runningHtml}</td>
+            <td>${formatDT2(s.last_run_at)}${runningHtml}</td>
             <td>${s.running_since
                     ? `<span class="status-running" title="${t('sched_running_hint')}">${icon('refresh', 14)} ${t('sched_running_since').replace('{since}', esc(formatDT(s.running_since))).replace('{elapsed}', esc(formatElapsed(s.running_since)))}</span>`
-                    : (s.enabled ? formatDT(s.next_run_at) : '<span class="u022">-</span>')}</td>
+                    : (s.enabled ? formatDT2(s.next_run_at) : '<span class="u022">-</span>')}</td>
             <td><div class="u051">
-                <button class="btn-sm btn-primary" data-act="editSchedule" data-arg="${esc(s.name)}">${icon('shield')} ${t('btn_edit')}</button>
+                <button class="btn-sm btn-primary" data-act="editSchedule" data-arg="${esc(s.name)}">${icon('edit')} ${t('btn_edit')}</button>
                 ${(s.job_type === 'export' || s.job_type === 'cleanup' || s.job_type === 'verify') && !anyRunningExport ? `<button class="btn-sm btn-success" data-act="runScheduleNow" data-arg="${esc(s.name)}" title="${t('btn_run_now')}">${icon('play')} ${t('btn_run_now')}</button>` : ''}
                 <button class="btn-sm ${s.enabled ? 'btn-secondary' : 'btn-primary'}" data-act="toggleSchedule" data-args='["${esc(s.name)}",${!s.enabled}]'>${s.enabled ? icon('pause') + ' ' + t('btn_disable') : icon('play') + ' ' + t('btn_enable')}</button>
                 ${s.name.startsWith('auto-') ? '' : `<button class="btn-sm btn-danger" data-act="deleteSchedule" data-arg="${esc(s.name)}">${icon('trash')}</button>`}
@@ -3797,7 +3857,7 @@ async function editSchedule(name) {
     if (titleEl) {
         titleEl.removeAttribute('data-i18n');
         titleEl.removeAttribute('data-icon');
-        titleEl.innerHTML = `${icon('shield')} ${t('btn_edit')}: ${esc(name)}`;
+        titleEl.innerHTML = `${icon('edit')} ${t('btn_edit')}: ${esc(name)}`;
     }
 
     // Populate fields
@@ -4408,7 +4468,7 @@ function showConfirm(title, message, onConfirm) {
     document.getElementById('confirm-message').innerHTML = message;
     const btnRow = document.getElementById('confirm-buttons');
     if (onConfirm) {
-        btnRow.innerHTML = `<button class="btn-danger" data-act="doConfirm">${icon('shield')} ${t('btn_confirm')}</button>
+        btnRow.innerHTML = `<button class="btn-danger" data-act="doConfirm">${icon('check')} ${t('btn_confirm')}</button>
             <button class="btn-secondary" data-act="closeConfirm">${icon('close', 15)} ${t('btn_cancel')}</button>`;
     } else {
         btnRow.innerHTML = `<button class="btn-primary" data-act="closeConfirm">${icon('check', 15)} ${esc(t('btn_ok'))}</button>`;
@@ -5154,7 +5214,7 @@ function renderServersTable(data) {
         const osCell = s.has_opensearch ? t('settings_yes') : t('settings_no');
         const defCell = isDef
             ? `<span class="u020">${t('settings_is_default')}</span>`
-            : `<button class="btn-sm btn-secondary" data-act="setDefaultServer" data-arg="${esc(s.name)}">${icon('shield', 14)} ${t('settings_make_default')}</button>`;
+            : `<button class="btn-sm btn-secondary" data-act="setDefaultServer" data-arg="${esc(s.name)}">${icon('check', 14)} ${t('settings_make_default')}</button>`;
         return `<tr>
             <td>${esc(s.name)}</td>
             <td>${esc(s.url)}</td>
@@ -5164,7 +5224,7 @@ function renderServersTable(data) {
             <td>
                 <button class="btn-sm btn-secondary" data-act="testGraylogServer" data-arg="${esc(s.name)}">${icon('refresh', 14)} ${t('btn_test_connection')}</button>
                 <button class="btn-sm btn-secondary" data-act="flushServer" data-arg="${esc(s.name)}" title="${esc(t('flush_target_hint'))}">${icon('refresh', 14)} ${t('flush_server')}</button>
-                <button class="btn-sm btn-secondary" data-act="openServerModal" data-arg="${esc(s.name)}" data-icon-btn>${icon('lock', 14)} ${t('btn_edit')}</button>
+                <button class="btn-sm btn-secondary" data-act="openServerModal" data-arg="${esc(s.name)}" data-icon-btn>${icon('edit', 14)} ${t('btn_edit')}</button>
                 <button class="btn-sm btn-danger" data-act="deleteServer" data-arg="${esc(s.name)}">${icon('trash', 14)} ${t('btn_delete')}</button>
             </td>
         </tr>`;
@@ -6355,11 +6415,12 @@ async function openReportModal(name) {
         <div class="text-muted fs-08 mt3" data-i18n="reports_mode_hint">${t('reports_mode_hint')}</div></div>
       <div class="form-group" id="rp-usedbtime-g"><label class="inline-check"><input type="checkbox" id="rp-usedbtime" ${cfg.use_dashboard_time!==false?'checked':''} data-act-change="reportToggleDbTime" data-act-self> ${t('reports_f_usedbtime')}</label>
         <div class="text-muted fs-08 mt3">${t('reports_usedbtime_hint')}</div></div>
-      <div class="u037">
+      <div class="rp-row">
         <div class="form-group flex1${cfg.use_dashboard_time!==false?' hidden':''}" id="rp-hours-g"><label>${t('reports_f_hours')}</label><input type="text" id="rp-hours" value="${esc(String(Math.round((cfg.time_range_seconds||86400)/3600)))}" placeholder="24"></div>
-        <div class="form-group flex1"><label>${t('reports_f_searchwait')}</label><input type="text" id="rp-searchwait" value="${esc(String(cfg.search_wait_seconds||300))}" placeholder="300"><small class="form-hint">${t('reports_f_searchwait_hint')}</small></div>
+        <div class="form-group flex1"><label>${t('reports_f_searchwait')}</label><input type="text" id="rp-searchwait" value="${esc(String(cfg.search_wait_seconds||300))}" placeholder="300"></div>
         <div class="form-group flex1" id="rp-maxw-g"><label>${t('reports_f_maxw')}</label>${_mwSelect}</div>
       </div>
+      <div class="text-muted fs-08 mt3 mb8">${t('reports_f_searchwait_hint')}</div>
       <div id="rp-rebuild-opts">
         <div class="rp-grid3">
           <div class="form-group"><label>${t('reports_f_msgrows')}</label><input type="text" id="rp-msgrows" value="${esc(String(cfg.message_rows!==undefined?cfg.message_rows:20))}" placeholder="20"></div>

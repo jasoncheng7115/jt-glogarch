@@ -3611,8 +3611,8 @@ async def save_admin_password(request: Request):
     if pw and len(pw) < 8:
         return JSONResponse({"error": "Password must be at least 8 characters"}, status_code=400)
     settings = _settings(request)
-    import hashlib
-    h = hashlib.sha256(pw.encode()).hexdigest() if pw else ""
+    from glogarch.web.passwords import hash_password
+    h = await asyncio.to_thread(hash_password, pw) if pw else ""
     settings.web.localadmin_password_hash = h
     from glogarch.core.config_writer import update_config
     update_config(_config_path(request),
@@ -3776,8 +3776,8 @@ async def setup_admin_password(request: Request):
     if len(pw) < 8:
         return JSONResponse({"error": "Password must be at least 8 characters"}, status_code=400)
     settings = _settings(request)
-    import hashlib
-    h = hashlib.sha256(pw.encode()).hexdigest()
+    from glogarch.web.passwords import hash_password
+    h = await asyncio.to_thread(hash_password, pw)
     settings.web.localadmin_password_hash = h
     from glogarch.core.config_writer import update_config
     update_config(_config_path(request),
@@ -4077,6 +4077,7 @@ def report_download(request: Request, hist_id: int):
         return JSONResponse({"error": "Not found"}, status_code=404)
     if not p.is_file():
         return JSONResponse({"error": "File missing"}, status_code=404)
+    _audit(request, "report_downloaded", f"report={rec.get('report_name')} file={rec.get('filename') or p.name}")
     # Force download (no inline rendering).
     return FileResponse(str(p), media_type="application/pdf",
                         filename=rec.get("filename") or p.name,

@@ -67,6 +67,29 @@ else
     OS_USER="$GL_USER"; OS_PASS="$GL_PASS"
 fi
 
+# The concrete index new messages are written to.
+write_index() {
+    curl -s -m10 -u "$OS_USER:$OS_PASS" "$OS_URL/_alias/graylog_deflector" \
+        | python3 -c 'import sys,json;print(next(iter(json.load(sys.stdin)),""))' 2>/dev/null
+}
+
+# Graylog answers 204 when it ACCEPTS the cycle; on a busy host the alias moves later. Exporting
+# before that finds the data still in the write index, which OpenSearch Direct skips by design.
+cycle_and_wait() {
+    local before now i
+    before="$(write_index)"
+    curl -s -u "$GL_USER:$GL_PASS" -H "X-Requested-By: cli" -X POST \
+        "$GL_URL/api/cluster/deflector/cycle" -o /dev/null -w '  cycle -> http %{http_code}\n'
+    for i in $(seq 0 119); do
+        now="$(write_index)"
+        if [ -n "$now" ] && [ "$now" != "$before" ]; then
+            echo "  write index moved $before -> $now after ${i}s"; return 0
+        fi
+        sleep 1
+    done
+    echo "FAIL: the write index is still ${before:-unknown} 120s after the cycle"; FAIL=1
+}
+
 mkcfg() {   # $1=name  $2=archdir  $3=export_mode
     cat > "$W/cfg_$1.yaml" <<YAML
 servers:
@@ -106,8 +129,7 @@ echo "  1h message count after seed: $seeded"
 # Cycle the deflector so the active write index seals → becomes OS-exportable
 # (OpenSearch-direct export always skips the current active write index).
 echo "  cycling deflector so the seed index seals..."
-curl -s -u "$GL_USER:$GL_PASS" -H "X-Requested-By: cli" -X POST \
-    "$GL_URL/api/cluster/deflector/cycle" -o /dev/null -w '  cycle -> http %{http_code}\n'
+cycle_and_wait
 echo "  waiting 15s for index ranges to recompute..."; sleep 15
 
 echo "=== [1] Graylog API-mode archive ==="
@@ -494,9 +516,15 @@ if buf:
     s.sendall(buf)
 s.close(); print("  seeded 10,500 messages into", ts)
 PYEOF
-echo "  waiting 25s for Graylog to index the burst..."; sleep 25
-curl -s -u "$GL_USER:$GL_PASS" -H "X-Requested-By: cli" -X POST \
-    "$GL_URL/api/cluster/deflector/cycle" -o /dev/null -w '  cycle -> http %{http_code}\n'
+# The whole burst must be indexed BEFORE the cycle, or the late part lands in the new write index.
+for i in $(seq 1 60); do
+    ov_n="$(curl -s -m10 -u "$OS_USER:$OS_PASS" "$OS_URL/graylog_*/_count?q=source:e2e-overflow" \
+        | python3 -c 'import sys,json;print(json.load(sys.stdin).get("count",0))' 2>/dev/null || echo 0)"
+    [ "${ov_n:-0}" -ge 10500 ] && break; sleep 2
+done
+echo "  burst indexed: ${ov_n:-0} of 10500 after about $((i*2))s"
+[ "${ov_n:-0}" -ge 10500 ] || { echo "FAIL: the burst was not fully indexed"; FAIL=1; }
+cycle_and_wait
 echo "  waiting 15s for index ranges to recompute..."; sleep 15
 cat > "$W9/cfg.yaml" <<YAML
 servers:
@@ -529,7 +557,9 @@ else
     echo "FAIL: no overflow recorded — did the burst land in one millisecond? ($(echo "$api_out" | tail -2))"; FAIL=1
 fi
 
-$P9 export --mode opensearch --from "$OV_FROM" --to "$OV_TO" --no-resume >/dev/null 2>&1
+sed -i 's/^log_level: .*/log_level: INFO/' "$W9/cfg.yaml"
+$P9 export --mode opensearch --from "$OV_FROM" --to "$OV_TO" --no-resume >"$W9/os.log" 2>&1
+os_rc=$?
 os_n="$(sum9)"
 added=$(( os_n - api_n ))
 echo "  OpenSearch Direct re-run added $added records to that hour (expect 500 — the missing millisecond only)"
@@ -537,6 +567,9 @@ if [ "$added" = "500" ]; then
     echo "  PASS: the hole let OS Direct fetch exactly the unread records of that hour, nothing already archived"
 else
     echo "FAIL: expected +500 in the hour, got +$added (0 = de-duplicated away; ~10,000 = the hour was re-fetched)"; FAIL=1
+    echo "  OpenSearch Direct exit code $os_rc, its output:"; tail -60 "$W9/os.log" | cut -c1-400 | sed 's/^/    /'
+    curl -s -u "$OS_USER:$OS_PASS" "$OS_URL/_cat/indices/graylog_*?h=index,docs.count,status" | sed 's/^/    /'
+    curl -s -u "$OS_USER:$OS_PASS" "$OS_URL/_alias/graylog_deflector" | cut -c1-200 | sed 's/^/    /'; echo
 fi
 
 echo ""

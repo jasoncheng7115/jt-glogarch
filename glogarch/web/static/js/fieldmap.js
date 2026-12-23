@@ -27,6 +27,7 @@ function fmValue(key) {
 function fmPanelHtml() {
     const v = fmView();
     if (!v) return '';
+    if (!_fm.form) revUse('fieldmap');
     const changed = Object.keys(v.stored || {}).length;
     const groups = FM_GROUPS.map(g => {
         const rows = (v.groups[g] || []).map(k => {
