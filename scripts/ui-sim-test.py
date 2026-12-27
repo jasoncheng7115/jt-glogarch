@@ -891,6 +891,285 @@ async def main():
             check("Graylog Ops: the performance report is a PDF", False, str(e)[:150])
         check("no JS errors in the Graylog Ops panel", len(errs) == n10, "; ".join(errs[n10:])[:200])
 
+        # correlation rules, versions, backtest and observe mode (1.49). The query matches nothing: this may
+        # run against a site's own Graylog. The rule is deleted at the end.
+        n11 = len(errs)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        await pg.click('#sec-tabs .arch-tab[data-arg=corr]')
+        await pg.click('[data-act=corrDescribe]')          # 1.54: no draft is asked for, the site may have no LLM
+        check("correlation: the description panel opens", await _until(pg, "() => !!document.getElementById('cd-go')"))
+        await pg.click('.cd-ex .al-chip >> nth=1')
+        check("correlation: an example fills the description",
+              await pg.evaluate("() => document.getElementById('cd-text').value === t('cd_ex2')"))
+        await pg.click('#cd-panel [data-act=corrClose]')
+        await pg.click('[data-act=corrExamples]')
+        check("correlation: the examples are listed",
+              await _until(pg, "() => document.querySelectorAll('.corr-tp [data-act=corrUseExample]').length >= 3"))
+        await pg.click('.corr-tp [data-act=corrUseExample] >> nth=0')
+        title = "ui-sim correlation rule"
+        await pg.fill('#corr-title', title)
+        for i in range(await pg.locator('.corr-card [data-k=query]').count()):
+            await pg.fill(f'.corr-card [data-k=query] >> nth={i}', f"source:ui-sim-nothing-{i}")
+        await pg.click('[data-act=corrView][data-arg=yaml]')
+        check("correlation: the form and the YAML are the same rule",
+              await _until(pg, "() => (document.getElementById('corr-yaml') || {value: ''}).value.includes('ui-sim-nothing-1')"))
+        await pg.click('[data-act=corrView][data-arg=form]')
+        await _until(pg, "() => !!document.getElementById('corr-title')")
+        row = f"[...document.querySelectorAll('#sec-k-tbody .corr-name')].find(b => b.textContent === '{title}')"
+        rid = ""
+        try:
+            await pg.click('[data-act=corrSave]')
+            check("correlation: a saved rule is in the list", await _until(pg, f"() => !!{row}"))
+            det = await pg.evaluate(f"() => {row}.closest('tr').querySelector('[data-act=btOpen]').dataset.args")
+            rid = json.loads(det)[0].split(":")[1]
+            check("correlation: a new rule is disabled and in observe mode",
+                  await pg.evaluate(f"() => {{ const r = {row}.closest('tr'); return !r.querySelector('.tgl-switch input').checked"
+                                    " && !!r.querySelector('.rule-mode-obs'); }"))
+            small = await pg.evaluate(f"() => [...{row}.closest('tr').querySelectorAll('.sec-ic')].map(b => b.getBoundingClientRect())"
+                                      ".filter((r, i, a) => r.width < 24 || (i && r.left < a[i - 1].right)).length")
+            check("correlation: the row's buttons are wide enough and do not overlap", small == 0)
+            await pg.get_by_role("button", name=title, exact=True).click()
+            await _until(pg, "() => (document.getElementById('corr-title') || {value: ''}).value === '" + title + "'")
+            await pg.fill('#corr-window', '95')
+            await pg.click('[data-act=corrSave]')
+            await _until(pg, "() => document.getElementById('corr-form').classList.contains('hidden')")
+            await pg.get_by_role("button", name=title, exact=True).click()
+            check("correlation: a change makes version 2",
+                  await _until(pg, "() => document.querySelectorAll('.corr-ver').length === 2"))
+            await pg.click('[data-act=corrDiff]')
+            check("correlation: the difference between two versions is shown",
+                  await _until(pg, "() => !!document.querySelector('.corr-diff:not(.hidden) .df-add')", timeout=5000))
+            await pg.click('#corr-form [data-act=corrClose]')
+            await pg.click(f"[data-act=btOpen][data-args='[\"corr:{rid}\",\"bt\"]']")
+            await pg.wait_for_selector('[data-act=btStart]:not([disabled])', timeout=15000)
+            await pg.click('[data-act=btStart] >> nth=0')
+            done = await _until(pg, "() => !!document.querySelector('.bt-chart')", timeout=180000)
+            said = await pg.evaluate("() => (document.querySelector('.bt-box') || {}).innerText || ''")
+            check("correlation: a backtest of 7 days draws its chart",
+                  done and not re.search(r"undefined|NaN|null", said), said[-160:])
+            await pg.click(f"[data-act=btOpen][data-args='[\"corr:{rid}\",\"obs\"]']")
+            check("correlation: the observe panel offers to go live",
+                  await _until(pg, "() => !!document.querySelector('.bt-box [data-act=ruleSetMode]')"))
+            await pg.click(f"[data-act=corrDelete][data-args='[{rid}]']")
+            await pg.click('#confirm-buttons [data-act=doConfirm]')
+            gone = await _until(pg, f"() => !{row}")
+            check("correlation: a deleted rule leaves the list", gone)
+            if gone:
+                rid = ""
+        finally:
+            if rid:                 # a failed step must not leave the rule behind
+                await pg.evaluate("id => fetchJSON(`${API}/security/corr/${id}`, {method: 'DELETE'})", rid)
+        check("no JS errors on the correlation tab", len(errs) == n11, "; ".join(errs[n11:])[:200])
+
+        # one source / subject and the daily briefing (1.50); reads only
+        n12 = len(errs)
+        await pg.goto(f"{BASE}/security?entity=ui-sim-nobody", wait_until="networkidle")
+        check("entity view: the link opens it, and a name nothing is known about says so",
+              await _until(pg, "() => (document.querySelector('#sec-entity-content .ent-head code') || {}).textContent === 'ui-sim-nobody'"
+                               " && document.querySelector('#sec-entity-content').innerText.includes(t('ent_nothing').replace('{n}', 90))"))
+        await pg.click('#sec-entity-content [data-act=entClose]')
+        await pg.click('#sec-tabs .arch-tab[data-arg=risk]')
+        await _until(pg, "() => !!document.querySelector('#sec-r-tbody tr')")
+        if await pg.locator('#sec-r-tbody [data-act=entOpen]').count():
+            await pg.click('#sec-r-tbody [data-act=entOpen] >> nth=0')
+            ok = await _until(pg, "() => document.querySelectorAll('#sec-entity-content .ent-tiles .ov-tile').length === 3"
+                                  " && document.querySelectorAll('#sec-entity-content .ent-ev').length > 0")
+            said = await pg.evaluate("() => document.getElementById('sec-entity-content').innerText")
+            check("entity view: a name in the risk ranking opens it, with a timeline",
+                  ok and not re.search(r"undefined|NaN|null", said), said[-160:])
+            await pg.click('#sec-entity-content [data-act=entClose]')
+        await pg.click('[data-act=secToggleSettings] >> nth=0')
+        await pg.wait_for_selector('[data-act=secDigestPreview][data-arg=br]')
+        await pg.click('[data-act=secDigestPreview][data-arg=br]')
+        check("daily briefing: the preview shows the text",
+              await _until(pg, "() => (document.querySelector('#sec-br-preview:not(.hidden)') || {textContent: ''}).textContent.length > 60"))
+        check("no JS errors in the entity view", len(errs) == n12, "; ".join(errs[n12:])[:200])
+
+        # AI verdicts and the notes about the site (1.51); the note is removed again
+        n13 = len(errs)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        await pg.click('#sec-tabs .arch-tab[data-arg=ai]')
+        check("AI verdicts: the tab shows its numbers",
+              await _until(pg, "() => document.querySelectorAll('#sai-quality .sai-kpi').length === 4"
+                               " && !/undefined|NaN|null/.test(document.getElementById('sai-quality').innerText)"))
+        # the names real sites have: a long model name without spaces must not push the table out of its card
+        long_q = {"days": 90, "total": 82, "failed": 4, "auto_runs": 81, "avg_ms": 95000, "tokens": 458297, "right": 0, "wrong": 0,
+                  "unverified": 0, "analysis_enabled": True, "auto": True, "investigate": False, "corrections": [],
+                  "verdicts": {"malicious": {"n": 8, "right": 0, "wrong": 0}, "suspicious": {"n": 69, "right": 0, "wrong": 0}},
+                  "models": [{"model": "vendor-qwen3.8-flash-next-abliterated-distilled-iq3_s", "n": 123456, "failed": 3, "ms": 96000, "tokens": 458297123}]}
+        await pg.route("**/api/security/ai-quality*", lambda r: r.fulfill(json=long_q))
+        wide, was, was_lang = [], pg.viewport_size, await pg.evaluate("getLang()")
+        for w in (1440, 1100):
+            await pg.set_viewport_size({"width": w, "height": 1000})
+            for lang in ("en", "zh-TW", "ja"):
+                await pg.evaluate("l => { setLang(l); return saiQuality(); }", lang)
+                await pg.wait_for_timeout(250)
+                wide += [f"{w} {lang} {x}" for x in await pg.evaluate("""() => { const o = [];
+                    if (document.documentElement.scrollWidth > innerWidth + 1) o.push('page ' + document.documentElement.scrollWidth);
+                    document.querySelectorAll('#sai-quality .table-wrap').forEach(e => { if (innerWidth > 1300 && e.scrollWidth > e.clientWidth + 1) o.push('table ' + e.scrollWidth + '/' + e.clientWidth); });
+                    return o; }""")]
+        await pg.unroute("**/api/security/ai-quality*")
+        await pg.set_viewport_size(was)
+        await pg.evaluate("l => { setLang(l); return saiQuality(); }", was_lang)
+        check("AI verdicts: long model names stay inside the card", not wide, "; ".join(wide)[:300])
+        note, row = "ui-sim note", "[...document.querySelectorAll('#kn-list tr')].some(r => r.innerText.includes('ui-sim note'))"
+        try:
+            await pg.click('[data-act=knAdd]')
+            await pg.wait_for_selector('#kn-modal #kn-text')
+            await pg.click('[data-act=knSave]')
+            check("site notes: an empty note is refused with a reason",
+                  await _until(pg, "() => document.getElementById('kn-err').innerText.length > 5"))
+            errs[n13:] = [e for e in errs[n13:] if "400" not in e]      # the refusal itself
+            await pg.fill('#kn-subject', '203.0.113.77')
+            await pg.fill('#kn-text', note + ' <b>x</b>')
+            await pg.click('[data-act=knSave]')
+            check("site notes: a new note is listed, its text escaped",
+                  await _until(pg, f"() => {row} && document.getElementById('kn-list').innerText.includes('<b>x</b>')"))
+            await pg.click(f'#kn-list tr:has-text("{note}") [data-act=knEdit]')
+            check("site notes: edit opens with the text",
+                  await _until(pg, "() => (document.getElementById('kn-text') || {value: ''}).value.startsWith('ui-sim note')"))
+            await pg.click('#kn-modal .sec-ai-close')
+            await pg.click(f'#kn-list tr:has-text("{note}") [data-act=knDelete]')
+            await pg.click('#confirm-buttons [data-act=doConfirm]')
+            check("site notes: a deleted note leaves the list", await _until(pg, f"() => !({row})"))
+        finally:                    # a failed step must not leave the note behind
+            await pg.evaluate("async () => { const d = await fetchJSON(`${API}/security/knowledge`);"
+                              " for (const n of (d.items || d.notes || [])) if ((n.text || '').startsWith('ui-sim note'))"
+                              " await fetchJSON(`${API}/security/knowledge/${n.id}`, {method: 'DELETE'}); }")
+        check("no JS errors on the AI verdicts tab", len(errs) == n13, "; ".join(errs[n13:])[:200])
+
+        # AI threat hunt (1.55): the answers are made here, so neither Graylog nor the LLM is asked
+        n13b = len(errs)
+        hrow = {"id": 7, "server": "s", "ran_by": "x", "ran_at": "2026-12-27T01:00:00", "trigger": "manual", "status": "ok",
+                "model": "m", "tokens": 1200, "error": "", "elapsed_ms": 61000, "leads": 2, "findings": 1}
+        hmark: dict = {}
+
+        def _hunt_full() -> dict:
+            f = {"title": "<b>title</b>", "subject": "bob", "level": "today", "why": "why [E1]", "next": "next", "unknown_subject": True,
+                 "unverified": ["192.0.2.77"], "bad_citations": [], "no_citation": False, "url": "https://g/search?q=1",
+                 "answer": hmark or None}
+            lead = {"look": "accounts", "value": "bob", "count": 3, "last_seen": "2026-12-27T00:00:00Z", "url": "https://g/search?q=2"}
+            return {**hrow, "result": {"leads": [lead, {**lead, "look": "spread", "value": "192.0.2.9", "accounts": 4, "last_seen": ""}],
+                                       "left_out": 1, "more": {"accounts": 2}, "notes": {}, "errors": {}, "steps": [], "summary": "sum",
+                                       "findings": [f], "searches": 20, "rounds": 1, "ended": "enough"}}
+
+        async def _hunts(route):
+            u, post = route.request.url, route.request.method == "POST"
+            if "/findings/" in u:
+                hmark.clear()
+                got = route.request.post_data_json
+                if got["mark"]:
+                    hmark.update(mark=got["mark"], note=got["note"], by="x", at="2026-12-27T02:00:00")
+                await route.fulfill(json={"ok": True})
+            elif u.endswith("/hunts/7"):
+                await route.fulfill(json=_hunt_full())
+            elif post:
+                await route.fulfill(json={"error": "A hunt is already running"}, status=409)
+            else:
+                await route.fulfill(json={"hunts": [hrow, {**hrow, "id": 6, "status": "error", "findings": 0}], "running": None,
+                                          "unavailable": "", "enabled": False, "cron": "30 6 * * *"})
+        await pg.route("**/api/security/hunts**", _hunts)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        await pg.click('#sec-tabs .arch-tab[data-arg=ai]')
+        check("threat hunt: what to check is shown, its text escaped, unproven parts marked",
+              await _until(pg, "() => (document.querySelector('.hunt-f') || {innerText: ''}).innerText.includes('<b>title</b>')"
+                               " && document.querySelectorAll('.hunt-f .hunt-warn').length === 2"
+                               " && document.querySelector('.hunt-f a').href.startsWith('https://g/search')"))
+        await pg.click('#hunt-body details >> nth=0')
+        await pg.click('#hunt-body details:last-of-type summary')
+        check("threat hunt: leads and earlier hunts open",
+              await _until(pg, "() => document.querySelectorAll('.hunt-leads tbody tr').length === 2"
+                               " && document.querySelectorAll('.hunt-hist tbody tr').length === 2"
+                               " && !/undefined|NaN|null/.test(document.getElementById('hunt-card').innerText)"))
+        await pg.click('.hunt-f [data-act=huntNote] >> nth=1')
+        await pg.fill('#hunt-n-0', 'known <i>x</i>')
+        await pg.click('.hunt-f .btn-primary[data-act=huntSend]')
+        check("threat hunt: the answer and its reason are shown",
+              await _until(pg, "() => document.querySelector('.hunt-f').innerText.includes('known <i>x</i>')"))
+        await pg.click('.hunt-f [data-act=huntSend]')
+        check("threat hunt: the answer can be taken back",
+              await _until(pg, "() => document.querySelectorAll('.hunt-f [data-act=huntNote]').length === 2"))
+        await pg.click('#hunt-run')
+        check("threat hunt: a refusal says why", await _until(pg, "() => document.body.innerText.includes(t('srv_hunt_busy'))"))
+        errs[n13b:] = [e for e in errs[n13b:] if "409" not in e]
+        await pg.unroute("**/api/security/hunts**")
+        check("no JS errors in the threat hunt", len(errs) == n13b, "; ".join(errs[n13b:])[:200])
+
+        # blind spots (1.52): the answer is made here, so nothing is asked of Graylog
+        n14 = len(errs)
+        blind = {"last": {"server": "s", "ran_by": "x", "ran_at": "2026-12-27 01:00:00", "result": {
+            "hours": 24, "source_count": 2, "truncated": False, "uses_category": True, "errors": [], "feeds": {},
+            "sources": [{"source": "<b>raw</b>", "events": 12345, "categorised": 0, "cats": [], "reads": [], "verdict": "unparsed"},
+                        {"source": "fw", "events": 5, "categorised": 5, "cats": ["network"], "reads": [], "verdict": "basic"}],
+            "counts": {"unparsed": 1, "off": 0, "basic": 1, "detected": 0}, "assets_total": 1,
+            "assets_silent": [{"value": "10.0.0.9", "name": "", "criticality": "critical", "owner": ""}],
+            "ahead": [{"source": "sw1", "events": 3}], "rules": [], "rules_total": 0}}, "current": None}
+
+        async def _blind(route):
+            await route.fulfill(status=200, content_type="application/json", body=json.dumps(blind))
+        await pg.route("**/api/security/blindspots", _blind)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        await pg.click('[data-act=secToggleBlind]')
+        rows = "document.querySelector('#sec-blind .blind-table').querySelectorAll('tbody tr').length"
+        check("blind spots: the panel shows its result, a source name escaped",
+              await _until(pg, f"() => {rows} === 2 && document.getElementById('sec-blind').innerText.includes('<b>raw</b>')"
+                               " && !/undefined|NaN/.test(document.getElementById('sec-blind').innerText)"))
+        await pg.click('#sec-blind .blind-tile-unparsed')
+        check("blind spots: a box filters the list", await _until(pg, f"() => {rows} === 1"))
+        await pg.click('#sec-blind .blind-sec [data-act=secToggleAttack]')
+        check("blind spots: the ATT&CK button opens that panel",
+              await _until(pg, "() => !document.getElementById('sec-attack').classList.contains('hidden')"
+                               " && document.getElementById('sec-blind').classList.contains('hidden')"))
+        await pg.unroute("**/api/security/blindspots", _blind)
+        check("no JS errors in the blind-spot panel", len(errs) == n14, "; ".join(errs[n14:])[:200])
+
+        # look back in the archives (1.53): the answers are made here, so no setting of the site changes
+        n15 = len(errs)
+        back = {"index": {"enabled": True, "archives": 10, "indexed": 8, "failed": 1, "bytes": 5000, "running": False,
+                          "waiting": "export", "error": ""}, "auto": False, "ti_enabled": False, "current": None,
+                "history": [{"id": 7, "mode": "values", "ran_by": "x", "ran_at": "2026-12-27 01:00:00", "asked": "203.0.113.5", "found": 2}]}
+        val = {"value": "203.0.113.5", "kind": "ip", "feeds": [], "archives": 3, "read": 3, "count": 15, "complete": True,
+               "ends_read": True, "first": "2026-09-01 01:00:00", "last": "2026-09-05 01:00:00", "source_count": 15,
+               "sources": [[f"10.0.0.{i}", 1, 1, "2026-09-05 01:00:00"] for i in range(15)], "accounts": [["<b>ann</b>", 15]],
+               "hosts": [["fw", 15]], "allowed": 15, "blocked": 0, "samples": ["<img src=x onerror=alert(1)>"]}
+        one = {"id": 7, "mode": "values", "ran_by": "x", "ran_at": "2026-12-27 01:00:00", "asked": "203.0.113.5", "found": 2,
+               "result": {"values": [val, dict(val, value="bad.example.com", count=0, complete=False, ends_read=False, source_count=0,
+                                               sources=[], accounts=[], hosts=[], samples=[])], "absent": ["10.9.9.9"],
+                          "archives": 10, "covered": 8, "incomplete": 0, "to_read": 4, "read": 3, "failed": 0,
+                          "from": "2026-09-01 00:00:00", "to": "2026-09-08 00:00:00", "cancelled": False}}
+        asked = []
+
+        async def _retro(route):
+            if route.request.method == "POST":
+                asked.append(route.request.post_data_json)
+                await route.fulfill(status=200, content_type="application/json", body="{}")
+            else:
+                await route.fulfill(status=200, content_type="application/json",
+                                    body=json.dumps(one if route.request.url.endswith("/7") else back))
+        await pg.route("**/api/security/retro**", _retro)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        await pg.click('#sec-tabs [data-arg=retro]')
+        txt = "document.getElementById('sec-retro-panel').innerText"
+        check("look back: the newest result is shown, what was not searched is said",
+              await _until(pg, f"() => document.querySelectorAll('#sec-retro-panel .retro-val').length === 2 && {txt}.includes('10.9.9.9')"
+                               f" && document.querySelectorAll('#sec-retro-panel .sec-cov-bad').length >= 2 && !/undefined|NaN/.test({txt})"))
+        await pg.click('#sec-retro-panel .retro-val >> nth=0')
+        srcs = "document.querySelectorAll('#sec-retro-panel .retro-src tbody tr').length"
+        check("look back: a value opens its sources, log text escaped",
+              await _until(pg, f"() => {srcs} === 10 && {txt}.includes('<b>ann</b>') && !document.querySelector('#sec-retro-panel .retro-smp img')"))
+        await pg.click('#sec-retro-panel [data-act=retroAll]')
+        check("look back: every source can be shown", await _until(pg, f"() => {srcs} === 15"))
+        await pg.fill('#retro-values', '203.0.113.9')
+        await pg.click('#sec-retro-panel [data-act=retroAsk][data-arg=values]')
+        await _until(pg, "() => document.getElementById('retro-values').value === '203.0.113.9'")
+        check("look back: the typed values are sent and stay in the box",
+              asked == [{"mode": "values", "values": "203.0.113.9"}] and await pg.input_value('#retro-values') == '203.0.113.9', str(asked)[:200])
+        await pg.click('#sec-retro-panel label:has(#retro-auto)')
+        await pg.wait_for_timeout(300)
+        check("look back: a switch sends only its own setting", asked[1:] == [{"auto": True}], str(asked[1:])[:200])
+        await pg.unroute("**/api/security/retro**", _retro)
+        check("no JS errors in the look-back panel", len(errs) == n15, "; ".join(errs[n15:])[:200])
+
         # what a user sees and clicks, on every page. A dropdown inside a <label> closed in the moment
         # it opened (earlier checks set the value from code and never clicked); bullets hung outside their card;
         # a button was shorter than the fields beside it.

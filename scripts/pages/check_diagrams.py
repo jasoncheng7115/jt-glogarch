@@ -2,7 +2,11 @@
 # diagram of index.html / how.html / ai.html in all three languages. Prints nothing when clean.
 #   python3 scripts/pages/check_diagrams.py
 import asyncio, sys
+from pathlib import Path
 from playwright.async_api import async_playwright
+DOCS = Path(__file__).resolve().parents[2] / "github" / "docs"
+if not DOCS.is_dir():                       # run from the published copy
+    DOCS = Path(__file__).resolve().parents[2] / "docs"
 JS = r"""
 () => {
   const out = [];
@@ -42,7 +46,7 @@ async def main():
         for page in ("index", "how", "ai"):
             for lang in ("en", "zh-TW", "ja"):
                 pg = await b.new_page(viewport={"width": 1436, "height": 900})
-                await pg.goto(f"file:///opt/jt-glogarch/github/docs/{page}.html?lang={lang}"); await pg.wait_for_timeout(700)
+                await pg.goto(f"file://{DOCS}/{page}.html?lang={lang}", wait_until="domcontentloaded"); await pg.wait_for_timeout(700)
                 for x in await pg.evaluate(JS): print(page, lang, x)
         await b.close()
 asyncio.run(main())

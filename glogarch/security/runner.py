@@ -8,6 +8,7 @@ Called by the scheduler's internal job `internal-security-analysis` (only while
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
@@ -20,10 +21,11 @@ from glogarch.security.detectors import (
     ANOMALY_FACTOR, ANOMALY_HISTORY_DAYS, ANOMALY_LEARN_DAYS, ANOMALY_MEDIUM_FACTOR, ANOMALY_MIN_DAYS,
     ANOMALY_Z, NEW_SOURCE_LEARN_DAYS, NEW_SOURCE_MEMORY_DAYS, sev_rank,
 )
+from glogarch.security.baseline import critical_sources, decide_and_record
 from glogarch.security.context import add_context
 from glogarch.security.engine import run_detectors
 from glogarch.security.fieldmap import FieldMap
-from glogarch.security.graylog_fetch import make_fetch, make_pair_fetch
+from glogarch.security.graylog_fetch import make_fetch, make_group_fetch, make_pair_fetch
 from glogarch.security.suppress import apply_conditions, split_suppressions
 from glogarch.utils.logging import get_logger
 
@@ -153,12 +155,27 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                 log.warning("Security analysis skipped", server=server.name, reason=reason)
                 return {**summary, "status": "skipped", "note": reason}
             rules = db.list_sigma_rules(enabled_only=True)[:max(0, int(cfg.sigma_max_rules))]
+            corr_rules = db.list_corr_rules(enabled_only=True)[:max(0, int(cfg.corr_max_rules))]
             nets = _ipam_nets(settings, db)
+            assets = db.list_security_assets()
             res = await run_detectors(
                 make_fetch(client),
                 t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc),
                 settings=cfg.detectors, global_exclude=cfg.exclude_query, sigma_rules=rules,
-                fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map, internal_nets=nets)
+                fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map, internal_nets=nets,
+                fetch_groups=make_group_fetch(client), critical_sources=critical_sources(assets))
+            corr: dict = {"findings": [], "observed": [], "queries": 0, "errors": []}
+            if corr_rules:
+                from glogarch.security.correlation_run import run_rules
+                from glogarch.security.graylog_fetch import make_events_fetch
+                try:
+                    corr = await run_rules(db, server.name, corr_rules, make_fetch(client), make_events_fetch(client), now,
+                                           window_minutes=int(cfg.window_minutes), exclude=cfg.exclude_query, nets=nets)
+                except Exception as e:      # the detections' own findings are kept
+                    log.warning("Correlation rules failed", server=server.name, error=str(e))
+                    corr["errors"].append(f"correlation: {str(e)[:200]}")
+            res.queries += corr["queries"]
+            res.errors += corr["errors"]
     except Exception as e:
         db.finish_security_run(run_id, status="error", errors=[str(e)])
         log.warning("Security analysis failed", server=server.name, error=str(e))
@@ -172,11 +189,23 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
             log.warning("Sigma rule result not recorded", rule=rid, error=str(e))
     first = parse_db_ts(db.first_security_run_at())
     learning = first is not None and first > now - timedelta(hours=LEARNING_HOURS)
-    findings = [asdict(f) for f in res.findings]
+    findings = [asdict(f) for f in res.findings] + corr["findings"]
+    # a rule in observe mode (1.49): kept beside the rule, never an incident
+    watching = {f"sigma:{r['id']}" for r in rules if r.get("mode") == "observe"}
+    observed = corr["observed"] + [f for f in findings if f["detector"] in watching]
+    findings = [f for f in findings if f["detector"] not in watching]
+    try:
+        db.record_observed(server.name, observed, now)
+    except Exception as e:
+        log.warning("Observed findings not recorded", error=str(e))
     if res.pairs:
         findings += new_source_findings(db, server.name, res.pairs, now, cfg.exclude_query,
                                         fm=FieldMap.from_config(cfg.field_map))
         db.record_pairs(server.name, [(a, b) for a, b, _ in res.pairs], now)
+    if res.groups:
+        findings += decide_and_record(db, server.name, res.groups, t_from, now,
+                                      fm=FieldMap.from_config(cfg.field_map), assets=assets, nets=nets,
+                                      exclude=cfg.exclude_query)
     if res.volume_settings is not None:
         findings += volume_findings(db, server.name, res.volumes, now, int(cfg.window_minutes),
                                     min_count=res.volume_settings["min_count"],
@@ -254,6 +283,11 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
         db.prune_security(int(cfg.retention_days))
     except Exception as e:
         log.warning("Security retention prune failed", error=str(e))
+    try:
+        from glogarch.security.entity import record_today
+        record_today(settings, db, now)
+    except Exception as e:      # the trend misses a day; the analysis itself is complete
+        log.warning("The risk scores of today could not be recorded", error=str(e))
     log.info("Security analysis finished", server=server.name, source=source, status=status,
              queries=res.queries, findings=len(findings), suppressed=suppressed, notified=len(to_notify))
     extra = {}
@@ -374,10 +408,12 @@ async def _auto_ai_analysis(settings: Settings, db: ArchiveDB, changes: list[dic
     from glogarch.security.ai_analysis import analyze_incident, auto_candidates
     done = 0
     notify = []
+    # this runs inside the detection schedule: investigations share most of one interval, so the next run starts on time
+    deadline = time.monotonic() + max(120.0, float(cfg.interval_minutes) * 60 * 0.6)
     for inc_id in auto_candidates(changes, cfg.ai_auto_min_severity, cfg.ai_auto_max_per_run):
         try:
             row = await analyze_incident(settings, db, inc_id, lang=settings.notify.language,
-                                         trigger="auto", username="scheduler")
+                                         trigger="auto", username="scheduler", deadline=deadline)
         except Exception as e:
             log.warning("Automatic incident AI analysis failed", incident=inc_id, error=str(e))
             continue

@@ -63,6 +63,13 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     "source_silent": ("T1685",),     # v19: T1685 covers interfering with logging pipelines and SIEM ingestion
     # a valid account used from somewhere new: possibly stolen credentials
     "account_new_source": ("T1078",),
+    # behaviour baselines (1.52): a valid account used in a way it was not before
+    "account_off_hours": ("T1078",),
+    "account_dormant": ("T1078",),
+    "account_new_host": ("T1078", "T1021"),
+    "impossible_travel": ("T1078",),
+    "new_destination": ("T1071",),
+    "archive_lookback": ("T1071",),
     # ids_alert_passed: by signature, see IDS_RULES
 }
 
@@ -89,9 +96,9 @@ def _info(tid: str) -> dict:
 
 
 def techniques_for(detector: str, entity: str = "", tags: list | None = None) -> list[dict]:
-    """The techniques an incident of this detection is evidence of. A Sigma rule
-    (detector `sigma:<id>`) brings its own `attack.tNNNN` tags."""
-    if detector.startswith("sigma:"):
+    """The techniques an incident of this detection is evidence of. A Sigma or
+    correlation rule (detector `sigma:<id>`, `corr:<id>`) brings its own `attack.tNNNN` tags."""
+    if detector.startswith(("sigma:", "corr:")):
         from glogarch.security.sigma import attack_ids
         return [_info(t) for t in attack_ids([str(x) for x in (tags or [])])]
     if detector == "ids_alert_passed":

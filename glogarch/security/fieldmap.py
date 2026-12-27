@@ -24,7 +24,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 
-from glogarch.security.detectors import AUTH_FAIL, AUTH_OK, PROBES, WAF_BLOCKED, Probe
+from glogarch.security.detectors import AUTH_FAIL, AUTH_OK, PROBES, TRAFFIC, WAF_BLOCKED, Probe
 
 FIELD_RE = re.compile(r"[A-Za-z0-9_.@-]{1,100}")
 MAX_QUERY = 500
@@ -49,6 +49,10 @@ SPEC: dict[str, tuple[str, str]] = {
     "f_vhost": ("field", "vhost"),
     "f_status": ("field", "http_response_code"),
     "f_category": ("field", "event_category"),
+    # connections, for the servers of the asset list (1.52, new_destination)
+    "q_traffic": ("query", TRAFFIC),
+    "f_net_src": ("field", "source_ip"),
+    "f_net_dst": ("field", "destination_ip"),
 }
 KEYS = tuple(SPEC)
 
@@ -58,8 +62,59 @@ GROUPS = {
     "auth": ("q_auth_failure", "q_auth_success", "f_peer", "f_account", "f_host"),
     "ids": ("q_ids_passed", "f_ids_signature", "f_ids_severity", "f_ids_peer"),
     "waf": ("q_web_attack", "q_waf_blocked", "f_waf_peer", "f_uri", "f_vhost", "f_status"),
+    "net": ("q_traffic", "f_net_src", "f_net_dst"),
     "other": ("f_category",),
 }
+
+# Ready values for log formats that are not GIM (1.48). The page fills a group's boxes with one;
+# nothing is saved until the administrator saves. Names are what Graylog stored, measured on a
+# throwaway Graylog 7.2.3 (2026-12-23) with public sample logs of each product: the Beats input,
+# a GELF input, a JSON extractor with "_" as key separator, a key=value converter. Parts taken
+# from the vendor's log reference instead of a sample: FortiOS SSL VPN logins (IDs 39424 and
+# 39426, address in `remip`), the FortiOS IPS `action` values, Windows event 4771.
+# A site's own extractor may name things differently: "Find fields" shows what is there.
+PRESETS: tuple[dict, ...] = (
+    {"id": "win_beats", "name": "Windows (Winlogbeat)", "groups": {
+        "auth": {"q_auth_failure": "winlogbeat_winlog_event_id:(4625 OR 4771)",
+                 "q_auth_success": "winlogbeat_winlog_event_id:4624",
+                 "f_peer": "winlogbeat_winlog_event_data_IpAddress",
+                 "f_account": "winlogbeat_winlog_event_data_TargetUserName",
+                 "f_host": "winlogbeat_winlog_computer_name"}}},
+    {"id": "win_nxlog", "name": "Windows (NXLog, GELF)", "groups": {
+        "auth": {"q_auth_failure": "EventID:(4625 OR 4771)", "q_auth_success": "EventID:4624",
+                 "f_peer": "IpAddress", "f_account": "TargetUserName", "f_host": "source"}}},
+    {"id": "fortigate", "name": "Fortinet FortiGate (key=value)", "groups": {
+        "auth": {"q_auth_failure": "(type:event AND action:login AND status:failed) OR logid:0101039426",
+                 "q_auth_success": "(type:event AND action:login AND status:success) OR logid:0101039424",
+                 "f_peer": "srcip,remip", "f_account": "user", "f_host": "devname"},
+        "ids": {"q_ids_passed": "type:utm AND subtype:ips AND action:(detected OR pass_session)",
+                "f_ids_signature": "attack", "f_ids_severity": "severity", "f_ids_peer": "srcip"},
+        "net": {"q_traffic": "type:traffic", "f_net_src": "srcip", "f_net_dst": "dstip"}}},
+    {"id": "sophos", "name": "Sophos Firewall (key=value)", "groups": {
+        "auth": {"q_auth_failure": "log_type:Event AND status:Failed AND message:login",
+                 "q_auth_success": "log_type:Event AND log_subtype:Authentication AND status:Successful",
+                 "f_peer": "src_ip", "f_account": "user_name", "f_host": "device_name"},
+        "ids": {"q_ids_passed": "log_type:IDP AND log_subtype:Detect",
+                "f_ids_signature": "signature_msg", "f_ids_severity": "rule_priority", "f_ids_peer": "src_ip"},
+        "net": {"q_traffic": "log_type:Firewall", "f_net_src": "src_ip", "f_net_dst": "dst_ip"},
+        "waf": {"q_web_attack": "log_type:WAF AND httpstatus:403", "q_waf_blocked": "httpstatus:403",
+                "f_waf_peer": "sourceip", "f_uri": "url", "f_vhost": "server", "f_status": "httpstatus"}}},
+    {"id": "suricata", "name": "Suricata EVE (JSON)", "groups": {
+        "ids": {"q_ids_passed": "event_type:alert AND NOT alert_action:blocked",
+                "f_ids_signature": "alert_signature", "f_ids_severity": "alert_severity",
+                "f_ids_peer": "src_ip"}}},
+    {"id": "modsec3", "name": "ModSecurity 3 (JSON)", "groups": {
+        "waf": {"q_web_attack": "_exists_:transaction_messages OR (_exists_:transaction_client_ip AND "
+                                "transaction_response_http_code:403)",
+                "q_waf_blocked": "transaction_response_http_code:403",
+                "f_waf_peer": "transaction_client_ip", "f_uri": "transaction_request_uri",
+                "f_vhost": "transaction_request_headers_Host", "f_status": "transaction_response_http_code"}}},
+    {"id": "modsec2", "name": "ModSecurity 2 (JSON)", "groups": {
+        "waf": {"q_web_attack": "_exists_:audit_data_messages",
+                "q_waf_blocked": "audit_data_action_intercepted:true",
+                "f_waf_peer": "transaction_remote_address", "f_uri": "request_request_line",
+                "f_vhost": "request_headers_Host", "f_status": "response_status"}}},
+)
 
 
 def _split(v: str) -> tuple[str, ...]:
@@ -120,6 +175,9 @@ class FieldMap:
     vhost: str
     status: str
     category: str
+    q_traffic: str
+    net_src: str
+    net_dst: str
 
     @classmethod
     def from_config(cls, stored: dict | None) -> "FieldMap":
@@ -133,7 +191,8 @@ class FieldMap:
                    ids_signature=v["f_ids_signature"], ids_severity=v["f_ids_severity"],
                    ids_peer=v["f_ids_peer"], waf_peer=_split(v["f_waf_peer"]),
                    uri=v["f_uri"], vhost=v["f_vhost"], status=v["f_status"],
-                   category=v["f_category"])
+                   category=v["f_category"],
+                   q_traffic=v["q_traffic"], net_src=v["f_net_src"], net_dst=v["f_net_dst"])
 
     def values(self) -> dict[str, str]:
         return {"q_auth_failure": self.q_auth_failure, "q_auth_success": self.q_auth_success,
@@ -142,7 +201,8 @@ class FieldMap:
                 "f_ids_signature": self.ids_signature, "f_ids_severity": self.ids_severity,
                 "f_ids_peer": self.ids_peer, "f_waf_peer": ",".join(self.waf_peer),
                 "f_uri": self.uri, "f_vhost": self.vhost, "f_status": self.status,
-                "f_category": self.category}
+                "f_category": self.category,
+                "q_traffic": self.q_traffic, "f_net_src": self.net_src, "f_net_dst": self.net_dst}
 
     def field(self, name: str, ids: bool = False) -> str:
         """A GIM field name as this site spells it (fields the map does not
@@ -151,7 +211,8 @@ class FieldMap:
                 "source_ip": self.ids_peer if ids else self.peer[0],
                 "client_ip": self.waf_peer[0], "alert_signature": self.ids_signature,
                 "alert_severity": self.ids_severity, "uri": self.uri, "vhost": self.vhost,
-                "http_response_code": self.status, "event_category": self.category}.get(name, name)
+                "http_response_code": self.status, "event_category": self.category,
+                "destination_ip": self.net_dst}.get(name, name)
 
     def probes(self) -> dict[str, Probe]:
         """detectors.PROBES with this site's queries and fields. Metric keys stay
@@ -175,6 +236,12 @@ class FieldMap:
             "silent_sources": mk(P["silent_sources"], "*", (h,), (("count", None),)),
             "auth_ok_pairs": mk(P["auth_ok_pairs"], self.q_auth_success, (a, p[0]), (("count", None),)),
             "volume": mk(P["volume"], "*", (h, self.category), (("count", None),)),
+            "auth_ok_accounts": mk(P["auth_ok_accounts"], self.q_auth_success, (a,), (("count", None),)),
+            "auth_ok_hosts": mk(P["auth_ok_hosts"], self.q_auth_success, (a, h), (("count", None),)),
+            "auth_ok_places": mk(P["auth_ok_places"], f"({self.q_auth_success}) AND _exists_:{p[0]}_geolocation",
+                                 (a, f"{p[0]}_geolocation", f"{p[0]}_country_code"), (("count", None),)),
+            "net_destinations": mk(P["net_destinations"], self.q_traffic, (self.net_src, self.net_dst),
+                                   (("count", None),)),
         }
 
     def exclude_default(self, exclude: str) -> str:
@@ -203,7 +270,8 @@ HINTS = {
     "f_vhost": re.compile(r"(vhost|virtual_?host|server_?name|http_?host|^domain$|^site$)", re.I),
     "f_status": re.compile(r"(status|response_?code|resp_?code)", re.I),
 }
-ADDRESS_KEYS = ("f_peer", "f_ids_peer", "f_waf_peer")
+_SEV_WORDS = {"critical", "high", "medium", "low", "info", "informational"}
+ADDRESS_KEYS = ("f_peer", "f_ids_peer", "f_waf_peer", "f_net_src", "f_net_dst")
 SAMPLE_SOURCES = 8
 SAMPLE_PER_SOURCE = 15
 MAX_CANDIDATES = 6
@@ -217,6 +285,11 @@ def _is_ip(v) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _wrong_end(name: str, key: str) -> bool:
+    """A destination-like field for a source, or the other way round."""
+    return bool(_DEST.search(name)) != (key == "f_net_dst")
 
 
 def candidates(messages: list[dict], key: str) -> list[tuple[str, int, list[str]]]:
@@ -237,6 +310,9 @@ def candidates(messages: list[dict], key: str) -> list[tuple[str, int, list[str]
         numeric = all(isinstance(v, (int, float)) or str(v).strip().lstrip("-").isdigit() for v in vals)
         if key in ADDRESS_KEYS:
             ok = ips >= 0.8 * len(vals)
+        elif key == "f_ids_severity" and not numeric:
+            # text severities are read too (engine.SEVERITY_WORDS)
+            ok = bool(hint.search(f)) and all(str(v).strip().lower() in _SEV_WORDS for v in vals)
         elif key in ("f_ids_severity", "f_status"):
             ok = numeric and bool(hint.search(f))
         else:
@@ -245,7 +321,7 @@ def candidates(messages: list[dict], key: str) -> list[tuple[str, int, list[str]
             continue
         ex = list(dict.fromkeys(str(v)[:60] for v in vals))[:3]
         out.append((f, len(vals), ex))
-    out.sort(key=lambda x: (bool(_DEST.search(x[0])), -x[1], x[0]))
+    out.sort(key=lambda x: (_wrong_end(x[0], key), -x[1], x[0]))
     return out[:MAX_CANDIDATES]
 
 
@@ -334,7 +410,7 @@ async def detect(ctx, group: str, fm: FieldMap) -> dict:
                 n = have[qk].get(f, 0)
                 share[qk] = {"events": n, "pct": round(100.0 * n / tot, 1) if tot else 0.0}
             items.append({"field": f, "current": f in current, "examples": examples.get(f, []),
-                          "destination_like": bool(_DEST.search(f)), "share": share})
+                          "destination_like": key != "f_net_dst" and bool(_DEST.search(f)), "share": share})
         none = {}
         for qk in live:
             ors = " OR ".join(f"_exists_:{f}" for f in names_by_key[key])

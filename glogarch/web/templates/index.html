@@ -1106,6 +1106,7 @@
                 <div class="sec-strip-acts">
                     <button class="btn-secondary btn-sm" data-act="secToggleSettings" data-i18n="sec_btn_settings" data-icon="settings">Settings</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleCoverage" data-i18n="sec_btn_coverage" data-icon="eye">Coverage</button>
+                    <button class="btn-secondary btn-sm" data-act="secToggleBlind" data-i18n="sec_btn_blind" data-icon="eye_closed">Blind spots</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleAttack" data-i18n="sec_btn_attack" data-icon="shield">ATT&amp;CK</button>
                     <button class="btn-primary btn-sm" id="sec-run-btn" data-act="secRunNow" data-i18n="sec_btn_run" data-icon="refresh">Run now</button>
                 </div>
@@ -1116,6 +1117,7 @@
 
         <div class="card mb15 hidden" id="sec-settings"></div>
         <div class="card mb15 hidden" id="sec-coverage"></div>
+        <div class="card mb15 hidden" id="sec-blind"></div>
         <div class="card mb15 hidden" id="sec-attack"></div>
 
         <div id="sec-ai-modal" class="modal-overlay u066">
@@ -1131,8 +1133,11 @@
           <button class="arch-tab" data-act="secTab" data-arg="incidents" data-i18n="sec_tab_incidents" data-icon="shield">Incidents</button>
           <button class="arch-tab" data-act="secTab" data-arg="cases" data-i18n="sec_tab_cases" data-icon="log">Investigations</button>
           <button class="arch-tab" data-act="secTab" data-arg="risk" data-i18n="sec_tab_risk" data-icon="report">Assets &amp; risk</button>
+          <button class="arch-tab" data-act="secTab" data-arg="corr" data-i18n="sec_tab_corr" data-icon="link">Correlation rules</button>
           <button class="arch-tab" data-act="secTab" data-arg="sigma" data-i18n="sec_tab_sigma" data-icon="filter">Sigma rules</button>
+          <button class="arch-tab" data-act="secTab" data-arg="retro" data-i18n="sec_tab_retro" data-icon="clock">Look back</button>
           <button class="arch-tab" data-act="secTab" data-arg="identity" data-i18n="sec_tab_identity" data-icon="user">Identities</button>
+          <button class="arch-tab" data-act="secTab" data-arg="ai" data-i18n="sec_tab_ai" data-icon="light_bulb">AI verdicts</button>
         </div>
 
         <div id="sec-overview-panel"></div>
@@ -1160,6 +1165,14 @@
                     <option value="7" data-i18n-opt="sec_f_days_7">Last 7 days</option>
                     <option value="30" data-i18n-opt="sec_f_days_30">Last 30 days</option>
                     <option value="90" data-i18n-opt="sec_f_days_90">Last 90 days</option>
+                </select>
+                <select id="sec-f-ai" data-act-change="secLoad">
+                    <option value="" data-i18n-opt="sec_f_ai_all">Any AI verdict</option>
+                    <option value="malicious" data-i18n-opt="sec_ai_v_malicious">Malicious</option>
+                    <option value="suspicious" data-i18n-opt="sec_ai_v_suspicious">Suspicious</option>
+                    <option value="benign" data-i18n-opt="sec_ai_v_benign">Benign</option>
+                    <option value="unclear" data-i18n-opt="sec_ai_v_unclear">Unclear</option>
+                    <option value="none" data-i18n-opt="sec_f_ai_none">Not analysed</option>
                 </select>
                 <input type="search" id="sec-f-q" class="sec-f-q" maxlength="200" data-act-input="secSearch" data-i18n-placeholder="sec_f_q_ph" placeholder="Source, target or detection" autocomplete="off">
                 <span class="u028 sec-total" id="sec-total"></span>
@@ -1228,24 +1241,60 @@
         </div>
 
         <div class="hidden" id="sec-identity-panel"></div>
+        <div class="hidden" id="sec-ai-panel">
+            <div class="card mb15" id="hunt-card">
+                <div class="filters sec-filters">
+                    <h3 class="risk-h" data-i18n="hunt_title">AI threat hunt</h3>
+                    <span class="u028" id="hunt-state"></span>
+                    <button class="btn-primary sec-c-new" id="hunt-run" data-act="huntRun"><span class="glyph-centre" data-i18n="hunt_run" data-icon="search">Hunt now</span></button>
+                </div>
+                <p class="text-muted fs-085" data-i18n="hunt_help"></p>
+                <p class="text-muted fs-085" id="hunt-why"></p>
+                <div id="hunt-prog"></div>
+                <div id="hunt-body"></div>
+            </div>
+            <div class="card mb15">
+                <div class="filters sec-filters">
+                    <h3 class="risk-h" data-i18n="sai_title">How the AI verdicts turned out</h3>
+                    <select id="sai-days" data-act-change="saiDays">
+                        <option value="7" data-i18n-opt="sec_f_days_7">Last 7 days</option>
+                        <option value="30" data-i18n-opt="sec_f_days_30">Last 30 days</option>
+                        <option value="90" data-i18n-opt="sec_f_days_90" selected>Last 90 days</option>
+                        <option value="365" data-i18n-opt="sai_days_365">Last 365 days</option>
+                    </select>
+                </div>
+                <div id="sai-quality"></div>
+            </div>
+            <div class="card">
+                <div class="filters sec-filters">
+                    <h3 class="risk-h" data-i18n="kn_title">What the AI should know about this site</h3>
+                    <span class="u028" id="kn-count"></span>
+                    <button class="btn-primary sec-c-new" data-act="knAdd"><span class="glyph-centre" data-i18n="kn_add" data-icon="plus">Add a note</span></button>
+                </div>
+                <p class="text-muted fs-085" data-i18n="kn_help"></p>
+                <div id="kn-list"></div>
+            </div>
+        </div>
         <div class="hidden" id="sec-risk-panel">
             <div class="card mb15">
                 <div class="filters sec-filters">
                     <h3 class="risk-h" data-i18n="risk_title">Risk ranking</h3>
                     <select id="sec-r-days" data-act-change="riskLoad">
                         <option value="1" data-i18n-opt="risk_d1">Last 24 hours</option>
-                        <option value="7" data-i18n-opt="risk_d7" selected>Last 7 days</option>
-                        <option value="30" data-i18n-opt="risk_d30">Last 30 days</option>
+                        <option value="7" data-i18n-opt="risk_d7">Last 7 days</option>
+                        <option value="30" data-i18n-opt="risk_d30" selected>Last 30 days</option>
                     </select>
                     <span class="u028" id="sec-r-total"></span>
                 </div>
-                <p class="text-muted fs-085" data-i18n="risk_help">Entities behind the open incidents, ranked. Each incident adds its severity weight (low 1, medium 3, high 8), times 1.5 for an external source, times the asset's criticality (medium 1.5, high 2, critical 3) and times the AI verdict (malicious 1.5, benign 0.3). Click a score to see how it was counted.</p>
+                <p class="text-muted fs-085" data-i18n="risk_help">Entities behind the open incidents, ranked. Each incident adds its severity weight (low 1, medium 3, high 8), times 1.5 for an external source, times the asset's criticality (medium 1.5, high 2, critical 3) and times the AI verdict (malicious 1.5, benign 0.3). What was last seen a while ago counts less (half after 7 days), a closed incident counts 0.3. Click a score to see how it was counted, a name to see everything recorded about it.</p>
+                <p class="text-muted fs-085 risk-sig" id="sec-r-sig" hidden></p>
                 <div class="table-wrap">
                 <table class="sec-table">
                     <thead><tr>
                         <th>#</th>
                         <th data-i18n="sec_th_entity">Source / subject</th>
                         <th data-i18n="risk_th_score">Risk</th>
+                        <th data-i18n="risk_th_change">Trend, 7-day change</th>
                         <th data-i18n="case_th_incidents">Incidents</th>
                         <th data-i18n="sec_th_severity">Severity</th>
                         <th data-i18n="sec_th_last">Last seen</th>
@@ -1281,6 +1330,34 @@
             <div class="card u108" id="sec-ti-card"></div>
         </div>
 
+        <div class="card mb15 hidden" id="sec-retro-panel"></div>
+
+        <div class="card mb15 hidden" id="sec-corr-panel">
+            <div class="filters sec-filters">
+                <h3 class="risk-h" data-i18n="corr_title">Correlation rules</h3>
+                <span class="u028" id="sec-k-total"></span>
+                <button class="btn-secondary btn-sm sec-c-new" data-act="corrDescribe" data-i18n="cd_btn" data-icon="chat">Describe a rule</button>
+                <button class="btn-secondary btn-sm" data-act="corrExamples" data-i18n="corr_btn_examples" data-icon="search">Examples</button>
+                <button class="btn-secondary btn-sm" data-act="corrImport" data-i18n="corr_btn_import" data-icon="upload">Import YAML</button>
+                <button class="btn-primary btn-sm" data-act="corrNew" data-i18n="corr_btn_new" data-icon="plus">New rule</button>
+            </div>
+            <p class="text-muted fs-085" data-i18n="corr_help">A correlation rule links several kinds of events of the same account or address.</p>
+            <div id="corr-form" class="corr-form hidden"></div>
+            <div class="table-wrap">
+            <table class="sec-table sec-corr-table">
+                <thead><tr>
+                    <th data-i18n="case_th_title">Title</th>
+                    <th data-i18n="sec_th_severity">Severity</th>
+                    <th data-i18n="corr_th_steps">Steps</th>
+                    <th data-i18n="sigma_th_last">Last run</th>
+                    <th data-i18n="sigma_th_enabled">Enabled</th>
+                    <th></th>
+                </tr></thead>
+                <tbody id="sec-k-tbody"></tbody>
+            </table>
+            </div>
+        </div>
+
         <div class="hidden" id="sec-sigma-panel">
             <!-- rules and library behind one switch (one switch instead of two long cards) -->
             <div class="sub-tabs mb15" id="sigma-subtabs" role="tablist" aria-label="Sigma">
@@ -1303,7 +1380,7 @@
                     <select id="sigma-f-state" data-act-change="sigmaFilter"></select>
                 </div>
                 <div class="sigma-bulk hidden" id="sigma-bulk"></div>
-                <p class="text-muted fs-085" data-i18n="sigma_help">Sigma is a shared format for detection rules. Paste a rule: it is converted to a Graylog query, shown before you save it, and once enabled runs with every security analysis, counted per host (or another field). What jt-glogarch cannot convert exactly is refused with the reason, never approximated. Matching on keyword fields is case-sensitive.</p>
+                <p class="text-muted fs-085" data-i18n="sigma_help">Sigma is a shared format for detection rules. Paste a rule: it is converted to a Graylog query, shown before you save it, and once enabled runs with every security analysis, counted per host (or another field). What jt-glogarch cannot convert is refused with the reason. When an expression is too large for OpenSearch, a wider one is searched and the rule says so. Matching on keyword fields is case-sensitive.</p>
                 <div id="sec-s-form" class="hidden"></div>
                 <div class="table-wrap">
                 <table class="sec-table">
@@ -1367,6 +1444,22 @@
                 <button class="u134" data-act="caseClose" title="Close">&times;</button>
                 <h3 data-i18n="case_title" data-icon="log">Investigation</h3>
                 <div id="sec-case-content"></div>
+            </div>
+        </div>
+
+        <div id="sec-entity-modal" class="modal-overlay u066">
+            <div class="modal-card sec-ai-card ent-card">
+                <button class="u134" data-act="entClose" title="Close">&times;</button>
+                <h3 data-i18n="ent_title" data-icon="user">Source / subject</h3>
+                <div id="sec-entity-content"></div>
+            </div>
+        </div>
+
+        <div id="kn-modal" class="modal-overlay u066">
+            <div class="modal-card sec-case-pick">
+                <button class="u134" data-act="knClose" title="Close">&times;</button>
+                <h3 id="kn-modal-title"></h3>
+                <div id="kn-content"></div>
             </div>
         </div>
 
@@ -1955,10 +2048,16 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/security.js?v={{ version }}"></script>
     <script src="/static/js/cases.js?v={{ version }}"></script>
     <script src="/static/js/risk.js?v={{ version }}"></script>
+    <script src="/static/js/entity.js?v={{ version }}"></script>
     <script src="/static/js/sigma.js?v={{ version }}"></script>
+    <script src="/static/js/corr.js?v={{ version }}"></script>
     <script src="/static/js/sigma_library.js?v={{ version }}"></script>
     <script src="/static/js/overview.js?v={{ version }}"></script>
     <script src="/static/js/suppress.js?v={{ version }}"></script>
+    <script src="/static/js/secai.js?v={{ version }}"></script>
+    <script src="/static/js/hunt.js?v={{ version }}"></script>
+    <script src="/static/js/blind.js?v={{ version }}"></script>
+    <script src="/static/js/retro.js?v={{ version }}"></script>
     <script src="/static/js/fieldmap.js?v={{ version }}"></script>
     <script src="/static/js/identity.js?v={{ version }}"></script>
     <script src="/static/js/ai.js?v={{ version }}"></script>

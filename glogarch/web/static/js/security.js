@@ -26,13 +26,17 @@ function secSevBadge(sev) {
 
 function secStats(m, withContext = true) {
     const order = ['count', 'success', 'card:user_name', 'card:source', 'card:source_ip',
-        'card:uri', 'card:vhost', 'min:alert_severity', 'baseline', 'new_sources', 'rate', 'usual', 'ratio'];
+        'card:uri', 'card:vhost', 'min:alert_severity', 'baseline', 'new_sources', 'rate', 'usual', 'ratio',
+        // behaviour baselines (1.52)
+        'off_hours', 'usual_hours', 'active_days', 'weekend_logins', 'idle_days', 'last_login', 'new_hosts', 'known_hosts',
+        'places', 'distance_km', 'speed_kmh', 'new_destinations', 'known_destinations',
+        'allowed_contacts', 'listed_total', 'listed', 'last_contact'];
     const parts = [];
     for (const k of order) {
         if (m == null || m[k] == null || (k === 'count' && m.rate != null)) continue;   // volume: the rate says it
         const label = t('sec_m_' + k.replace(':', '_'));
         if (Array.isArray(m[k])) { parts.push(`${esc(label)} ${esc(m[k].slice(0, 5).map(String).join(', '))}`); continue; }
-        parts.push(k === 'min:alert_severity' ? `${label} ${esc(m[k])}` : `${formatNumber(m[k])} ${label}`);
+        parts.push(k === 'min:alert_severity' || typeof m[k] === 'string' ? `${label} ${esc(m[k])}` : `${formatNumber(m[k])} ${label}`);
     }
     const waf = secWaf(m);
     if (waf && !withContext) parts.push(esc(waf));
@@ -51,11 +55,14 @@ function secWaf(m) {
 // who reported it, where, which paths (metrics.context, 1.35)
 function secContext(m, waf) {
     const c = (m && m.context && typeof m.context === 'object') ? m.context : {};
+    // a correlation finding: which steps happened, and when (metrics.corr_steps, 1.49)
+    const steps = m && Array.isArray(m.corr_steps) && typeof corrChain === 'function' ? m.corr_steps : [];
     const keys = ['source', 'vhost', 'user_name', 'source_ip', 'destination_ip', 'event_category', 'uri', 'http_response_code'];
     const rows = keys.filter(k => Array.isArray(c[k]) && c[k].length).map(k => {
         const vals = c[k].map(([v, n]) => `<span class="sec-ctx-v"><code>${esc(String(v))}</code>${c[k].length > 1 ? ` ×${esc(formatNumber(n))}` : ''}</span>`).join('<span class="sep">·</span>');
         return `<div class="sec-ctx"><span class="text-muted">${esc(t('sec_c_' + k))}${esc(t('sec_colon'))}</span>${vals}</div>`;
     });
+    if (steps.length) rows.unshift(`<div class="corr-chain">${corrChain(steps, 'sequence', true)}</div><div class="sec-ctx text-muted">${esc(secUtc(m.corr_from))} → ${esc(secUtc(m.corr_to))}</div>`);
     if (waf) rows.unshift(`<div class="sec-ctx sec-ctx-waf">${esc(waf)}</div>`);
     return rows.length ? `<div class="sec-ctx-box fs-08">${rows.join('')}</div>` : '';
 }
@@ -87,6 +94,9 @@ async function secOpenFromLink() {
         caseOpen(Number(cs));
         return;
     }
+    // /security?entity=<source or subject> (1.50)
+    const ent = new URLSearchParams(window.location.search).get('entity');
+    if (ent && typeof entOpen === 'function') { secTab('risk'); entOpen(ent); return; }
     const id = new URLSearchParams(window.location.search).get('incident');
     if (!id || !/^\d+$/.test(id)) return;
     const d = await fetchJSON(`${API}/security/incidents/${encodeURIComponent(id)}`);
@@ -218,6 +228,7 @@ function secRow(i) {
     }
     acts.push(ib('secSuppress', [i.id], 'eye_closed', t('sup_btn_title')));
     acts.push(ib('casePick', [i.id], 'log', t('case_pick_title')));
+    acts.push(ib('entOpen', [i.entity], 'report', t('ent_open')));
     const tb = (args, ic, key) => `<button type="button" class="btn-sm btn-secondary sec-tb" data-act="secSetStatus" data-args="${esc(JSON.stringify(args))}">${icon(ic, 14)} ${esc(t(key))}</button>`;
     const words = [];
     if (i.status === 'open') words.push(tb([i.id, 'acknowledged'], 'check', 'sec_btn_ack'));
@@ -250,7 +261,7 @@ function secRenderPager() {
 function _secFilters() {
     const v = id => (document.getElementById(id) || {}).value || '';
     return {status: v('sec-f-status'), severity: v('sec-f-severity'), detector: v('sec-f-detector'),
-            days: v('sec-f-days'), q: v('sec-f-q').trim()};
+            days: v('sec-f-days'), ai: v('sec-f-ai'), q: v('sec-f-q').trim()};
 }
 
 // a detection or a source/target in the table becomes the list's filter (shown in the filter bar,
@@ -337,7 +348,7 @@ function secPanelHead(title, act) {
 }
 
 function secSyncToggles() {
-    [['secToggleSettings', 'sec-settings'], ['secToggleCoverage', 'sec-coverage'], ['secToggleAttack', 'sec-attack']].forEach(([act, id]) => {
+    [['secToggleSettings', 'sec-settings'], ['secToggleCoverage', 'sec-coverage'], ['secToggleBlind', 'sec-blind'], ['secToggleAttack', 'sec-attack']].forEach(([act, id]) => {
         const panel = document.getElementById(id);
         const on = !!panel && !panel.classList.contains('hidden');
         document.querySelectorAll(`#sec-status-card [data-act="${act}"]`).forEach(b => {
@@ -348,9 +359,11 @@ function secSyncToggles() {
     });
 }
 
+// detections with a line about when they start to judge
+const SEC_HINTS = ['volume_anomaly', 'account_off_hours', 'account_dormant', 'account_new_host', 'impossible_travel', 'new_destination'];
 // one panel at a time under the status card; opening
 // one closes the others, and the CSS drops it down into place
-const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-attack'];
+const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-blind', 'sec-attack'];
 function secOnlyPanel(id) {
     SEC_PANELS.forEach(p => { if (p !== id) { const o = document.getElementById(p); if (o) o.classList.add('hidden'); } });
 }
@@ -466,7 +479,7 @@ function secRenderSettings() {
     const dets = d.detectors.map(x => `<tr data-det="${esc(x.id)}">
         <td><label class="sec-chk"><input type="checkbox" class="sec-det-en" ${x.enabled ? 'checked' : ''}> ${esc(secDetTitle(x.id))}</label>
             <div class="text-muted fs-08"><code>${esc(x.query)}</code> · ${esc(x.fields.join(' / '))}</div>
-            ${x.id === 'volume_anomaly' ? `<div class="text-muted fs-08">${esc(t('sec_volume_hint'))}</div>` : ''}</td>
+            ${SEC_HINTS.includes(x.id) ? `<div class="text-muted fs-08">${esc(t('sec_hint_' + x.id))}</div>` : ''}</td>
         <td><input type="number" class="sec-det-min" min="1" value="${esc(x.min_count)}" title="${esc(t('sec_default_is').replace('{v}', x.default_min_count))}">
             ${x.default_blocked_min_count ? `<label class="sec-det-blocked-l"><span class="text-muted fs-08">${esc(t('sec_s_blocked_min'))}</span>
                 <input type="number" class="sec-det-blocked" min="1" value="${esc(x.blocked_min_count)}" title="${esc(t('sec_default_is').replace('{v}', x.default_blocked_min_count))}"></label>` : ''}</td>
@@ -479,6 +492,14 @@ function secRenderSettings() {
     const fld = (label, control, cls) => `<div class="sec-set-f${cls ? ' ' + cls : ''}"><label title="${esc(label)}">${esc(label)}</label>${control}</div>`;
     const group = (title, hint, body) => `<section class="sec-set-g"><div class="sec-set-h"><h4>${esc(title)}</h4>`
         + `${hint ? `<p>${esc(hint)}</p>` : ''}</div><div class="sec-set-b">${body}</div></section>`;
+    const secReportGroup = (k, title, hint, on, label, cron, plain) => group(title, hint, `${sw('sec-s-' + k, on, label)}
+            <div class="sec-set-grid">
+                ${fld(t('dg_cron'), `<input type="text" id="sec-s-${k}-cron" maxlength="100" value="${esc(cron)}">
+                    <div class="sec-set-note">${esc(typeof cronHuman === 'function' ? cronHuman(cron) : '')}</div>`)}
+                ${plain ? '' : `<div class="sec-set-f sec-set-btns"><button type="button" class="btn-sm btn-secondary" data-act="secDigestPreview" data-arg="${k}">${icon('eye', 14)} ${esc(t('dg_preview'))}</button>
+                    <button type="button" class="btn-sm btn-secondary" data-act="secDigestSend" data-arg="${k}">${icon('bell', 14)} ${esc(t('dg_send'))}</button></div>`}
+            </div>
+            ${plain ? '' : `<pre class="sec-dg-preview hidden" id="sec-${k}-preview"></pre>`}`);
     const aiOn = d.ai && d.ai.analysis_enabled;
     document.getElementById('sec-settings').innerHTML = `
         ${secPanelHead(t('sec_settings_title'), 'secToggleSettings')}
@@ -511,15 +532,15 @@ function secRenderSettings() {
                 ${fld(t('sec_s_ai_max'), num('sec-s-ai-max', s.ai_auto_max_per_run, 1, 10))}
                 <div class="sec-set-f sec-set-wide"><label>${esc(t('sec_s_ai_notify'))}</label><div class="sec-set-checks">${['malicious', 'suspicious'].map(v =>
                     `<label class="sec-chk sec-ai-nv"><input type="checkbox" class="sec-ai-notify" value="${v}" ${(s.ai_notify_verdicts || []).includes(v) ? 'checked' : ''}> ${esc(t('sec_ai_v_' + v))}</label>`).join('')}</div></div>
-            </div>`)}
-        ${group(t('sec_grp_digest'), t('dg_help'), `${sw('sec-s-dg', s.digest_enabled, t('dg_enable'))}
-            <div class="sec-set-grid">
-                ${fld(t('dg_cron'), `<input type="text" id="sec-s-dg-cron" maxlength="100" value="${esc(s.digest_cron || '0 8 * * 1')}">
-                    <div class="sec-set-note">${esc(typeof cronHuman === 'function' ? cronHuman(s.digest_cron || '0 8 * * 1') : '')}</div>`)}
-                <div class="sec-set-f sec-set-btns"><button type="button" class="btn-sm btn-secondary" data-act="secDigestPreview">${icon('eye', 14)} ${esc(t('dg_preview'))}</button>
-                    <button type="button" class="btn-sm btn-secondary" data-act="secDigestSend">${icon('bell', 14)} ${esc(t('dg_send'))}</button></div>
             </div>
-            <pre class="sec-dg-preview hidden" id="sec-dg-preview"></pre>`)}
+            ${sw('sec-s-ai-inv', s.ai_investigate, t('sec_s_ai_inv'))}
+            <div class="sec-set-grid">
+                ${fld(t('sec_s_ai_rounds'), num('sec-s-ai-rounds', s.ai_investigate_rounds, 1, 6))}
+                <div class="sec-set-f sec-set-wide"><div class="sec-set-note">${esc(t('sec_s_ai_inv_note'))}</div></div>
+            </div>`)}
+        ${secReportGroup('hunt', t('hunt_title'), t(aiOn ? 'hunt_set_help' : 'sec_s_ai_off'), s.hunt_enabled, t('hunt_enable'), s.hunt_cron || '30 6 * * *', true)}
+        ${secReportGroup('br', t('sec_grp_briefing'), t('br_help'), s.briefing_enabled, t('br_enable'), s.briefing_cron || '0 8 * * *')}
+        ${secReportGroup('dg', t('sec_grp_digest'), t('dg_help'), s.digest_enabled, t('dg_enable'), s.digest_cron || '0 8 * * 1')}
         ${group(t('sec_grp_detectors'), t('sec_grp_detectors_d'), `<div class="table-wrap"><table class="sec-det-table"><thead><tr><th>${esc(t('sec_th_detector'))}</th>
             <th>${esc(t('sec_s_min_count'))}</th><th>${esc(t('sec_s_det_exclude'))}</th></tr></thead><tbody>${dets}</tbody></table></div>`)}
         </div>
@@ -536,6 +557,9 @@ function secRenderSettings() {
 const SEC_NEEDS = {
     'sec-s-enabled': ['#sec-s-interval'],
     'sec-s-ai-auto': ['#sec-s-ai-min', '#sec-s-ai-max', '.sec-ai-notify'],
+    'sec-s-ai-inv': ['#sec-s-ai-rounds'],
+    'sec-s-hunt': ['#sec-s-hunt-cron'],
+    'sec-s-br': ['#sec-s-br-cron'],
     'sec-s-dg': ['#sec-s-dg-cron'],
 };
 
@@ -609,9 +633,15 @@ async function secSaveSettings() {
         ai_auto: document.getElementById('sec-s-ai-auto').checked,
         ai_auto_min_severity: v('sec-s-ai-min'),
         ai_auto_max_per_run: n('sec-s-ai-max'),
+        ai_investigate: document.getElementById('sec-s-ai-inv').checked,
+        ai_investigate_rounds: n('sec-s-ai-rounds'),
         ai_notify_verdicts: [...document.querySelectorAll('#sec-settings .sec-ai-notify:checked')].map(x => x.value),
         digest_enabled: document.getElementById('sec-s-dg').checked,
         digest_cron: v('sec-s-dg-cron'),
+        hunt_enabled: document.getElementById('sec-s-hunt').checked,
+        hunt_cron: v('sec-s-hunt-cron'),
+        briefing_enabled: document.getElementById('sec-s-br').checked,
+        briefing_cron: v('sec-s-br-cron'),
         detectors,
     };
     const btn = document.getElementById('sec-set-save-btn');
@@ -636,19 +666,22 @@ async function secSaveSettings() {
     secSetNote(done, 'ok');     // after the reload, which may re-render the form
 }
 
-async function secDigestPreview() {
-    const d = await fetchJSON(`${API}/security/digest`);
+// the daily briefing (br, 1.50) and the weekly summary (dg) work the same way
+const SEC_REPORTS = {br: 'briefing', dg: 'digest'};
+
+async function secDigestPreview(k) {
+    const d = await fetchJSON(`${API}/security/${SEC_REPORTS[k]}`);
     if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
-    const el = document.getElementById('sec-dg-preview');
+    const el = document.getElementById(`sec-${k}-preview`);
     el.textContent = `${d.title}\n\n${d.body}`;
     el.classList.remove('hidden');
 }
 
-function secDigestSend() {
-    showConfirm(t('dg_send'), esc(t('dg_send_confirm')), async () => {
-        const d = await fetchJSON(`${API}/security/digest/send`, {method: 'POST'});
+function secDigestSend(k) {
+    showConfirm(t('dg_send'), esc(t(k + '_send_confirm')), async () => {
+        const d = await fetchJSON(`${API}/security/${SEC_REPORTS[k]}/send`, {method: 'POST'});
         if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
-        secMsg(t('dg_sent'), 'ok');
+        secMsg(t(k + '_sent'), 'ok');
     });
 }
 
@@ -674,7 +707,9 @@ function secCloseAi() {
     secLoad(Math.floor(_sec.offset / _sec.limit));
 }
 
-async function secLoadAi() {
+async function secLoadAi(polled) {
+    // the list is redrawn while an analysis runs: not under someone who is typing a correction
+    if (polled === true && document.querySelector('#sec-ai-content .fb-edit')) { _sec.aiTimer = setTimeout(() => secLoadAi(true), 3000); return; }
     const id = _sec.aiId;
     if (id == null) return;
     const d = await fetchJSON(`${API}/security/incidents/${encodeURIComponent(id)}/analyses`);
@@ -682,7 +717,7 @@ async function secLoadAi() {
     if (!d || d.error) { document.getElementById('sec-ai-content').innerHTML = `<p class="pk-err">${esc(d && d.error)}</p>`; return; }
     secRenderAi(id, d);
     if (_sec.aiTimer) clearTimeout(_sec.aiTimer);
-    _sec.aiTimer = d.running ? setTimeout(secLoadAi, 3000) : null;
+    _sec.aiTimer = d.running ? setTimeout(() => secLoadAi(true), 3000) : null;
 }
 
 function _secList(items) {
@@ -699,6 +734,7 @@ function _secEvidence(ev) {
     if (tables) parts.push(`<div class="sec-ai-bds">${tables}</div>`);
     if (ev.successful_logins) parts.push(`<p>${esc(t('sec_ai_ev_success').replace('{n}', formatNumber(ev.successful_logins.count)))}</p>`);
     if (ev.sample_messages_sent) parts.push(`<p class="text-muted fs-08">${esc(t('sec_ai_ev_samples').replace('{n}', ev.sample_messages_sent))}</p>`);
+    if (ev.site_knowledge && ev.site_knowledge.length) parts.push(`<p class="text-muted">${esc(t('sec_ai_ev_notes'))}</p>${_secList(ev.site_knowledge.map(n => typeof n === 'string' ? n : [n.about || n.subject, n.note || n.text].filter(Boolean).join(t('sec_colon'))))}`);
     if (ev.errors && ev.errors.length) parts.push(`<p class="pk-err fs-08">${esc(t('sec_ai_ev_errors'))} ${esc(ev.errors.join('; '))}</p>`);
     return `<details class="sec-ai-evidence"><summary>${esc(t('sec_ai_evidence'))} · ${esc(t('sec_ai_ev_queries').replace('{n}', ev.queries || 0))}</summary>${parts.join('')}</details>`;
 }
@@ -710,15 +746,20 @@ function _secAnalysis(a) {
     const r = a.result || {};
     const warn = a.unverified && a.unverified.length
         ? `<p class="sec-ai-warn">${icon('warning', 14)} ${esc(t('sec_ai_unverified').replace('{a}', a.unverified.join(', ')))}</p>` : '';
+    const cites = r.bad_citations && r.bad_citations.length
+        ? `<p class="sec-ai-warn">${icon('warning', 14)} ${esc(t('sec_ai_bad_cites').replace('{a}', r.bad_citations.join(', ')))}</p>` : '';
+    const kind = r.benign_kind ? ` <span class="sec-tag">${esc(t('sec_ai_k_' + r.benign_kind))}</span>` : '';
+    const kept = r.remember > 0 ? `<p class="text-muted fs-085">${icon('light_bulb', 14)} ${esc(t('sec_ai_proposed').replace('{n}', r.remember))}</p>` : '';
     return `<div class="sec-ai-item">
-        <div class="sec-ai-head">${secVerdictChip(a.verdict)} <span class="text-muted">${esc(t('sec_ai_confidence'))}${esc(t('sec_colon'))}${esc(t('sec_ai_c_' + a.confidence))}</span></div>
+        <div class="sec-ai-head">${secVerdictChip(a.verdict)}${kind} <span class="text-muted">${esc(t('sec_ai_confidence'))}${esc(t('sec_colon'))}${esc(t('sec_ai_c_' + a.confidence))}</span></div>
         <div class="text-muted fs-08">${meta}</div>
-        ${warn}
+        ${warn}${cites}
         <p class="sec-ai-summary">${esc(r.summary || '')}</p>
         ${r.key_findings && r.key_findings.length ? `<h4>${esc(t('sec_ai_findings'))}</h4>${_secList(r.key_findings)}` : ''}
         ${r.recommended_actions && r.recommended_actions.length ? `<h4>${esc(t('sec_ai_actions'))}</h4>${_secList(r.recommended_actions)}` : ''}
         ${r.false_positive_notes ? `<h4>${esc(t('sec_ai_fp'))}</h4><p>${esc(r.false_positive_notes)}</p>` : ''}
-        ${_secEvidence(a.evidence)}
+        ${saiFeedback(a)}${kept}
+        ${invSteps((a.evidence || {}).investigation)}${_secEvidence(a.evidence)}
     </div>`;
 }
 
@@ -729,7 +770,7 @@ function secRenderAi(id, d) {
     const list = d.analyses || [];
     const latest = list[0];
     const older = list.slice(1);
-    const running = d.running ? `<p class="spinner-text">${esc(t('sec_ai_running'))}</p>` : '';
+    const running = d.running ? invProgress(id, d.progress) : '';
     const body = latest ? _secAnalysis(latest) : (d.running ? '' : `<p class="text-muted">${esc(t('sec_ai_none'))}</p>`);
     const hist = older.length ? `<details class="sec-ai-older"><summary>${esc(t('sec_ai_older').replace('{n}', older.length))}</summary>${older.map(_secAnalysis).join('')}</details>` : '';
     const unavailable = d.unavailable ? `<p class="pk-err fs-085">${esc(jobNote(d.unavailable))}</p>` : '';

@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Awaitable, Callable
 
 from glogarch.security.detectors import (
+    BASELINE_DETECTORS,
     BASELINE_HOURS, DETECTORS, SILENT_HOURS, Detector, Probe,
 )
 from glogarch.security.fieldmap import FieldMap
@@ -60,6 +61,10 @@ class RunResult:
     # min_count/exclude (the runner decides; it has the history).
     volumes: list = field(default_factory=list)
     volume_settings: dict | None = None
+    # behaviour baselines (1.52): detector -> {"rows": [((values), count)], "min_count", "exclude"};
+    # baseline.decide_and_record compares them with the history
+    groups: dict = field(default_factory=dict)
+    groups_cache: dict = field(default_factory=dict)      # two detections read the same rows
 
 
 def metric_key(fn: str, fld: str | None) -> str:
@@ -145,17 +150,47 @@ def qualifies(det: Detector, row: dict) -> bool:
     return True
 
 
+# IDS severity written as text (FortiGate: critical/high/medium/low/info) or as digits in a text
+# field (any key=value extractor). 1 = most severe, like Suricata's and Snort's numbers.
+SEVERITY_WORDS = {1: ("critical", "high", "1"), 2: ("medium", "2")}
+_NOT_NUMERIC = "not supported for aggregation [min]"
+
+
+def severity_level_query(fld: str, level: int) -> str:
+    words = [w for x in SEVERITY_WORDS[level] for w in dict.fromkeys((x, x.capitalize(), x.upper()))]
+    return f"{fld}:(" + " OR ".join(words) + ")"
+
+
+async def _text_severity(fetch, probe: Probe, q: str, fld: str, time_from, time_to) -> tuple[list[dict], int]:
+    """The probe's rows when its severity field holds text, which OpenSearch refuses to take a
+    minimum of: the rows without it, then which groups have an event of each level."""
+    sev = next(f for fn, f in probe.metrics if fn == "min")
+    plain = tuple(m for m in probe.metrics if m[0] != "min")
+    rows = await fetch(q, fld, plain, time_from, time_to, probe.limit)
+    if not rows:
+        return rows, 1
+    level: dict[str, int] = {}
+    for n in sorted(SEVERITY_WORDS):
+        for r in await fetch(f"({q}) AND {severity_level_query(sev, n)}", fld, (("count", None),),
+                             time_from, time_to, probe.limit):
+            level.setdefault(str(r.get("entity")), n)
+    return ([{**r, metric_key("min", sev): level.get(str(r.get("entity")))} for r in rows],
+            1 + len(SEVERITY_WORDS))
+
+
 async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                         settings: dict | None = None,
                         global_exclude: str = "",
                         sigma_rules: list[dict] | None = None,
                         fetch_pairs=None,
                         field_map: dict | None = None,
-                        internal_nets=None) -> RunResult:
+                        internal_nets=None,
+                        fetch_groups=None, critical_sources: list[str] | None = None) -> RunResult:
     """`settings` maps detector id -> {"enabled": bool, "min_count": int,
     "exclude": str}; missing keys fall back to the detector's defaults.
     `field_map` = security.field_map (fieldmap.py): where this site keeps what.
-    `internal_nets`: the site's own networks (jt-ipam), internal even when public."""
+    `internal_nets`: the site's own networks (jt-ipam), internal even when public.
+    `critical_sources`: the addresses rated critical or high (new_destination asks only for them)."""
     settings = settings or {}
     fm = FieldMap.from_config(field_map)
     PROBES = fm.probes()
@@ -182,7 +217,14 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
         cov = Coverage(probe.id, fld)
         try:
             res.queries += 1
-            rows = canon_rows(probe, await fetch(q, fld, probe.metrics, time_from, time_to, probe.limit))
+            try:
+                rows = await fetch(q, fld, probe.metrics, time_from, time_to, probe.limit)
+            except Exception as e:
+                if _NOT_NUMERIC not in str(e):
+                    raise
+                rows, extra = await _text_severity(fetch, probe, q, fld, time_from, time_to)
+                res.queries += extra
+            rows = canon_rows(probe, rows)
         except Exception as e:  # recorded per probe; the other probes still run
             cov.error = str(e)[:300]
             res.errors.append(f"{probe.id}/{fld}: {cov.error}")
@@ -202,6 +244,10 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
         if det.id == "account_new_source":
             await _pairs(fetch_pairs, res, PROBES[det.probe], build_query(PROBES[det.probe].query, exclude, global_exclude),
                          time_from, time_to)
+            continue
+        if det.id in BASELINE_DETECTORS:
+            await _baseline(fetch_groups, res, det, PROBES[det.probe], min_count, exclude, global_exclude,
+                            time_from, time_to, fm, critical_sources or [])
             continue
         if det.id == "volume_anomaly":
             await _volume(fetch, res, PROBES[det.probe], build_query("*", exclude, global_exclude), time_from, time_to)
@@ -300,6 +346,57 @@ async def _pairs(fetch_pairs, res: RunResult, probe: Probe, query: str, time_fro
         res.pairs.append((a, b, n))
     cov.truncated = len(rows) >= probe.limit
     res.coverage.append(cov)
+
+
+async def _baseline(fetch_groups, res: RunResult, det: Detector, probe: Probe, min_count: int, exclude: str,
+                    global_exclude: str, time_from, time_to, fm: FieldMap, sources: list[str]) -> None:
+    """The rows a behaviour baseline compares with its history (security/baseline.py). A
+    detection that cannot work here (window too long, no address rated critical) says so in
+    the coverage instead of looking quiet."""
+    from glogarch.security.baseline import MAX_WINDOW_MINUTES
+    fld = "+".join(probe.fields)
+    q = probe.query
+    limits = [probe.limit] * len(probe.fields)
+    if len(limits) > 1:
+        limits[1:] = [min(300, probe.limit)] * (len(limits) - 1)      # per account or server
+    problem = ""
+    if fetch_groups is None:
+        problem = "no group aggregation available"
+    elif det.id == "account_off_hours" and (time_to - time_from).total_seconds() > MAX_WINDOW_MINUTES * 60:
+        problem = (f"Unusual login time needs an analysis window of {MAX_WINDOW_MINUTES} minutes or less, "
+                   "so it did not run")
+    elif det.id == "new_destination":
+        if not sources:
+            problem = "No address in the asset list is rated critical or high, so there is nothing to watch"
+        q = f"({q}) AND {fm.net_src}:({' OR '.join(lucene_quote(s) for s in sources)})"
+        limits = [max(1, len(sources)), probe.limit]
+    if problem:
+        res.coverage.append(Coverage(probe.id, fld, error=problem))
+        return
+    q = build_query(q, exclude, global_exclude)
+    key = (probe.id, q)
+    done = res.groups_cache.get(key)
+    if done is None:
+        cov = Coverage(probe.id, fld)
+        try:
+            res.queries += 1
+            raw = await fetch_groups(q, probe.fields, time_from, time_to, limits)
+        except Exception as e:      # recorded; the other detections still run
+            cov.error = str(e)[:300]
+            res.errors.append(f"{probe.id}: {cov.error}")
+            res.coverage.append(cov)
+            return
+        done = []
+        for vals, n in raw:
+            cov.events += n
+            if any(str(v) in ("", EMPTY) for v in vals[:2]):
+                cov.missing += n
+                continue
+            done.append((tuple("" if str(v) == EMPTY else str(v) for v in vals), n))
+        cov.truncated = len({v[0] for v, _ in raw}) >= limits[0] and det.id != "new_destination"
+        res.coverage.append(cov)
+        res.groups_cache[key] = done
+    res.groups[det.id] = {"rows": done, "min_count": min_count, "exclude": exclude}
 
 
 async def _volume(fetch, res: RunResult, probe: Probe, query: str, time_from, time_to) -> None:

@@ -53,7 +53,7 @@ from glogarch.opensearch import clause_limit
 from glogarch.ai.query_syntax import LEADING_WILDCARD_MSG, fix_terms, query_problem
 from glogarch.utils.logging import get_logger
 from glogarch.security.attack import techniques_for
-from glogarch.security.risk import score_entities
+from glogarch.security.detectors import rule_tags
 
 log = get_logger("ai.tools")
 
@@ -1573,7 +1573,7 @@ async def _incident(args: dict, ctx: Ctx):
     if not inc:
         raise ValueError("no incident with that id")
     inc["mitre_attack"] = [{"id": t["id"], "name": t["name"]}
-                           for t in techniques_for(inc["detector"], inc["entity"], (inc.get("metrics") or {}).get("sigma_tags"))]
+                           for t in techniques_for(inc["detector"], inc["entity"], rule_tags(inc.get("metrics")))]
     return inc
 
 
@@ -1592,20 +1592,24 @@ async def _case(args: dict, ctx: Ctx):
     keep = ("id", "detector", "entity", "entity_field", "severity", "status", "first_seen", "last_seen", "metrics")
     c["incidents"] = [{**{k: i.get(k) for k in keep},
                        "mitre_attack": [t["id"] for t in techniques_for(i["detector"], i["entity"],
-                                                                        (i.get("metrics") or {}).get("sigma_tags"))]}
+                                                                        rule_tags(i.get("metrics")))]}
                       for i in c["incidents"]]
     return c
 
 
 async def _risk(args: dict, ctx: Ctx):
-    days = max(1, min(int(args.get("days") or 7), 90))
-    incs = ctx.db.security_incidents_since(datetime.utcnow() - timedelta(days=days))
-    from glogarch.security.threat_intel import matcher_for
-    ranked = score_entities(incs, ctx.db.list_security_assets(),
-                            ctx.db.latest_security_verdicts([i["id"] for i in incs]), limit=20,
-                            ti=matcher_for(ctx.settings, ctx.db))
+    from glogarch.security.entity import CHANGE_DAYS, current_risk, trends
+    days = max(1, min(int(args.get("days") or 30), 90))
+    from glogarch.security.risk import split_nameless
+    ranked, incs = current_risk(ctx.settings, ctx.db, days=days, limit=20)
+    moved = trends(ctx.db, [r["entity"] for r in ranked])
+    for r in ranked:
+        r["change_7d"] = moved[r["entity"]]["change"]
     return {"days": days, "entities": ranked,
-            "note": "score = sum over open incidents of severity weight x external 1.5 x asset criticality x AI verdict"}
+            "open_ids_signature_incidents_not_ranked": sum(1 for i in split_nameless(incs)[1] if i.get("status") != "closed"),
+            "note": "score = sum over the incidents of severity weight x external 1.5 x asset criticality x threat-intel "
+                    "listing x AI verdict x age (halves every 7 days since last seen) x 0.3 when closed; "
+                    f"change_7d = recorded score now minus {CHANGE_DAYS} days ago, null = not recorded that long yet"}
 
 
 async def _archive_status(args: dict, ctx: Ctx):
@@ -1685,8 +1689,8 @@ def _own_tools() -> list[Tool]:
              {"type": "object", "properties": {"status": {"type": "string", "enum": ["open", "in_progress", "closed"]}}}, _cases),
         Tool("get_security_case", "One investigation (case) by id: its incidents (with MITRE ATT&CK technique ids) and its timeline of notes and changes.",
              {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}, _case),
-        Tool("security_risk_ranking", "Entities (addresses, accounts, signatures) ranked by risk score from the open security incidents of the last N days, with the asset each one is and how every point was counted.",
-             {"type": "object", "properties": {"days": {"type": "integer", "description": "1-90, default 7"}}}, _risk),
+        Tool("security_risk_ranking", "Entities (addresses, accounts, hosts) ranked by risk score from the open security incidents of the last N days, with the asset each one is, how every point was counted and how the score moved in 7 days.",
+             {"type": "object", "properties": {"days": {"type": "integer", "description": "1-90, default 30"}}}, _risk),
         Tool("archive_status", "How jt-glogarch's archiving is doing. Per Graylog server: number of archives, earliest and latest archived time, hours since the latest, records, bytes, and the GAPS (time between the earliest and latest archive that no archive covers). Also: archives the last verify found corrupted/missing/tampered, running jobs with progress and estimated hours left, the last export, verify and cleanup jobs with their result notes and 7-day counts, every schedule with last and next run, and the archive disk's free space with months left at the current rate. Archives keep logs Graylog may already have deleted. Use it for any question about archiving, backups, retention or whether last night's export worked.",
              {"type": "object", "properties": {}}, _archive_status),
     ]

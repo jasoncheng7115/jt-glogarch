@@ -4,7 +4,7 @@
 // keep what each detection reads. Rendered inside the Security settings panel.
 const _fm = {form: null, open: false, results: {}, busy: ''};
 
-const FM_GROUPS = ['auth', 'ids', 'waf', 'other'];
+const FM_GROUPS = ['auth', 'ids', 'waf', 'net', 'other'];
 
 function fmView() { return (_sec.data && _sec.data.field_map) || null; }
 
@@ -39,7 +39,7 @@ function fmPanelHtml() {
             </div>`;
         }).join('');
         const btn = g === 'other' ? '' : `<button type="button" class="btn-sm btn-secondary" data-act="fmDetect" data-args="${esc(JSON.stringify([g]))}" ${_fm.busy ? 'disabled' : ''}>${icon('search', 14)} ${esc(t(_fm.busy === g ? 'fm_detecting' : 'fm_detect'))}</button>`;
-        return `<div class="sec-fm-group"><div class="sec-fm-head"><h4>${esc(t('fm_g_' + g))}</h4>${btn}</div>
+        return `<div class="sec-fm-group"><div class="sec-fm-head"><h4>${esc(t('fm_g_' + g))}</h4><div class="sec-fm-acts">${fmPresetHtml(v, g)}${btn}</div></div>
             ${rows}<div class="sec-fm-res" id="fm-res-${esc(g)}">${fmResultHtml(g)}</div></div>`;
     }).join('');
     return `<details class="sec-fm" id="sec-fm" ${_fm.open ? 'open' : ''}>
@@ -54,6 +54,29 @@ function fmPanelHtml() {
                 <input type="file" accept="application/json,.json" data-act-change="fmImport" data-act-self></label>
         </div>
     </details>`;
+}
+
+// Ready values of a known log format for this group (product names are not translated).
+function fmPresetHtml(v, g) {
+    const list = (v.presets || []).filter(p => p.groups[g]);
+    if (!list.length) return '';
+    return `<select id="fm-preset-${esc(g)}" aria-label="${esc(t('fm_preset'))}" data-act-change="fmPreset" data-act-self data-group="${esc(g)}">
+        <option value="">${esc(t('fm_preset'))}</option>${list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>`;
+}
+
+function fmPreset(el) {
+    const v = fmView();
+    const p = v && (v.presets || []).find(x => x.id === el.value);
+    const vals = p && p.groups[el.dataset.group];
+    if (!vals) return;
+    for (const [key, val] of Object.entries(vals)) {
+        const inp = document.getElementById('fm-' + key);
+        if (!inp) continue;
+        inp.value = val === v.defaults[key] ? '' : val;
+        inp.classList.add('sec-fm-edited');
+    }
+    el.value = '';
+    secMsg(t('fm_preset_note').replace('{p}', p.name), 'ok');
 }
 
 function fmForm() {

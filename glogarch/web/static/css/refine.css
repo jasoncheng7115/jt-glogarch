@@ -371,6 +371,8 @@ p.text-muted.fs-085:not(:last-child), .modal-card > p.u028 { margin-bottom: 10px
     .u-nowrap, td.u147 { white-space: normal; }
     td.u149 .progress-bar { width: 44px; }
     .job-note { -webkit-line-clamp: 2; }
+    .arch-tabs { flex-wrap: wrap; }
+    #sec-tabs ~ .card .table-wrap, #sec-tabs ~ div .card .table-wrap { overflow-x: auto; }   /* wide tables scroll inside their card */
 }
 
 /* ---- Sign-in ------------------------------------------------------------- */

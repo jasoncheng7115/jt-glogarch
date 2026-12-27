@@ -257,6 +257,23 @@ CREATE TABLE IF NOT EXISTS sec_ai_analyses (
 );
 CREATE INDEX IF NOT EXISTS idx_sec_ai_inc ON sec_ai_analyses (incident_id, id);
 
+-- Site knowledge for the AI (added 1.51, security/knowledge.py): short notes about
+-- this organisation. The AI may only propose one; status 'approved' needs a person.
+CREATE TABLE IF NOT EXISTS sec_knowledge (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject     TEXT NOT NULL DEFAULT '',
+    text        TEXT NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'manual',
+    status      TEXT NOT NULL DEFAULT 'approved',
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    decided_by  TEXT NOT NULL DEFAULT '',
+    decided_at  TEXT,
+    starts_at   TEXT,
+    expires_at  TEXT,
+    incident_id INTEGER
+);
+
 -- Investigations (added 1.24). A case groups incidents for one investigation.
 -- Never deleted (closed instead): it is the record of what was looked at and
 -- decided. Its timeline keeps notes and every change, append-only.
@@ -329,6 +346,82 @@ CREATE TABLE IF NOT EXISTS sec_assets (
     UNIQUE (kind, value)
 );
 
+-- Correlation rules (added 1.49, security/correlation.py). `definition` = the rule as JSON;
+-- last_until = analysed up to here; mode 'observe' = findings go to sec_observed only.
+CREATE TABLE IF NOT EXISTS sec_corr_rules (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    severity    TEXT NOT NULL DEFAULT 'medium',
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    mode        TEXT NOT NULL DEFAULT 'observe',
+    definition  TEXT NOT NULL,
+    version     INTEGER NOT NULL DEFAULT 1,
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_by  TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL,
+    last_run_at TEXT,
+    last_until  TEXT,
+    last_count  INTEGER,
+    last_error  TEXT NOT NULL DEFAULT '',
+    last_note   TEXT NOT NULL DEFAULT '',
+    last_ms     INTEGER,
+    last_queries INTEGER,
+    last_hit_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sec_corr_versions (
+    rule_id     INTEGER NOT NULL,
+    version     INTEGER NOT NULL,
+    definition  TEXT NOT NULL,
+    saved_by    TEXT NOT NULL DEFAULT '',
+    saved_at    TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (rule_id, version)
+);
+-- events of an entity up to used_until (epoch ms) belong to a finding already made
+CREATE TABLE IF NOT EXISTS sec_corr_state (
+    rule_id     INTEGER NOT NULL,
+    server      TEXT NOT NULL,
+    entity      TEXT NOT NULL,
+    used_until  INTEGER NOT NULL,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (rule_id, server, entity)
+);
+-- what a rule in observe mode found (added 1.49): no incident, no notification
+CREATE TABLE IF NOT EXISTS sec_observed (
+    server      TEXT NOT NULL,
+    detector    TEXT NOT NULL,
+    entity      TEXT NOT NULL,
+    entity_field TEXT NOT NULL DEFAULT '',
+    severity    TEXT NOT NULL,
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL,
+    runs        INTEGER NOT NULL DEFAULT 1,
+    metrics     TEXT NOT NULL DEFAULT '{}',
+    query       TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (server, detector, entity)
+);
+-- one row per local day and entity: the risk score at the last analysis of that day (added 1.50).
+-- entity '' = the sum over every entity, and says the day was recorded at all. Kept 180 days.
+CREATE TABLE IF NOT EXISTS sec_risk_daily (
+    day          TEXT NOT NULL,
+    entity       TEXT NOT NULL,
+    entity_field TEXT NOT NULL DEFAULT '',
+    score        REAL NOT NULL,
+    incidents    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, entity)
+);
+CREATE INDEX IF NOT EXISTS idx_sec_risk_entity ON sec_risk_daily (entity, day);
+-- the last backtest of each rule (added 1.49)
+CREATE TABLE IF NOT EXISTS sec_backtests (
+    detector    TEXT PRIMARY KEY,
+    days        INTEGER NOT NULL,
+    version     INTEGER,
+    ran_by      TEXT NOT NULL DEFAULT '',
+    ran_at      TEXT NOT NULL,
+    result      TEXT NOT NULL
+);
+
 -- Sigma rules (added 1.27). The YAML as given, its conversion, run results.
 CREATE TABLE IF NOT EXISTS sec_sigma_rules (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -348,7 +441,8 @@ CREATE TABLE IF NOT EXISTS sec_sigma_rules (
     last_run_at TEXT,
     last_count  INTEGER,
     last_error  TEXT NOT NULL DEFAULT '',
-    origin      TEXT NOT NULL DEFAULT ''
+    origin      TEXT NOT NULL DEFAULT '',
+    note        TEXT NOT NULL DEFAULT ''
 );
 
 -- Sigma rule library (added 1.33): SigmaHQ's release package, replaced as a whole
@@ -368,7 +462,8 @@ CREATE TABLE IF NOT EXISTS sec_sigma_library (
     yaml        TEXT NOT NULL,
     query       TEXT NOT NULL DEFAULT '',
     error       TEXT NOT NULL DEFAULT '',
-    fields      TEXT NOT NULL DEFAULT '[]'
+    fields      TEXT NOT NULL DEFAULT '[]',
+    note        TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sec_sigma_library_meta (
     k TEXT PRIMARY KEY,
@@ -497,6 +592,64 @@ CREATE TABLE IF NOT EXISTS sec_pairs (
     PRIMARY KEY (server, account, source)
 );
 CREATE INDEX IF NOT EXISTS idx_sec_pairs_acct ON sec_pairs (server, account);
+
+-- Behaviour baselines (added 1.52, security/baseline.py). kind: login (a = account),
+-- host (account, server), geo (account, "lat,long|country"), dest (server, external network).
+CREATE TABLE IF NOT EXISTS sec_baseline_pairs (
+    server     TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    a          TEXT NOT NULL,
+    b          TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL,
+    PRIMARY KEY (server, kind, a, b)
+);
+CREATE INDEX IF NOT EXISTS idx_sec_baseline_b ON sec_baseline_pairs (server, kind, b);
+-- The clock hours (bit 0-23, the server's local time) an account logged in, per day.
+CREATE TABLE IF NOT EXISTS sec_account_days (
+    server  TEXT NOT NULL,
+    account TEXT NOT NULL,
+    day     TEXT NOT NULL,
+    hours   INTEGER NOT NULL,
+    PRIMARY KEY (server, account, day)
+);
+CREATE INDEX IF NOT EXISTS idx_sec_account_days ON sec_account_days (server, day);
+-- The last blind spot check per server (security/blindspots.py).
+CREATE TABLE IF NOT EXISTS sec_blind_checks (
+    server TEXT PRIMARY KEY,
+    ran_by TEXT NOT NULL DEFAULT '',
+    ran_at TEXT NOT NULL,
+    result TEXT NOT NULL
+);
+
+-- Look backs over the archives (security/retro_run.py, 1.53): the newest KEEP_RETRO.
+CREATE TABLE IF NOT EXISTS sec_retro (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    mode   TEXT NOT NULL,
+    ran_by TEXT NOT NULL DEFAULT '',
+    ran_at TEXT NOT NULL,
+    asked  TEXT NOT NULL DEFAULT '',
+    found  INTEGER NOT NULL DEFAULT 0,
+    result TEXT NOT NULL
+);
+
+-- AI threat hunts (security/hunt.py, 1.55): the newest KEEP_HUNTS. marks = {finding index: {mark, note, by, at}}.
+CREATE TABLE IF NOT EXISTS sec_hunts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server     TEXT NOT NULL DEFAULT '',
+    ran_by     TEXT NOT NULL DEFAULT '',
+    ran_at     TEXT NOT NULL,
+    trigger    TEXT NOT NULL DEFAULT 'manual',
+    status     TEXT NOT NULL,
+    model      TEXT NOT NULL DEFAULT '',
+    tokens     INTEGER NOT NULL DEFAULT 0,
+    elapsed_ms INTEGER NOT NULL DEFAULT 0,
+    error      TEXT NOT NULL DEFAULT '',
+    leads      INTEGER NOT NULL DEFAULT 0,
+    findings   INTEGER NOT NULL DEFAULT 0,
+    result     TEXT NOT NULL,
+    marks      TEXT NOT NULL DEFAULT '{}'
+);
 
 -- Messages per hour per host / event category, one row per UTC hour (added 1.30,
 -- volume anomaly). The last run of an hour wins. Kept ~16 days.
@@ -787,6 +940,33 @@ class ArchiveDB:
                 conn.execute("ALTER TABLE sec_sigma_rules ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
         except Exception as e:
             log.warning("Schema migration failed (sec_sigma_rules.origin)", error=str(e))
+        # observe mode and the last time a rule found something (1.49); 'active' = as before
+        try:
+            have = {row[1] for row in conn.execute("PRAGMA table_info(sec_sigma_rules)").fetchall()}
+            if have and "mode" not in have:
+                conn.execute("ALTER TABLE sec_sigma_rules ADD COLUMN mode TEXT NOT NULL DEFAULT 'active'")
+            if have and "last_hit_at" not in have:
+                conn.execute("ALTER TABLE sec_sigma_rules ADD COLUMN last_hit_at TEXT")
+        except Exception as e:
+            log.warning("Schema migration failed (sec_sigma_rules.mode)", error=str(e))
+        # note (1.48): what a converted query does differently from its rule; '' = nothing (as before)
+        for tbl in ("sec_sigma_rules", "sec_sigma_library"):
+            try:
+                have = {row[1] for row in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                if have and "note" not in have:
+                    conn.execute(f"ALTER TABLE {tbl} ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            except Exception as e:
+                log.warning("Schema migration failed (note)", table=tbl, error=str(e))
+        # sec_ai_analyses.feedback* (1.51): what a person said about an analysis; '' = nothing said (as before)
+        try:
+            have = {row[1] for row in conn.execute("PRAGMA table_info(sec_ai_analyses)").fetchall()}
+            for col, ddl in (("feedback", "TEXT NOT NULL DEFAULT ''"), ("feedback_verdict", "TEXT NOT NULL DEFAULT ''"),
+                             ("feedback_note", "TEXT NOT NULL DEFAULT ''"),
+                             ("feedback_by", "TEXT NOT NULL DEFAULT ''"), ("feedback_at", "TEXT")):
+                if have and col not in have:
+                    conn.execute(f"ALTER TABLE sec_ai_analyses ADD COLUMN {col} {ddl}")
+        except Exception as e:
+            log.warning("Schema migration failed (sec_ai_analyses.feedback)", error=str(e))
         # sec_suppressions.condition (1.41): a Graylog query fragment; '' = the whole finding (as before)
         try:
             existing_sup = {row[1] for row in conn.execute("PRAGMA table_info(sec_suppressions)").fetchall()}
@@ -2040,9 +2220,10 @@ class ArchiveDB:
                                 severity: str | None = None, detector: str | None = None,
                                 limit: int = 100, offset: int = 0, q: str = "",
                                 since: str | None = None, sort: str = "",
-                                order: str = "desc") -> tuple[list[dict], int]:
+                                order: str = "desc", ai: str = "") -> tuple[list[dict], int]:
         """`q`: text in the entity, the detection or a Sigma rule's title (case-insensitive for
         ASCII, % and _ literal); `since`: last seen at or after this stored timestamp;
+        `ai`: the AI's newest verdict, or "none" = not analysed yet;
         `sort`: a key of INCIDENT_SORT (else last seen), so the whole list is sorted before paging."""
         import json as _json
         where, args = [], []
@@ -2059,6 +2240,13 @@ class ArchiveDB:
         if since:
             where.append("last_seen >= ?")
             args.append(since)
+        if ai == "none":
+            where.append("id NOT IN (SELECT incident_id FROM sec_ai_analyses WHERE verdict IS NOT NULL)")
+        elif ai:
+            # the newest successful analysis decides, as in latest_security_verdicts
+            where.append("(SELECT a.verdict FROM sec_ai_analyses a WHERE a.incident_id = sec_incidents.id "
+                         "AND a.verdict IS NOT NULL ORDER BY a.id DESC LIMIT 1) = ?")
+            args.append(ai)
         w = (" WHERE " + " AND ".join(where)) if where else ""
         total = self.conn.execute(f"SELECT COUNT(*) FROM sec_incidents{w}", args).fetchone()[0]  # nosec B608 - fixed column names, bound values
         rows = self.conn.execute(
@@ -2074,15 +2262,16 @@ class ArchiveDB:
     def security_incident_detectors(self) -> list[dict]:
         """Every detection that has incidents, with a Sigma rule's title, for the filter."""
         import json as _json
+
+        from glogarch.security.detectors import rule_title
         out = []
         for det, n, m in self.conn.execute(
                 "SELECT detector, COUNT(*), MAX(metrics) FROM sec_incidents GROUP BY detector ORDER BY COUNT(*) DESC"):
             title = ""
-            if str(det).startswith("sigma:"):
-                try:
-                    title = (_json.loads(m or "{}") or {}).get("sigma_title") or ""
-                except ValueError:
-                    title = ""
+            try:
+                title = rule_title(str(det), _json.loads(m or "{}") or {}, prefix=False)
+            except ValueError:
+                title = ""
             out.append({"detector": det, "count": n, "title": title})
         return out
 
@@ -2170,10 +2359,21 @@ class ArchiveDB:
                                   (_dt_to_str(now - timedelta(days=run_days)),))
                 self.conn.execute("DELETE FROM sec_seen WHERE last_seen < ?",
                                   (_dt_to_str(now - timedelta(days=seen_days)),))
+                self.conn.execute("DELETE FROM sec_observed WHERE last_seen < ?",
+                                  (_dt_to_str(now - timedelta(days=min(incident_days, 90))),))
+                # a rule reads at most two windows (2 days) and one catch-up day back
+                self.conn.execute("DELETE FROM sec_corr_state WHERE updated_at < ?",
+                                  (_dt_to_str(now - timedelta(days=7)),))
                 self.conn.execute("DELETE FROM sec_pairs WHERE last_seen < ?",
                                   (_dt_to_str(now - timedelta(days=seen_days)),))
+                self.conn.execute("DELETE FROM sec_baseline_pairs WHERE last_seen < ?",
+                                  (_dt_to_str(now - timedelta(days=seen_days)),))
+                self.conn.execute("DELETE FROM sec_account_days WHERE day < ?",
+                                  ((now - timedelta(days=self.ACCOUNT_DAYS)).strftime("%Y-%m-%d"),))
                 self.conn.execute("DELETE FROM sec_volumes WHERE hour < ?",
                                   (_dt_to_str(now - timedelta(days=volume_days)),))
+                self.conn.execute("DELETE FROM sec_risk_daily WHERE day < ?",
+                                  ((now - timedelta(days=self.RISK_DAILY_DAYS)).strftime("%Y-%m-%d"),))
                 # an expired suppression stays listed for 90 days, then goes
                 self.conn.execute("DELETE FROM sec_suppressions WHERE expires_at IS NOT NULL AND expires_at < ?",
                                   (_dt_to_str(now - timedelta(days=90)),))
@@ -2210,6 +2410,207 @@ class ArchiveDB:
             except Exception:
                 self._rollback_safely()
                 raise
+
+    # --- behaviour baselines (1.52) -------------------------------------------------
+
+    ACCOUNT_DAYS = 40
+
+    def baseline_history(self, server: str, kind: str, keys: list[str]) -> tuple[dict, dict]:
+        """({(a, b): (first_seen, last_seen)}, {a: first_seen}) for the given `a` values."""
+        known: dict[tuple[str, str], tuple[datetime, datetime]] = {}
+        first: dict[str, datetime] = {}
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            for a, b, f, s in self.conn.execute(
+                    f"SELECT a, b, first_seen, last_seen FROM sec_baseline_pairs "  # nosec B608 - placeholders only
+                    f"WHERE server = ? AND kind = ? AND a IN ({marks})", (server, kind, *chunk)):
+                fd, sd = _str_to_dt(f), _str_to_dt(s)
+                known[(a, b)] = (fd, sd)
+                if a not in first or fd < first[a]:
+                    first[a] = fd
+        return known, first
+
+    def baseline_first_b(self, server: str, kind: str, values: list[str]) -> dict[str, datetime]:
+        """{b: when anyone was first seen with it}."""
+        out: dict[str, datetime] = {}
+        for i in range(0, len(values), 500):
+            chunk = values[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            for b, f in self.conn.execute(
+                    f"SELECT b, MIN(first_seen) FROM sec_baseline_pairs "  # nosec B608 - placeholders only
+                    f"WHERE server = ? AND kind = ? AND b IN ({marks}) GROUP BY b", (server, kind, *chunk)):
+                out[b] = _str_to_dt(f)
+        return out
+
+    def record_baseline(self, server: str, kind: str, pairs: list[tuple[str, str]], when: datetime) -> None:
+        now = _dt_to_str(when)
+        with self._lock:
+            try:
+                self.conn.executemany(
+                    "INSERT INTO sec_baseline_pairs (server, kind, a, b, first_seen, last_seen) "
+                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (server, kind, a, b) DO UPDATE SET last_seen = excluded.last_seen",
+                    [(server, kind, a, b, now, now) for a, b in pairs])
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def account_days(self, server: str, accounts: list[str], since: datetime) -> dict[str, dict[str, int]]:
+        """{account: {local day: hour bits}} since a local day."""
+        out: dict[str, dict[str, int]] = {}
+        for i in range(0, len(accounts), 500):
+            chunk = accounts[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            for a, d, h in self.conn.execute(
+                    f"SELECT account, day, hours FROM sec_account_days "  # nosec B608 - placeholders only
+                    f"WHERE server = ? AND day >= ? AND account IN ({marks})",
+                    (server, since.strftime("%Y-%m-%d"), *chunk)):
+                out.setdefault(a, {})[d] = h
+        return out
+
+    def account_observed_days(self, server: str, since: datetime) -> int:
+        """Days since a local day on which any login was read."""
+        return self.conn.execute("SELECT COUNT(DISTINCT day) FROM sec_account_days WHERE server = ? AND day >= ?",
+                                 (server, since.strftime("%Y-%m-%d"))).fetchone()[0]
+
+    def account_weekend_days(self, server: str, since: datetime) -> int:
+        """Of those days, how many were a Saturday or Sunday."""
+        return self.conn.execute(
+            "SELECT COUNT(DISTINCT day) FROM sec_account_days WHERE server = ? AND day >= ? "
+            "AND strftime('%w', day) IN ('0', '6')", (server, since.strftime("%Y-%m-%d"))).fetchone()[0]
+
+    def record_account_hours(self, server: str, accounts: list[str], hours: list[tuple[str, int]]) -> None:
+        bits: dict[str, int] = {}
+        for day, h in hours:
+            bits[day] = bits.get(day, 0) | 1 << h
+        with self._lock:
+            try:
+                self.conn.executemany(
+                    "INSERT INTO sec_account_days (server, account, day, hours) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT (server, account, day) DO UPDATE SET hours = hours | excluded.hours",
+                    [(server, a, d, m) for a in accounts for d, m in bits.items()])
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def save_blind_check(self, server: str, by: str, result: dict) -> None:
+        with self._lock:
+            try:
+                self.conn.execute("INSERT OR REPLACE INTO sec_blind_checks (server, ran_by, ran_at, result) "
+                                  "VALUES (?, ?, ?, ?)",
+                                  (server, by, _dt_to_str(datetime.utcnow()), json.dumps(result, ensure_ascii=False)))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def get_blind_check(self, server: str) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sec_blind_checks WHERE server = ?", (server,)).fetchone()
+        return {**dict(r), "result": json.loads(r["result"])} if r else None
+
+    KEEP_RETRO = 20
+
+    def save_retro(self, mode: str, by: str, asked: str, result: dict) -> int:
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    "INSERT INTO sec_retro (mode, ran_by, ran_at, asked, found, result) VALUES (?, ?, ?, ?, ?, ?)",
+                    (mode, by, _dt_to_str(datetime.utcnow()), asked, len(result["values"]),
+                     json.dumps(result, ensure_ascii=False)))
+                # per kind: twenty questions of a person must not push out the last list check, which
+                # remembers what was already reported
+                self.conn.execute("DELETE FROM sec_retro WHERE mode = ? AND id NOT IN "
+                                  "(SELECT id FROM sec_retro WHERE mode = ? ORDER BY id DESC LIMIT ?)",
+                                  (mode, mode, self.KEEP_RETRO))
+                self.conn.commit()
+                return cur.lastrowid
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def list_retro(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT id, mode, ran_by, ran_at, asked, found FROM sec_retro ORDER BY id DESC")]
+
+    def get_retro(self, rid: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sec_retro WHERE id = ?", (rid,)).fetchone()
+        return {**dict(r), "result": json.loads(r["result"])} if r else None
+
+    def last_retro(self, mode: str) -> dict | None:
+        r = self.conn.execute("SELECT id FROM sec_retro WHERE mode = ? ORDER BY id DESC LIMIT 1", (mode,)).fetchone()
+        return self.get_retro(r["id"]) if r else None
+
+    KEEP_HUNTS = 90
+
+    def add_hunt(self, row: dict, result: dict) -> int:
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    "INSERT INTO sec_hunts (server, ran_by, ran_at, trigger, status, model, tokens, elapsed_ms, error, "
+                    "leads, findings, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (row["server"], row["ran_by"], _dt_to_str(row["ran_at"]), row["trigger"], row["status"], row["model"],
+                     row["tokens"], row["elapsed_ms"], row["error"], len(result["leads"]), len(result["findings"]),
+                     json.dumps(result, ensure_ascii=False)))
+                self.conn.execute("DELETE FROM sec_hunts WHERE id NOT IN "
+                                  "(SELECT id FROM sec_hunts ORDER BY id DESC LIMIT ?)", (self.KEEP_HUNTS,))
+                self.conn.commit()
+                return cur.lastrowid
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def list_hunts(self, limit: int = 30) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id, server, ran_by, ran_at, trigger, status, model, tokens, elapsed_ms, error, leads, findings, marks "
+            "FROM sec_hunts ORDER BY id DESC LIMIT ?", (int(limit),))
+        return [{**dict(r), "marked": len(json.loads(r["marks"] or "{}"))} for r in rows]
+
+    def get_hunt(self, hid: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sec_hunts WHERE id = ?", (int(hid),)).fetchone()
+        return {**dict(r), "result": json.loads(r["result"]), "marks": json.loads(r["marks"] or "{}")} if r else None
+
+    def mark_hunt(self, hid: int, n: int, mark: dict | None) -> bool:
+        """A person's answer to finding `n`; None takes it back."""
+        with self._lock:
+            h = self.get_hunt(hid)
+            if h is None or not 0 <= n < len(h["result"]["findings"]):
+                return False
+            h["marks"].pop(str(n), None)
+            if mark:
+                h["marks"][str(n)] = mark
+            try:
+                self.conn.execute("UPDATE sec_hunts SET marks = ? WHERE id = ?",
+                                  (json.dumps(h["marks"], ensure_ascii=False), int(hid)))
+                self.conn.commit()
+                return True
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def hunt_marks(self, since: datetime) -> list[dict]:
+        """People's answers since then, newest first: {subject, title, said, note, day}."""
+        out = []
+        for r in self.conn.execute("SELECT ran_at, result, marks FROM sec_hunts WHERE ran_at >= ? AND marks != '{}' "
+                                   "ORDER BY id DESC", (_dt_to_str(since),)):
+            fs = json.loads(r["result"])["findings"]
+            for n, m in json.loads(r["marks"]).items():
+                f = fs[int(n)]
+                out.append({"subject": f["subject"], "title": f["title"], "said": m["mark"], "note": m.get("note", ""),
+                            "day": str(r["ran_at"])[:10]})
+        return out
+
+    def rule_last_hits(self) -> dict[str, str]:
+        """{"sigma:3" / "corr:1": when it last matched}, from its incidents and its observed matches."""
+        out: dict[str, str] = {}
+        for table in ("sec_incidents", "sec_observed"):
+            for det, last in self.conn.execute(
+                    f"SELECT detector, MAX(last_seen) FROM {table} "  # nosec B608 - fixed names
+                    "WHERE detector LIKE 'sigma:%' OR detector LIKE 'corr:%' GROUP BY detector"):
+                out[det] = max(out.get(det, ""), last or "")
+        return out
 
     # --- message volume history (1.30) --------------------------------------------
 
@@ -2350,7 +2751,8 @@ class ArchiveDB:
 
     # --- Sigma rules (1.27) -------------------------------------------------------
 
-    SIGMA_FIELDS = ("title", "level", "tags", "yaml", "query", "error", "group_by", "threshold", "enabled", "sigma_id")
+    SIGMA_FIELDS = ("title", "level", "tags", "yaml", "query", "error", "note", "group_by", "threshold", "enabled",
+                    "sigma_id", "mode")
 
     @staticmethod
     def _sigma_row(r) -> dict:
@@ -2367,10 +2769,10 @@ class ArchiveDB:
             try:
                 cur = self.conn.execute(
                     "INSERT INTO sec_sigma_rules (sigma_id, title, level, tags, yaml, query, error, group_by, threshold, "
-                    "enabled, created_by, created_at, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+                    "enabled, created_by, created_at, updated_at, origin, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
                     (data.get("sigma_id", ""), data["title"], data["level"], _json.dumps(data.get("tags") or []),
                      data["yaml"], data.get("query", ""), data.get("error", ""), data.get("group_by") or "source",
-                     int(data.get("threshold") or 1), username, now, now, data.get("origin", "")))
+                     int(data.get("threshold") or 1), username, now, now, data.get("origin", ""), data.get("note", "")))
                 self.conn.commit()
                 return cur.lastrowid  # type: ignore[return-value]
             except Exception:
@@ -2406,7 +2808,7 @@ class ArchiveDB:
     # --- Sigma rule library (added 1.33) ---
 
     LIBRARY_COLS = ("sigma_id", "path", "title", "status", "level", "author", "modified", "product",
-                    "category", "service", "tags", "yaml", "query", "error", "fields")
+                    "category", "service", "tags", "yaml", "query", "error", "note", "fields")
 
     @staticmethod
     def _library_row(r) -> dict:
@@ -2431,11 +2833,11 @@ class ArchiveDB:
                 self._rollback_safely()
                 raise
 
-    def update_sigma_library_conversions(self, rows: list[tuple[str, str, str]]) -> None:
-        """(query, error, fields_json, sigma_id) after the field map changed."""
+    def update_sigma_library_conversions(self, rows: list[tuple[str, str, str, str, str]]) -> None:
+        """(query, error, note, fields_json, sigma_id) after the field map changed."""
         with self._lock:
             try:
-                self.conn.executemany("UPDATE sec_sigma_library SET query = ?, error = ?, fields = ? WHERE sigma_id = ?", rows)
+                self.conn.executemany("UPDATE sec_sigma_library SET query = ?, error = ?, note = ?, fields = ? WHERE sigma_id = ?", rows)
                 self.conn.commit()
             except Exception:
                 self._rollback_safely()
@@ -2467,8 +2869,10 @@ class ArchiveDB:
     def record_sigma_result(self, rule_id: int, count: int | None, error: str) -> None:
         with self._lock:
             try:
-                self.conn.execute("UPDATE sec_sigma_rules SET last_run_at = ?, last_count = ?, last_error = ? WHERE id = ?",
-                                  (_dt_to_str(datetime.utcnow()), count, error[:500], rule_id))
+                now = _dt_to_str(datetime.utcnow())
+                self.conn.execute("UPDATE sec_sigma_rules SET last_run_at = ?, last_count = ?, last_error = ?, "
+                                  "last_hit_at = CASE WHEN ? > 0 THEN ? ELSE last_hit_at END WHERE id = ?",
+                                  (now, count, error[:500], count or 0, now, rule_id))
                 self.conn.commit()
             except Exception:
                 self._rollback_safely()
@@ -2490,11 +2894,213 @@ class ArchiveDB:
                 if not r:
                     return None
                 self.conn.execute("DELETE FROM sec_sigma_rules WHERE id = ?", (rule_id,))
+                self._forget_rule(f"sigma:{rule_id}")
                 self.conn.commit()
                 return self._sigma_row(r)
             except Exception:
                 self._rollback_safely()
                 raise
+
+    # --- correlation rules, observe mode, backtests (1.49) -------------------------
+
+    CORR_KEEP_VERSIONS = 50
+
+    def _forget_rule(self, detector: str) -> None:
+        """Inside a transaction: what only the rule itself needed. Its incidents stay."""
+        self.conn.execute("DELETE FROM sec_observed WHERE detector = ?", (detector,))
+        self.conn.execute("DELETE FROM sec_backtests WHERE detector = ?", (detector,))
+
+    @staticmethod
+    def _corr_row(r) -> dict:
+        import json as _json
+        d = dict(r)
+        d["enabled"] = bool(d["enabled"])
+        d["rule"] = _json.loads(d.pop("definition"))
+        return d
+
+    def list_corr_rules(self, enabled_only: bool = False) -> list[dict]:
+        w = " WHERE enabled = 1" if enabled_only else ""
+        return [self._corr_row(r) for r in self.conn.execute(
+            f"SELECT * FROM sec_corr_rules{w} ORDER BY enabled DESC, id").fetchall()]  # nosec B608 - fixed fragment
+
+    def get_corr_rule(self, rule_id: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sec_corr_rules WHERE id = ?", (rule_id,)).fetchone()
+        return self._corr_row(r) if r else None
+
+    def add_corr_rule(self, rule: dict, mode: str, username: str) -> int:
+        import json as _json
+        now, body = _dt_to_str(datetime.utcnow()), _json.dumps(rule, ensure_ascii=False)
+        with self._lock:
+            try:
+                rid = self.conn.execute(
+                    "INSERT INTO sec_corr_rules (title, severity, mode, definition, created_by, created_at, updated_by, "
+                    "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (rule["title"], rule["severity"], mode, body, username, now, username, now)).lastrowid
+                self.conn.execute("INSERT INTO sec_corr_versions (rule_id, version, definition, saved_by, saved_at) "
+                                  "VALUES (?, 1, ?, ?, ?)", (rid, body, username, now))
+                self.conn.commit()
+                return rid  # type: ignore[return-value]
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def save_corr_definition(self, rule_id: int, rule: dict, username: str, note: str = "") -> int | None:
+        """A new version of the rule (unchanged = the version it has). The changed rule
+        starts with the next analysis window; what the old one already reported is not reported again."""
+        import json as _json
+        now, body = _dt_to_str(datetime.utcnow()), _json.dumps(rule, ensure_ascii=False)
+        with self._lock:
+            try:
+                cur = self.conn.execute("SELECT version, definition FROM sec_corr_rules WHERE id = ?", (rule_id,)).fetchone()
+                if not cur:
+                    return None
+                if _json.loads(cur["definition"]) == rule:
+                    return cur["version"]
+                v = self.conn.execute("SELECT MAX(version) FROM sec_corr_versions WHERE rule_id = ?",
+                                      (rule_id,)).fetchone()[0] or cur["version"]
+                v += 1
+                self.conn.execute(
+                    "UPDATE sec_corr_rules SET title = ?, severity = ?, definition = ?, version = ?, updated_by = ?, "
+                    "updated_at = ?, last_until = NULL, last_error = '', last_note = '' WHERE id = ?",
+                    (rule["title"], rule["severity"], body, v, username, now, rule_id))
+                self.conn.execute("INSERT INTO sec_corr_versions (rule_id, version, definition, saved_by, saved_at, note) "
+                                  "VALUES (?, ?, ?, ?, ?, ?)", (rule_id, v, body, username, now, note))
+                self.conn.execute("DELETE FROM sec_corr_versions WHERE rule_id = ? AND version <= ?",
+                                  (rule_id, v - self.CORR_KEEP_VERSIONS))
+                self.conn.commit()
+                return v
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def set_corr_rule(self, rule_id: int, *, enabled: bool | None = None, mode: str | None = None) -> None:
+        with self._lock:
+            try:
+                if enabled is not None:
+                    # switched on again: from now on, not everything since it was switched off
+                    self.conn.execute("UPDATE sec_corr_rules SET last_until = CASE WHEN enabled = ? THEN last_until END, "
+                                      "enabled = ? WHERE id = ?", (int(enabled), int(enabled), rule_id))
+                if mode is not None:
+                    self.conn.execute("UPDATE sec_corr_rules SET mode = ? WHERE id = ?", (mode, rule_id))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def delete_corr_rule(self, rule_id: int) -> dict | None:
+        with self._lock:
+            try:
+                r = self.conn.execute("SELECT * FROM sec_corr_rules WHERE id = ?", (rule_id,)).fetchone()
+                if not r:
+                    return None
+                self.conn.execute("DELETE FROM sec_corr_rules WHERE id = ?", (rule_id,))
+                self.conn.execute("DELETE FROM sec_corr_versions WHERE rule_id = ?", (rule_id,))
+                self.conn.execute("DELETE FROM sec_corr_state WHERE rule_id = ?", (rule_id,))
+                self._forget_rule(f"corr:{rule_id}")
+                self.conn.commit()
+                return self._corr_row(r)
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def list_corr_versions(self, rule_id: int) -> list[dict]:
+        import json as _json
+        out = []
+        for r in self.conn.execute("SELECT * FROM sec_corr_versions WHERE rule_id = ? ORDER BY version DESC", (rule_id,)):
+            d = dict(r)
+            d["rule"] = _json.loads(d.pop("definition"))
+            out.append(d)
+        return out
+
+    def corr_state(self, rule_id: int, server: str) -> dict[str, int]:
+        return {r["entity"]: r["used_until"] for r in self.conn.execute(
+            "SELECT entity, used_until FROM sec_corr_state WHERE rule_id = ? AND server = ?", (rule_id, server))}
+
+    def save_corr_state(self, rule_id: int, server: str, used: dict[str, int], now: datetime) -> None:
+        if not used:
+            return
+        with self._lock:
+            try:
+                self.conn.executemany(
+                    "INSERT INTO sec_corr_state (rule_id, server, entity, used_until, updated_at) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT (rule_id, server, entity) DO UPDATE SET used_until = excluded.used_until, "
+                    "updated_at = excluded.updated_at",
+                    [(rule_id, server, e, int(t), _dt_to_str(now)) for e, t in used.items()])
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def record_corr_result(self, rule_id: int, res: dict) -> None:
+        """`res`: count (None = not evaluated), error, note, until, ms, queries."""
+        now = _dt_to_str(datetime.utcnow())
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "UPDATE sec_corr_rules SET last_run_at = ?, last_until = COALESCE(?, last_until), last_count = ?, "
+                    "last_error = ?, last_note = ?, last_ms = ?, last_queries = ?, "
+                    "last_hit_at = CASE WHEN ? > 0 THEN ? ELSE last_hit_at END WHERE id = ?",
+                    (now, res.get("until"), res.get("count"), (res.get("error") or "")[:500], (res.get("note") or "")[:500],
+                     res.get("ms"), res.get("queries"), res.get("count") or 0, now, rule_id))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def record_observed(self, server: str, findings: list[dict], now: datetime) -> None:
+        import json as _json
+        if not findings:
+            return
+        n = _dt_to_str(now)
+        with self._lock:
+            try:
+                self.conn.executemany(
+                    "INSERT INTO sec_observed (server, detector, entity, entity_field, severity, first_seen, last_seen, "
+                    "metrics, query) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (server, detector, entity) DO UPDATE SET "
+                    "severity = excluded.severity, last_seen = excluded.last_seen, runs = runs + 1, "
+                    "metrics = excluded.metrics, query = excluded.query, entity_field = excluded.entity_field",
+                    [(server, f["detector"], f["entity"], f.get("entity_field") or "", f["severity"], n, n,
+                      _json.dumps(f.get("metrics") or {}), f.get("query") or "") for f in findings])
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def list_observed(self, detector: str, limit: int = 200) -> list[dict]:
+        import json as _json
+        out = []
+        for r in self.conn.execute("SELECT * FROM sec_observed WHERE detector = ? ORDER BY last_seen DESC, entity LIMIT ?",
+                                   (detector, limit)):
+            d = dict(r)
+            d["metrics"] = _json.loads(d.get("metrics") or "{}")
+            out.append(d)
+        return out
+
+    def observed_counts(self) -> dict[str, int]:
+        return {r[0]: r[1] for r in self.conn.execute("SELECT detector, COUNT(*) FROM sec_observed GROUP BY detector")}
+
+    def save_backtest(self, detector: str, days: int, version: int | None, username: str, result: dict) -> None:
+        import json as _json
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO sec_backtests (detector, days, version, ran_by, ran_at, result) VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (detector) DO UPDATE SET days = excluded.days, version = excluded.version, "
+                    "ran_by = excluded.ran_by, ran_at = excluded.ran_at, result = excluded.result",
+                    (detector, days, version, username, _dt_to_str(datetime.utcnow()), _json.dumps(result, ensure_ascii=False)))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def get_backtest(self, detector: str) -> dict | None:
+        import json as _json
+        r = self.conn.execute("SELECT * FROM sec_backtests WHERE detector = ?", (detector,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d["result"] = _json.loads(d["result"])
+        return d
 
     # --- assets (1.25) ----------------------------------------------------------
 
@@ -2550,6 +3156,73 @@ class ArchiveDB:
         rows = self.conn.execute("SELECT * FROM sec_incidents WHERE last_seen >= ? ORDER BY last_seen DESC LIMIT ?",
                                  (_dt_to_str(since), limit)).fetchall()
         return [{**dict(r), "metrics": _json.loads(r["metrics"] or "{}")} for r in rows]
+
+    def first_security_run(self) -> str | None:
+        """When the oldest analysis run on record started."""
+        r = self.conn.execute("SELECT MIN(started_at) AS t FROM sec_runs").fetchone()
+        return r["t"] if r else None
+
+    # --- risk by day, one entity (1.50) -----------------------------------------
+
+    RISK_DAILY_DAYS = 180
+
+    def record_risk_day(self, day: str, total: float, rows: list[dict]) -> None:
+        """Replaces the record of `day` (the last analysis of a day wins)."""
+        with self._lock:
+            try:
+                self.conn.execute("DELETE FROM sec_risk_daily WHERE day = ?", (day,))
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO sec_risk_daily (day, entity, entity_field, score, incidents) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    [(day, "", "", float(total), sum(int(r["incidents"]) for r in rows))]
+                    + [(day, r["entity"], r.get("entity_field") or "", float(r["score"]), int(r["incidents"]))
+                       for r in rows if r["entity"]])
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def risk_days(self, entities: list[str], since_day: str) -> tuple[list[str], dict[str, dict[str, float]]]:
+        """(days recorded since `since_day`, {entity: {day: score}}); entity '' = the total."""
+        days = [r[0] for r in self.conn.execute(
+            "SELECT day FROM sec_risk_daily WHERE entity = '' AND day >= ? ORDER BY day", (since_day,))]
+        out: dict[str, dict[str, float]] = {}
+        for i in range(0, len(entities), 500):
+            chunk = entities[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            for e, d, s in self.conn.execute(
+                    f"SELECT entity, day, score FROM sec_risk_daily "  # nosec B608 - placeholders only
+                    f"WHERE day >= ? AND entity IN ({marks})", (since_day, *chunk)):
+                out.setdefault(e, {})[d] = s
+        return days, out
+
+    def entity_incidents(self, value: str, since: datetime, limit: int = 200) -> list[dict]:
+        """Incidents whose source / subject is `value` (letter case ignored), newest first."""
+        rows = self.conn.execute(
+            "SELECT * FROM sec_incidents WHERE entity = ? COLLATE NOCASE AND last_seen >= ? "
+            "ORDER BY last_seen DESC LIMIT ?", (value, _dt_to_str(since), limit)).fetchall()
+        return [{**dict(r), "metrics": json.loads(r["metrics"] or "{}")} for r in rows]
+
+    def entity_mentions(self, value: str, since: datetime, limit: int = 20) -> list[dict]:
+        """Incidents of OTHER entities whose recorded figures name `value` as a whole value."""
+        needle = json.dumps(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = self.conn.execute(
+            "SELECT * FROM sec_incidents WHERE last_seen >= ? AND metrics LIKE ? ESCAPE '\\' "
+            "AND entity != ? COLLATE NOCASE ORDER BY last_seen DESC LIMIT ?",
+            (_dt_to_str(since), f"%{needle}%", value, limit)).fetchall()
+        return [{**dict(r), "metrics": json.loads(r["metrics"] or "{}")} for r in rows]
+
+    def entity_logins(self, value: str, limit: int = 100) -> tuple[list[dict], list[dict]]:
+        """(sources this account logged in from, accounts that logged in from this source)."""
+        q = ("SELECT server, account, source, first_seen, last_seen FROM sec_pairs "
+             "WHERE {} = ? COLLATE NOCASE ORDER BY last_seen DESC LIMIT ?")
+        return ([dict(r) for r in self.conn.execute(q.format("account"), (value, limit))],
+                [dict(r) for r in self.conn.execute(q.format("source"), (value, limit))])
+
+    def entity_observed(self, value: str) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT server, detector, entity_field, severity, first_seen, last_seen, runs FROM sec_observed "
+            "WHERE entity = ? COLLATE NOCASE ORDER BY last_seen DESC LIMIT 50", (value,))]
 
     # --- investigations / cases (1.24) ----------------------------------------
 
@@ -2755,7 +3428,12 @@ class ArchiveDB:
         return d
 
     def cases_for_incidents(self, incident_ids: list[int]) -> dict[int, list[dict]]:
-        ids = [int(i) for i in incident_ids][:1000]
+        ids = [int(i) for i in incident_ids]
+        if len(ids) > 1000:
+            many: dict[int, list[dict]] = {}
+            for k in range(0, len(ids), 1000):
+                many.update(self.cases_for_incidents(ids[k:k + 1000]))
+            return many
         if not ids:
             return {}
         marks = ",".join("?" * len(ids))
@@ -2790,6 +3468,120 @@ class ArchiveDB:
                 self._rollback_safely()
                 raise
 
+    def set_analysis_feedback(self, analysis_id: int, *, feedback: str, verdict: str, note: str,
+                              username: str) -> bool:
+        """An administrator's judgement of an analysis: '' (withdrawn) | right | wrong, with the
+        verdict it should have been when wrong."""
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    "UPDATE sec_ai_analyses SET feedback = ?, feedback_verdict = ?, feedback_note = ?, "
+                    "feedback_by = ?, feedback_at = ? WHERE id = ? AND verdict IS NOT NULL",
+                    (feedback, verdict, note, username if feedback else "",
+                     _dt_to_str(datetime.utcnow()) if feedback else None, int(analysis_id)))
+                self.conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def ai_quality(self, since: datetime) -> dict:
+        """Numbers about the analyses since `since`: per verdict, failures, cost, and what people said."""
+        s = _dt_to_str(since)
+        r = self.conn.execute(
+            "SELECT COUNT(*) AS n, SUM(verdict IS NULL) AS failed, SUM(tokens) AS tokens, "
+            "SUM(trigger = 'auto') AS auto, AVG(CASE WHEN verdict IS NOT NULL THEN elapsed_ms END) AS ms, "
+            "SUM(feedback = 'right') AS n_right, SUM(feedback = 'wrong') AS n_wrong, "
+            "SUM(verdict IS NOT NULL AND unverified != '[]') AS unverified "
+            "FROM sec_ai_analyses WHERE created_at >= ?", (s,)).fetchone()
+        out = {"total": r["n"], "failed": r["failed"] or 0, "auto": r["auto"] or 0, "tokens": r["tokens"] or 0,
+               "avg_ms": int(r["ms"] or 0), "right": r["n_right"] or 0, "wrong": r["n_wrong"] or 0,
+               "unverified": r["unverified"] or 0}
+        out["verdicts"] = {x["verdict"]: {"n": x["n"], "right": x["n_right"] or 0, "wrong": x["n_wrong"] or 0}
+                           for x in self.conn.execute(
+            "SELECT verdict, COUNT(*) AS n, SUM(feedback = 'right') AS n_right, SUM(feedback = 'wrong') AS n_wrong "
+            "FROM sec_ai_analyses WHERE created_at >= ? AND verdict IS NOT NULL GROUP BY verdict", (s,))}
+        out["corrections"] = [dict(x) for x in self.conn.execute(
+            "SELECT a.id, a.incident_id, a.created_at, a.model, a.verdict, a.feedback_verdict, a.feedback_note, "
+            "a.feedback_by, a.feedback_at, i.entity, i.detector, i.metrics FROM sec_ai_analyses a "
+            "LEFT JOIN sec_incidents i ON i.id = a.incident_id "
+            "WHERE a.created_at >= ? AND a.feedback = 'wrong' ORDER BY a.id DESC LIMIT 50", (s,))]
+        out["models"] = [dict(x) for x in self.conn.execute(
+            "SELECT model, COUNT(*) AS n, SUM(verdict IS NULL) AS failed, SUM(feedback = 'right') AS n_right, "
+            "SUM(feedback = 'wrong') AS n_wrong, SUM(tokens) AS tokens, "
+            "AVG(CASE WHEN verdict IS NOT NULL THEN elapsed_ms END) AS ms "
+            "FROM sec_ai_analyses WHERE created_at >= ? GROUP BY model ORDER BY n DESC LIMIT 20", (s,))]
+        return out
+
+    # --- site knowledge (1.51) ----------------------------------------------------
+
+    def list_knowledge(self, status: str | None = None) -> list[dict]:
+        w, a = (" WHERE status = ?", (status,)) if status else ("", ())
+        return [dict(r) for r in self.conn.execute(
+            f"SELECT * FROM sec_knowledge{w} ORDER BY id DESC", a)]  # nosec B608 - fixed text, bound value
+
+    def get_knowledge(self, kid: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sec_knowledge WHERE id = ?", (int(kid),)).fetchone()
+        return dict(r) if r else None
+
+    def add_knowledge(self, *, subject: str, text: str, source: str, status: str, created_by: str,
+                      starts_at: datetime | None = None, expires_at: datetime | None = None,
+                      incident_id: int | None = None) -> int:
+        now = _dt_to_str(datetime.utcnow())
+        decided = status == "approved"
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    "INSERT INTO sec_knowledge (subject, text, source, status, created_by, created_at, decided_by, "
+                    "decided_at, starts_at, expires_at, incident_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (subject, text, source, status, created_by, now, created_by if decided else "",
+                     now if decided else None, _dt_to_str(starts_at) if starts_at else None,
+                     _dt_to_str(expires_at) if expires_at else None, incident_id))
+                self.conn.commit()
+                return cur.lastrowid  # type: ignore[return-value]
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def update_knowledge(self, kid: int, *, subject: str, text: str, status: str, username: str,
+                         starts_at: datetime | None, expires_at: datetime | None) -> bool:
+        """Saved by a person: the saved text is what that person stands for (decided_by)."""
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    "UPDATE sec_knowledge SET subject = ?, text = ?, status = ?, decided_by = ?, decided_at = ?, "
+                    "starts_at = ?, expires_at = ? WHERE id = ?",
+                    (subject, text, status, username, _dt_to_str(datetime.utcnow()),
+                     _dt_to_str(starts_at) if starts_at else None,
+                     _dt_to_str(expires_at) if expires_at else None, int(kid)))
+                self.conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def delete_knowledge(self, kid: int) -> bool:
+        with self._lock:
+            try:
+                cur = self.conn.execute("DELETE FROM sec_knowledge WHERE id = ?", (int(kid),))
+                self.conn.commit()
+                return cur.rowcount > 0
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def incidents_of_entities(self, server: str, entities: list[str], exclude_id: int,
+                              limit: int = 20) -> list[dict]:
+        """Other incidents on any of these entities (one server), newest first."""
+        ents = list(dict.fromkeys(str(e) for e in entities))[:50]
+        if not ents:
+            return []
+        marks = ",".join("?" * len(ents))
+        return [dict(r) for r in self.conn.execute(
+            f"SELECT id, detector, entity, severity, status, first_seen, last_seen, metrics FROM sec_incidents "  # nosec B608 - placeholders only, bound values
+            f"WHERE server = ? AND id != ? AND entity IN ({marks}) ORDER BY last_seen DESC, id DESC LIMIT ?",
+            (server, int(exclude_id), *ents, int(limit)))]
+
     @staticmethod
     def _analysis_row(r) -> dict:
         import json as _json
@@ -2810,7 +3602,12 @@ class ArchiveDB:
 
     def latest_security_verdicts(self, incident_ids: list[int]) -> dict[int, dict]:
         """{incident_id: {verdict, confidence, created_at}} of the newest successful analysis."""
-        ids = [int(i) for i in incident_ids][:1000]
+        ids = [int(i) for i in incident_ids]
+        if len(ids) > 1000:     # the risk ranking reads up to 20,000 incidents: none may be left out
+            out: dict[int, dict] = {}
+            for k in range(0, len(ids), 1000):
+                out.update(self.latest_security_verdicts(ids[k:k + 1000]))
+            return out
         if not ids:
             return {}
         marks = ",".join("?" * len(ids))

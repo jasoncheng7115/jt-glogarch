@@ -348,9 +348,9 @@ def security():
         (t("Count", "統計", "集計"), t("Fixed aggregations in Graylog: failed and successful logins, IDS alerts, WAF records. Counts only, never message text.",
                                         "在 Graylog 跑固定的聚合查詢：登入失敗與成功、IDS 告警、WAF 記錄。只讀筆數，不讀訊息內容。",
                                         "Graylog で固定の集計：ログインの失敗と成功、IDS アラート、WAF 記録。件数だけで、本文は読みません。")),
-        (t("Detect", "偵測", "検知"), t("Brute force, password spraying, web scans, silent sources, unusual volume, new login sources and your Sigma rules.",
-                                         "暴力破解、密碼噴灑、網站掃描、來源停止傳送、記錄量異常、帳號從新來源登入，以及您的 Sigma 規則。",
-                                         "総当たり、パスワードスプレー、Web スキャン、送信停止、ログ量の異常、新しい送信元からのログイン、そしてお手持ちの Sigma ルール。")),
+        (t("Detect", "偵測", "検知"), t("Brute force, password spraying, web scans, silent sources, unusual volume, logins unlike the account's usual ones, your Sigma rules, and correlation rules that join several events of one account, address or host.",
+                                         "暴力破解、密碼噴灑、網站掃描、來源停止傳送、記錄量異常、與平常不同的帳號登入、您的 Sigma 規則，以及把同一個帳號、位址或主機的多種事件連起來的關聯規則。",
+                                         "総当たり、パスワードスプレー、Web スキャン、送信停止、ログ量の異常、普段と異なるログイン、お手持ちの Sigma ルール、そして同じアカウント・アドレス・ホストの複数のイベントを結び付ける相関ルール。")),
         (t("Filter", "排除", "除外"), t("Suppressions for known sources or networks; what a WAF blocked stays quiet unless it is a flood.",
                                          "已知來源或網段可設定排除；WAF 已擋下的請求不會通知，除非數量很大。",
                                          "既知の送信元やネットワークは抑制できます。WAF が遮断したものは、大量でない限り通知しません。")),
@@ -360,9 +360,9 @@ def security():
         (t("Notify", "通知", "通知"), t("New or escalated incidents go to your channels, with a link back to the incident.",
                                          "新的或升級的事件送到通知管道，並附上回到該事件的連結。",
                                          "新規または深刻度の上がったインシデントを、インシデントへのリンク付きで通知します。")),
-        (t("Investigate", "調查", "調査"), t("An AI verdict from fixed evidence queries, cases with a timeline, and a weekly summary.",
-                                              "以固定的證據查詢產生 AI 判斷、附時間軸的調查案件，以及每週摘要。",
-                                              "固定の証拠クエリに基づく AI 判定、タイムライン付きの調査ケース、週次サマリー。")),
+        (t("Investigate", "調查", "調査"), t("An AI verdict from fixed evidence queries, cases with a timeline, and a daily briefing and weekly summary.",
+                                              "以固定的證據查詢產生 AI 判斷、附時間軸的調查案件，以及每日簡報與每週摘要。",
+                                              "固定の証拠クエリに基づく AI 判定、タイムライン付きの調査ケース、日次ブリーフィングと週次サマリー。")),
     ])
     left = ticks([
         t("Off by default: an upgrade never starts querying a site's Graylog", "預設關閉：升級不會自己開始查詢站台的 Graylog",
@@ -379,10 +379,25 @@ def security():
         t("The SigmaHQ rule library can be downloaded and kept up to date, with the fields each rule needs checked against your Graylog",
           "可下載並自動更新 SigmaHQ 規則庫，並對照您的 Graylog 檢查每條規則需要的欄位",
           "SigmaHQ のルールライブラリをダウンロード・自動更新でき、各ルールに必要なフィールドを Graylog と照合します"),
+        t("A rule can be tried on up to 90 days of past logs, or run in observe mode, before it opens incidents",
+          "規則在開立資安事件之前，可先用最多 90 天的過去記錄測試，或以觀察模式執行",
+          "ルールは、インシデントを作り始める前に、最大 90 日分の過去のログで試すことも、観察モードで動かすこともできます"),
+        t("A blind-spot list names log sources that are not parsed or not covered, assets that send nothing, and rules that never match",
+          "偵測盲點清單會列出沒有解析或沒有偵測涵蓋的記錄來源、沒有送記錄的資產，以及一直沒有命中的規則",
+          "検知の死角の一覧に、解析されていない・検知の対象外のログソース、ログを送らない資産、一致しないルールを示します"),
+        t("Look back in the archives: whether an address, domain, account or file hash appears in archived logs, also after Graylog deleted them; the archives can be checked again when the threat lists change",
+          "歷史比對：查位址、網域、帳號或檔案雜湊值是否出現在已歸檔的記錄中，Graylog 已刪除的也查得到；威脅清單更新時可重新比對歸檔",
+          "過去の照合：アドレス、ドメイン、アカウント、ファイルハッシュがアーカイブ済みのログに現れたかを、Graylog から削除された後でも調べます。脅威リストの更新時に改めて照合できます"),
+        t("AI threat hunt: once a day the AI goes through accounts, sources and programs that the days before did not have, and suggests what a person should check",
+          "AI 威脅獵捕：每天由 AI 查看前幾天沒有出現過的帳號、來源與程式，並建議哪些需要由人確認",
+          "AI 脅威ハンティング：それまでの数日間になかったアカウント・送信元・プログラムを 1 日 1 回 AI が調べ、人が確認すべきものを提案します"),
+        t("Describe a correlation rule in your own words and the AI drafts it; it is tested on past logs and saved only when you do so",
+          "用文字描述需求，由 AI 草擬關聯規則；先以過去的記錄測試，由您確認後才會儲存",
+          "相関ルールを文章で説明すると AI が下書きします。過去のログで試し、保存するのは確認した後です"),
     ])
     body = st + f'<div class="two top"><div><h3>{t("What it does and does not do", "它會做與不會做的事", "すること・しないこと")}</h3>{left}</div>' \
                 f'<div class="reccard"><h3>{t("Where the evidence comes from", "證據從哪裡來", "証拠の出どころ")}</h3>' \
-                f'<p>{t("The AI analysis of an incident does not let the model choose queries: jt-glogarch runs fixed queries scoped to the incident (counts, top values, successful logins of the same source, a few sample messages) and asks for one JSON verdict. Addresses in the answer that are not in the evidence are flagged.", "資安事件的 AI 分析不讓模型自己決定查詢：jt-glogarch 只執行限定在該事件範圍內的固定查詢（筆數、前幾名的值、同一來源的成功登入、少量範例訊息），並要求模型回覆一份 JSON 判斷。回覆中出現證據裡沒有的位址會被標示出來。", "インシデントの AI 分析では、モデルにクエリを選ばせません。jt-glogarch がインシデントの範囲に限った固定クエリ（件数、上位の値、同じ送信元の成功ログイン、少数のサンプル）を実行し、JSON の判定を 1 つ求めます。証拠にないアドレスが回答に出ると印を付けます。")}</p></div></div>'
+                f'<p>{t("The AI analysis of an incident does not let the model choose queries: jt-glogarch runs fixed queries scoped to the incident (counts, top values, successful logins of the same source, a few sample messages) and asks for one JSON verdict. When further checks are turned on, the model may pick some from a fixed list first. Addresses in the answer that are not in the evidence are flagged.", "資安事件的 AI 分析不讓模型自己決定查詢：jt-glogarch 只執行限定在該事件範圍內的固定查詢（筆數、前幾名的值、同一來源的成功登入、少量範例訊息），並要求模型回覆一份 JSON 判斷。啟用進一步追查時，模型可先從固定清單中挑選檢查項目。回覆中出現證據裡沒有的位址會被標示出來。", "インシデントの AI 分析では、モデルにクエリを選ばせません。jt-glogarch がインシデントの範囲に限った固定クエリ（件数、上位の値、同じ送信元の成功ログイン、少数のサンプル）を実行し、JSON の判定を 1 つ求めます。追加調査を有効にすると、モデルは先に固定の一覧から確認項目を選べます。証拠にないアドレスが回答に出ると印を付けます。")}</p></div></div>'
     return section("security", t("A security center for Graylog Open", "Graylog Open 的資安中心", "Graylog Open のセキュリティセンター"),
                    t("Turns what Graylog already collects into incidents you can work through, without sending logs anywhere.",
                      "把 Graylog 已經收到的記錄整理成可以逐一處理的資安事件，記錄不會送往任何地方。",

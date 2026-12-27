@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 import httpx
 import yaml
 
-from glogarch.security.sigma import (CONVERTER, MAX_RULE_BYTES, YAML_LOADER, SigmaError, convert, parse_rule,
+from glogarch.security.sigma import (CONVERTER, MAX_RULE_BYTES, YAML_LOADER, SigmaError, convert_noted, parse_rule,
                                      refuse_aliases, rule_from_doc)
 from glogarch.utils.logging import get_logger
 
@@ -134,12 +134,14 @@ def convert_entry(text: str, field_map: dict, raw=None) -> dict:
     """Conversion of one rule's YAML (`raw` = the document already loaded from it)."""
     try:
         rule = rule_from_doc(raw) if raw is not None else parse_rule(text)
-        return {"query": convert(rule, field_map), "error": "", "fields": rule_fields(rule, field_map)}
+        query, note = convert_noted(rule, field_map)
+        return {"query": query, "error": "", "note": note, "fields": rule_fields(rule, field_map)}
     except SigmaError as e:
-        return {"query": "", "error": str(e)[:300], "fields": []}
+        return {"query": "", "error": str(e)[:300], "note": "", "fields": []}
     except Exception as e:   # one odd rule must not stop the whole package (or every later update)
         log.info("Sigma library rule could not be converted", error=f"{type(e).__name__}: {e}"[:200])
-        return {"query": "", "error": f"Could not be converted ({type(e).__name__})", "fields": []}
+        return {"query": "", "error": f"Could not be converted ({type(e).__name__})", "note": "",
+                "fields": []}
 
 
 def read_package(data: bytes, field_map: dict) -> tuple[list[dict], dict]:
@@ -320,19 +322,19 @@ def reconvert(db, field_map: dict, *, upgrade: bool = False) -> int:
         if not full:
             continue
         c = convert_entry(full["yaml"], field_map)
-        if (c["query"], c["error"]) == (full["query"], full["error"]):
+        if (c["query"], c["error"], c["note"]) == (full["query"], full["error"], full["note"]):
             continue
         if upgrade and c["error"] and full["query"]:
             log.warning("A Sigma rule keeps its earlier query: the converter now refuses it",
                         rule=full["title"], reason=c["error"])
             continue
-        db.update_sigma_rule(r["id"], {"query": c["query"], "error": c["error"],
+        db.update_sigma_rule(r["id"], {"query": c["query"], "error": c["error"], "note": c["note"],
                                        **({"enabled": False} if c["error"] else {})})
         changed += 1
     rows = []
     for e in db.list_sigma_library(with_yaml=True):
         c = convert_entry(e["yaml"], field_map)
-        rows.append((c["query"], c["error"], json.dumps(c["fields"]), e["sigma_id"]))
+        rows.append((c["query"], c["error"], c["note"], json.dumps(c["fields"]), e["sigma_id"]))
     db.update_sigma_library_conversions(rows)
     return changed
 
@@ -362,7 +364,8 @@ def update_added_rules(db, field_map: dict) -> list[dict]:
             continue
         conv = convert_entry(lib["yaml"], field_map)
         ch = {"yaml": lib["yaml"], "title": lib["title"], "tags": lib["tags"],
-              "level": parse_level(lib["level"]), "query": conv["query"], "error": conv["error"]}
+              "level": parse_level(lib["level"]), "query": conv["query"], "error": conv["error"],
+              "note": conv["note"]}
         if conv["error"]:
             ch["enabled"] = False
         db.update_sigma_rule(r["id"], ch)

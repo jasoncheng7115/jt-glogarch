@@ -336,6 +336,15 @@ def known_benign_note(ctx) -> str:
     return chat_note(ctx.settings, ctx.db, ctx.server.name)
 
 
+def site_knowledge_note(ctx, question: str) -> str:
+    """The administrators' notes about their own environment (security/knowledge.py); not for an
+    AI-chat-only login, like known_benign_note."""
+    if not getattr(ctx, "local_data", True) or getattr(ctx, "db", None) is None:
+        return ""
+    from glogarch.security.knowledge import chat_note
+    return chat_note(ctx.db, question)
+
+
 def system_prompt(server: str, lang: str, now: datetime | None = None, theme: str = "light", limits: str = "") -> str:
     now = now or datetime.now(timezone.utc)
     theme = theme if theme in THEME_COLOURS else "light"
@@ -522,6 +531,9 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
     benign = known_benign_note(ctx)
     if benign:
         sysmsg += "\n\n" + benign
+    site = site_knowledge_note(ctx, question)
+    if site:
+        sysmsg += "\n\n" + site
     if any(t.name == "cve_lookup" for t in tools):
         sysmsg += "\n\n" + CVE_RULES
     if any(t.name == "web_search" for t in tools):

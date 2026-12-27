@@ -26,6 +26,7 @@ TIMELINE_MAX_ROWS = 60
 
 _BLOCK = re.compile(r"```[ \t]*(html|mermaid|svg)[ \t]*\n(.*?)\n```", re.S | re.I)
 BLOCK_MAX = 400000           # characters of one page / drawing
+CAPTURE_MAX_WIDTH = 1600      # a page that cannot be drawn narrower is captured up to this wide (else its right edge is cut)
 CAPTURE_WIDTH = 900          # CSS px the page is drawn at (scaled to the PDF's ~650 px: 1100 made its text too small)
 CAPTURE_MAX_HEIGHT = 9000    # CSS px; a longer page is cut there
 PDF_WIDTH = 640              # CSS px a picture is shown at in the PDF card
@@ -446,6 +447,33 @@ BOXES_JS = """e => { const t = e.getBoundingClientRect().top;
     .map(n => n.getBoundingClientRect()).filter(r => r.height > 0).map(r => [r.top - t, r.bottom - t]); }"""
 
 
+# The width a page asks for: wider than the window when a table or a chart cannot shrink further, or when a
+# box inside it is narrower than what it holds: it would be scrolled sideways, or the content reaches past
+# its card (each card is its own picture, cut at its edge). A box that hides its overflow means to.
+NEED_WIDTH_JS = r"""() => { const W = document.documentElement.clientWidth;
+  let need = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.clientWidth > 40 && e.scrollWidth > e.clientWidth + 3 && /auto|scroll|visible/.test(getComputedStyle(e).overflowX))
+      need = Math.max(need, W + e.scrollWidth - e.clientWidth);
+  }
+  return Math.ceil(need); }"""
+
+
+async def fit_width(page, redraw) -> int:
+    """Widen the window until the page fits in it; returns the width it is captured at. The page is drawn
+    again at each width: a chart that has grown with its window holds its box open and never shrinks, so
+    resizing alone made the page wider at every step."""
+    width = CAPTURE_WIDTH
+    for _ in range(3):
+        need = int(await page.evaluate(NEED_WIDTH_JS))
+        if need <= width + 1 or width >= CAPTURE_MAX_WIDTH:
+            break
+        width = min(CAPTURE_MAX_WIDTH, need)
+        await page.set_viewport_size({"width": width, "height": 800})
+        await redraw()
+    return width
+
+
 async def capture(specs: list[dict]) -> dict:
     """{id: {"ok", "slices": [data URI ...]} | {"ok": False, "error"}} for the html / svg /
     mermaid specs. One browser for all; the context is offline and refuses every request."""
@@ -507,15 +535,16 @@ async def capture(specs: list[dict]) -> dict:
                             slices = [png_to_data_uri(png)]
                         out[s["id"]] = {"ok": True, "slices": slices, "width": int(bw), "flow": flow}
                         continue
+                    width = await fit_width(page, lambda: draw(s["src"]))
                     # a report page is light: a dashboard the model wrote for the dark chat theme is
                     # turned light before the shot
                     await page.evaluate(LIGHTEN_JS)
                     await page.wait_for_timeout(100)
                     # measure with a short viewport: scrollHeight is never less than the viewport
-                    await page.set_viewport_size({"width": CAPTURE_WIDTH, "height": 100})
+                    await page.set_viewport_size({"width": width, "height": 100})
                     await page.wait_for_timeout(300)
                     h = await page.evaluate("Math.min(document.documentElement.scrollHeight, %d)" % CAPTURE_MAX_HEIGHT)
-                    await page.set_viewport_size({"width": CAPTURE_WIDTH, "height": max(120, int(h))})
+                    await page.set_viewport_size({"width": width, "height": max(120, int(h))})
                     await page.wait_for_timeout(400)          # charts redraw at the new size
                     # the dashboard's own blocks, one picture each, so the report can lay them out like
                     # widgets and never cut one at a page end
@@ -524,18 +553,18 @@ async def capture(specs: list[dict]) -> dict:
                     for r in rects or []:
                         pad = 0 if isinstance(r.get("g"), (int, float)) else 2    # list pieces meet edge to edge
                         clip = {"x": max(0, r["x"] - pad), "y": max(0, r["y"] - pad),
-                                "width": min(CAPTURE_WIDTH, r["w"] + 2 * pad), "height": min(CAPTURE_MAX_HEIGHT, r["h"] + 2 * pad)}
+                                "width": min(width, r["w"] + 2 * pad), "height": min(CAPTURE_MAX_HEIGHT, r["h"] + 2 * pad)}
                         if clip["width"] < 20 or clip["height"] < 16:
                             continue
                         blocks.append({"img": png_to_data_uri(await page.screenshot(clip=clip)),
                                        "width": int(clip["width"]), "height": int(clip["height"]), "half": bool(r["half"]),
                                        "group": int(r["g"]) if isinstance(r.get("g"), (int, float)) else -1})
                     if len(blocks) >= 2:
-                        out[s["id"]] = {"ok": True, "blocks": blocks, "width": CAPTURE_WIDTH}
+                        out[s["id"]] = {"ok": True, "blocks": blocks, "width": width}
                         continue
                     png = await page.screenshot(full_page=False)
                     slices = slice_tall_png(png) if h > 1400 else [png_to_data_uri(png)]
-                    out[s["id"]] = {"ok": True, "slices": slices, "width": CAPTURE_WIDTH}
+                    out[s["id"]] = {"ok": True, "slices": slices, "width": width}
                 except Exception as e:       # one drawing that fails says why; the others go on
                     out[s["id"]] = {"ok": False, "error": str(e)[:300] or type(e).__name__}
                 finally:

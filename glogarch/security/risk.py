@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
 """Asset matching and risk scores (added 1.25).
 
-A risk score ranks the entities (addresses, accounts, signatures) behind the
+A risk score ranks the entities (addresses, accounts, hosts) behind the
 recent incidents so the worst comes first. It is deliberately simple and
 EXPLAINED: every point comes from one incident, multiplied by named factors the
 page lists, so an operator can see why something ranks high and disagree.
@@ -10,13 +10,18 @@ page lists, so an operator can see why something ranks high and disagree.
     score(entity) = sum over its open incidents in the window of
                     severity weight x external x asset criticality x AI verdict
 
-Closed incidents do not count (someone looked and closed them). Pure: no I/O.
+Closed incidents do not count (someone looked and closed them). With `now` (1.50, what the pages and
+the daily record use) time counts too: an incident loses half its weight every HALF_LIFE_DAYS after it
+was last seen, and a closed incident of an entity that has an open one counts x CLOSED_MULT, so a
+source that comes back after being handled ranks above one seen for the first time. Pure: no I/O.
 """
 from __future__ import annotations
 
 import ipaddress
 import re
+from datetime import datetime, timezone
 
+from glogarch.security.detectors import rule_title
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security.risk")
@@ -25,6 +30,10 @@ SEV_WEIGHT = {"low": 1.0, "medium": 3.0, "high": 8.0}
 CRITICALITY = ("low", "medium", "high", "critical")
 CRIT_MULT = {"low": 1.0, "medium": 1.5, "high": 2.0, "critical": 3.0}
 EXTERNAL_MULT = 1.5
+IDS_DETECTOR = "ids_alert_passed"
+HALF_LIFE_DAYS = 7.0
+CLOSED_MULT = 0.3
+AGE_FACTOR_FROM = 0.95      # above this (about half a day) the age says nothing: left out, x1
 VERDICT_MULT = {"malicious": 1.5, "suspicious": 1.0, "unclear": 1.0, "benign": 0.3}
 
 
@@ -90,13 +99,42 @@ def match_asset(entity: str, assets: list[dict]) -> dict | None:
     return best
 
 
+def age_mult(last_seen, now: datetime) -> float:
+    """0.5 ** (days since last seen / HALF_LIFE_DAYS); 1.0 for "just now" and for an unreadable time."""
+    try:
+        t = datetime.fromisoformat(str(last_seen).replace("Z", "+00:00"))
+    except ValueError:
+        return 1.0
+    if t.tzinfo is not None:
+        t = t.astimezone(timezone.utc).replace(tzinfo=None)
+    days = (now - t).total_seconds() / 86400
+    m = 0.5 ** (max(0.0, days) / HALF_LIFE_DAYS)
+    return 1.0 if m >= AGE_FACTOR_FROM else round(m, 2)
+
+
+def split_nameless(incidents: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(incidents that name an address, account or host, incidents that name an IDS signature).
+
+    An IDS incident is grouped by its signature. A signature is not something one can block, lock or ask
+    about, and with weekly recurring signatures it took the first places of the ranking."""
+    fields = {i.get("entity_field") for i in incidents if i.get("detector") == IDS_DETECTOR}
+    named, nameless = [], []
+    for i in incidents:
+        (nameless if i.get("detector") == IDS_DETECTOR or i.get("entity_field") in fields else named).append(i)
+    return named, nameless
+
+
 def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int, dict] | None = None,
-                   limit: int = 50, ti=None) -> list[dict]:
-    """`ti`: a threat_intel.Matcher (or None): a listed source counts x TI_MULT."""
+                   limit: int = 50, ti=None, now: datetime | None = None,
+                   closed_only: bool = False) -> list[dict]:
+    """`ti`: a threat_intel.Matcher (or None): a listed source counts x TI_MULT. `now` (naive UTC): count
+    age and history (module docstring). `closed_only`: also return entities with nothing open."""
     verdicts = verdicts or {}
     out: dict[str, dict] = {}
+    asset_of: dict[str, dict | None] = {}
     for inc in incidents:
-        if inc.get("status") == "closed":
+        closed = inc.get("status") == "closed"
+        if closed and now is None:
             continue
         ent = str(inc.get("entity") or "")
         sev = inc.get("severity", "low")
@@ -106,7 +144,9 @@ def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int
         if inc.get("external") in (1, True):
             pts *= EXTERNAL_MULT
             factors.append({"k": "external", "x": EXTERNAL_MULT})
-        asset = match_asset(ent, assets)
+        if ent not in asset_of:
+            asset_of[ent] = match_asset(ent, assets)
+        asset = asset_of[ent]
         if asset:
             m = CRIT_MULT.get(asset.get("criticality", "low"), 1.0)
             pts *= m
@@ -126,23 +166,37 @@ def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int
         elif v in VERDICT_MULT and VERDICT_MULT[v] != 1.0:
             pts *= VERDICT_MULT[v]
             factors.append({"k": "ai", "v": v, "x": VERDICT_MULT[v]})
+        if now is not None:
+            m = age_mult(inc.get("last_seen"), now)
+            if m != 1.0:
+                pts *= m
+                factors.append({"k": "age", "x": m})
+            if closed:
+                pts *= CLOSED_MULT
+                factors.append({"k": "closed", "x": CLOSED_MULT})
         row = out.setdefault(ent, {"entity": ent, "entity_field": inc.get("entity_field", ""), "score": 0.0,
-                                   "incidents": 0, "max_severity": "low", "external": inc.get("external"),
+                                   "incidents": 0, "open": 0, "max_severity": "low", "external": inc.get("external"),
                                    "asset": None, "last_seen": "", "parts": []})
         row["score"] += pts
         row["incidents"] += 1
-        if SEV_WEIGHT.get(sev, 0) > SEV_WEIGHT.get(row["max_severity"], 0):
+        # what is open decides the severity shown; closed incidents only when nothing is open
+        if not closed and not row["open"]:
             row["max_severity"] = sev
+        elif (not closed or not row["open"]) and SEV_WEIGHT.get(sev, 0) > SEV_WEIGHT.get(row["max_severity"], 0):
+            row["max_severity"] = sev
+        row["open"] += 0 if closed else 1
         if asset:
             row["asset"] = {k: asset.get(k) for k in ("id", "kind", "value", "name", "criticality", "owner")}
         if listed:
             row["threat_intel"] = listed
         row["last_seen"] = max(row["last_seen"], str(inc.get("last_seen") or ""))
         part = {"incident": inc["id"], "detector": inc.get("detector"), "points": round(pts, 2), "factors": factors}
-        if str(inc.get("detector", "")).startswith("sigma:"):
-            part["title"] = "Sigma: " + str((inc.get("metrics") or {}).get("sigma_title") or inc["detector"])
+        title = rule_title(str(inc.get("detector", "")), inc.get("metrics"))
+        if title:
+            part["title"] = title
         row["parts"].append(part)
-    ranked = sorted(out.values(), key=lambda r: (-r["score"], r["entity"]))[:limit]
+    rows = [r for r in out.values() if r["open"] or closed_only]
+    ranked = sorted(rows, key=lambda r: (-r["score"], r["entity"]))[:limit]
     for r in ranked:
         r["score"] = round(r["score"], 1)
     return ranked

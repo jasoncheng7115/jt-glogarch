@@ -456,6 +456,8 @@ security:
   ai_auto: false              # v1.22.0: AI analysis after each run (needs ai.analysis_enabled)
   ai_auto_min_severity: high  # high | medium | low: new or escalated incidents from this severity
   ai_auto_max_per_run: 3      # 1..10; each is one model call and about ten Graylog searches
+  ai_investigate: false       # v1.51.0: the AI picks further checks from a fixed list before its verdict
+  ai_investigate_rounds: 3    # 1..6 rounds of up to 3 checks; at most 30 searches, 60,000 tokens, 15 minutes
   ai_notify_verdicts: []      # v1.29.0: e.g. [malicious, suspicious]: one follow-up notification after automatic analysis
   field_map: {}               # v1.35.0: where this site keeps what the built-in detections read (Settings -> Field mapping);
                               #   keys q_auth_failure, q_auth_success, q_ids_passed, q_web_attack (queries),
@@ -465,14 +467,19 @@ security:
                               #   q_web_attack); f_status: the HTTP response code (incident context)
   sigma_field_map: {}         # v1.27.0: Sigma field -> Graylog field (edited on the Sigma tab)
   sigma_max_rules: 50         # enabled Sigma rules, one aggregation each per run
+  corr_max_rules: 20          # v1.49.0: correlation rules that may be enabled
   sigma_library_enabled: false   # v1.33.0: download SigmaHQ's rule packages (checked daily, github.com only)
   sigma_library_package: core    # core | core+ | core++ | emerging_threats | all
   sigma_library_auto_update: true  # rules added from the library follow new releases
   ti_enabled: false           # v1.28.0: download threat-intel lists (nothing about this site is sent)
   ti_feeds: [spamhaus_drop, tor_exit, feodo]
   ti_refresh_hours: 24        # 1..168
+  archive_index: false        # v1.53.0: index the addresses, names and hashes in the archives (for Look back)
+  retro_auto: false           # v1.53.0: check the archives after every update of the threat lists (needs both above)
   digest_enabled: false       # v1.32.0: weekly summary through the notification channels
   digest_cron: "0 8 * * 1"    # POSIX cron, local time (Monday 08:00); validated on save
+  briefing_enabled: false     # v1.50.0: daily briefing through the notification channels
+  briefing_cron: "0 8 * * *"  # POSIX cron, local time (every day 08:00); validated on save
   detectors:                  # per detection: enabled, min_count, exclude (all optional)
     account_multi_host:
       exclude: "user_name:/.*[$]/"   # the default: machine accounts (DC1$)
@@ -487,6 +494,16 @@ security:
     source_silent:                   # v1.26.0, off by default (aggregates a day of all messages per run)
       enabled: false
       min_count: 50                  # messages in the 24 h before the last 2 h
+    account_off_hours:               # v1.52.0, off by default (needs window_minutes <= 180, and 10 days
+      enabled: false                 #   with logins over two weeks for an account)
+    account_dormant:                 # v1.52.0, off by default (no login for 30 days; needs logins watched
+      enabled: false                 #   on 20 of the last 30 days)
+    account_new_host:                # v1.52.0, off by default (14-day learning per account and server)
+      enabled: false
+    impossible_travel:               # v1.52.0, off by default (needs Graylog GeoIP on the login source;
+      enabled: false                 #   7-day learning per account)
+    new_destination:                 # v1.52.0, off by default (only addresses rated critical or high in
+      enabled: false                 #   the asset list; 7-day learning per address)
 ```
 
 Every run reads Graylog's aggregation API (`POST /api/search/aggregate`, Graylog 6.x and 7.x;
@@ -501,6 +518,10 @@ and the usual channels. Settings are also editable on the Security Incidents pag
 With `ai_auto`, the incidents a run opened or escalated are analysed by the AI model after the
 notification is sent (never before: the model can take minutes). Analysis stops for that run at
 the first failure (LLM down, token budget used up).
+
+With `ai_investigate`, an analysis (manual or automatic) first runs its fixed queries, then lets the
+model pick further checks from a fixed list, only about names and addresses already in the evidence.
+Turning it off also ends an investigation that is running, before its next round.
 
 ---
 

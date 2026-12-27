@@ -10,7 +10,8 @@ The pattern is parsed and written again, because copying it is wrong in ways tha
   * an empty alternative `(x|)` is a different expression in Lucene;
   * an expression too large to turn into an automaton is no error in a query string: OpenSearch puts
     "matches nothing" in its place (`cpi .{2,128} -Destination`, measured). The same work is counted
-    here first (`check_size`) and such an expression is refused.
+    here first (`check_size`) and such an expression is refused, or searched wider when the caller
+    allows it (`wider`): `.{2,128}` without its upper limit finds everything the rule finds, and more.
 Written out: \\d \\w \\s (and \\D \\W \\S outside a class), \\t \\n \\r \\f \\v \\xHH, (?i) and (?s) at the start,
 (?:...). Refused with the reason: look-arounds, back-references, \\b, possessive quantifiers, POSIX
 classes, named groups, anchors anywhere but the ends of an alternative.
@@ -371,16 +372,46 @@ def effort(rx: str, limit: int) -> int:
     return spent
 
 
-def to_lucene(rx: str, icase: bool = False) -> str:
-    """The Lucene regular expression (without the slashes) that matches what `rx` finds."""
+def _open_gaps(alts: list, least: bool) -> list:
+    """The same tree with every counted "any character" gap (`.{2,128}`) open at the top: `.{2,}`, or
+    `.*` when `least` is False. What it matches contains what the original matches."""
+    def gap(atom, q):
+        if atom[0] == "g":
+            return ("g", _open_gaps(atom[1], least)), q
+        if atom[0] == "t" and atom[1] == "." and q[:1] == "{":
+            return atom, "{" + q[1:-1].partition(",")[0] + ",}" if least else "*"
+        return atom, q
+    return [[gap(a, q) for a, q in alt] for alt in alts]
+
+
+def to_lucene(rx: str, icase: bool = False, wider: list | None = None) -> str:
+    """The Lucene regular expression (without the slashes) that matches what `rx` finds.
+
+    `wider`: a list = when the expression is too large, search it with its counted gaps open at the
+    top instead of refusing it, and add an entry to the list. Only for a place where matching more is
+    acceptable, never under a NOT (there it would hide matches)."""
     if rx.startswith("(?"):
         end = rx.find(")")
         flags = rx[2:end] if end > 0 else ""
         if flags and set(flags) <= set("is"):     # Lucene's . already matches a line end, as (?s) asks
             icase, rx = icase or "i" in flags, rx[end + 1:]
-    p = _Parser(rx, icase)
+    alts = _Parser(rx, icase).alternatives(False)
+    for tree in (alts, _open_gaps(alts, True), _open_gaps(alts, False)):
+        try:
+            out = _assemble(tree)
+        except RegexError as e:
+            if wider is None or str(e) != TOO_LARGE:
+                raise
+            continue
+        if tree is not alts:
+            wider.append(out)
+        return out
+    raise RegexError(TOO_LARGE)
+
+
+def _assemble(alts: list) -> str:
     groups: dict[tuple[bool, bool], list] = {}
-    for head, tail, alt in _sides(p.alternatives(False)):
+    for head, tail, alt in _sides(alts):
         groups.setdefault((head, tail), []).append(alt)
     out = [("" if head else ".*") + f"({_write(alts)})" + ("" if tail else ".*")
            for (head, tail), alts in groups.items()]

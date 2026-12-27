@@ -43,6 +43,9 @@ PEER_FIELDS = ("source_ip", "client_ip")
 # event counts as let through: the detection behaves as before 1.35.
 WAF_BLOCKED = "event_action:blocked OR (waf_would_block:true AND engine:Enabled)"
 
+# Connections a firewall or a flow record saw (1.52, account and server baselines).
+TRAFFIC = "_exists_:source_ip AND _exists_:destination_ip"
+
 
 @dataclass(frozen=True)
 class Probe:
@@ -97,6 +100,14 @@ PROBES: dict[str, Probe] = {p.id: p for p in (
     # Message volume of the run window per host and per event category, see
     # engine._volume and runner.volume_findings.
     Probe("volume", "*", ("source", "event_category"), (("count", None),), limit=1000),
+    # Behaviour baselines (1.52), see security/baseline.py: what an account usually does.
+    Probe("auth_ok_accounts", AUTH_OK, ("user_name",), (("count", None),), limit=1000),
+    Probe("auth_ok_hosts", AUTH_OK, ("user_name", "source"), (("count", None),), limit=1000),
+    # the places Graylog's GeoIP processor put on the login's address
+    Probe("auth_ok_places", f"({AUTH_OK}) AND _exists_:source_ip_geolocation",
+          ("user_name", "source_ip_geolocation", "source_ip_country_code"), (("count", None),), limit=500),
+    # asked only for the addresses the site rated critical or high (the asset list)
+    Probe("net_destinations", TRAFFIC, ("source_ip", "destination_ip"), (("count", None),), limit=500),
 )}
 
 # account_new_source (added 1.29): a successful login from a source the account has
@@ -112,14 +123,33 @@ SILENT_HOURS = 2
 BASELINE_HOURS = 24
 
 
-def event_span(detector: str, first: datetime, last: datetime) -> tuple[datetime, datetime]:
+def rule_title(detector: str, metrics: dict | None, *, prefix: bool = True) -> str:
+    """The title of an incident made by a site's own rule (Sigma, correlation); '' for a built-in one."""
+    m = metrics or {}
+    if detector.startswith("sigma:"):
+        return ("Sigma: " if prefix else "") + str(m.get("sigma_title") or (detector if prefix else ""))
+    if detector.startswith("corr:"):
+        return str(m.get("corr_title") or (detector if prefix else ""))
+    return ""
+
+
+def rule_tags(metrics: dict | None) -> list | None:
+    """The `attack.tNNNN` tags such a rule brought along."""
+    m = metrics or {}
+    return m.get("sigma_tags") or m.get("corr_tags")
+
+
+def event_span(detector: str, first: datetime, last: datetime, metrics: dict | None = None) -> tuple[datetime, datetime]:
     """Where an incident's messages lie, for a link to them, their archives and the AI's evidence.
 
     `first`/`last` are the runs that saw the incident. Every detection counts messages inside those
     runs' windows, except a silent source: it was reported because it sent NOTHING in the last
     SILENT_HOURS, so its messages are the BASELINE_HOURS before that. Its span starts there and runs
     to `last`, so a search shows the messages and where they stop. A link over [first, last] alone
-    found nothing at all."""
+    found nothing at all. A correlation rule's first steps can lie its whole time window before the
+    run that saw the last one."""
+    if detector.startswith("corr:"):
+        return first - timedelta(minutes=int((metrics or {}).get("corr_window") or 1440)), last
     if detector == "source_silent":
         return first - timedelta(hours=SILENT_HOURS + BASELINE_HOURS), last
     return first, last
@@ -189,6 +219,22 @@ DETECTORS: tuple[Detector, ...] = (
     # high: an unusual volume is a reason to look, not an attack by itself.
     Detector("volume_anomaly", "volume", min_count=500,
              severity=({"sev": "low"},), default_enabled=False),
+    # Behaviour baselines (1.52, security/baseline.py). All off by default: each keeps
+    # history and says nothing until it has learned; one deviation is a reason to look.
+    Detector("account_off_hours", "auth_ok_accounts", min_count=1, severity=({"sev": "low"},),
+             exclude='user_name:/.*[$]/', default_enabled=False),
+    Detector("account_dormant", "auth_ok_accounts", min_count=1, severity=({"sev": "medium"},),
+             exclude='user_name:/.*[$]/', default_enabled=False),
+    Detector("account_new_host", "auth_ok_hosts", min_count=1, severity=({"sev": "low"},),
+             exclude='user_name:/.*[$]/', default_enabled=False),
+    Detector("impossible_travel", "auth_ok_places", min_count=1, severity=({"sev": "medium"},),
+             exclude='user_name:/.*[$]/', default_enabled=False),
+    Detector("new_destination", "net_destinations", min_count=1, severity=({"sev": "low"},),
+             default_enabled=False),
 )
+
+# decided from the history in sec_baseline_pairs / sec_account_days, not from one window
+BASELINE_DETECTORS = ("account_off_hours", "account_dormant", "account_new_host", "impossible_travel",
+                      "new_destination")
 
 DETECTOR_IDS = tuple(d.id for d in DETECTORS)

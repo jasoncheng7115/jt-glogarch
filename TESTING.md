@@ -102,7 +102,7 @@ the manual sections below = ship.
 
 | # | Test File | Tests | Covers |
 |---|---|---|---|
-| 24 | `test_integration.py` | 6 | Real OpenSearch cross-conflict detection, zlib schema in full preflight pipeline, timezone dedup/retention/coverage-ratio correctness, archive write-SHA256-read integrity |
+| 24 | `test_integration.py` | 6 | Preflight reads the target's real OpenSearch mapping (canned answers, no live cluster), zlib schema in full preflight pipeline, timezone dedup/retention/coverage-ratio correctness, archive write-SHA256-read integrity |
 
 ---
 
@@ -1086,6 +1086,11 @@ Graylog, so the live test runs against a TEST Graylog only.
       pin equals the one openssl computes; the install script passes `bash -n`; 1,000 messages or 10 MB per
       24 hours; a copy carries only `jt_failure_*` fields, is confirmed by its own id and is not sent twice;
       AI-only accounts are refused; every text exists in en / zh-TW / ja.
+- [ ] Same file, `test_the_agent_stays_within_its_memory` (v1.48.1): the real capture loop reads 200,000
+      packets, 16,500 fragments that are never completed, and one busy TCP connection followed by a question;
+      memory stays within the setting. Any change to how the agent reads, holds or searches packets needs it.
+- [ ] After installing the agent on a busy host: a day later `systemctl show jt-ops-agent -p NRestarts` is 0
+      and its memory has stopped growing.
 - [ ] Live, as root on a TEST Graylog host:
       `sudo JT_URL=… JT_USER=… JT_PASS=… JT_SERVER=… GL_URL=… GL_PASS=… python3 scripts/e2e-capture-test.py`
       prints `RESULT: ALL PASS` (one refused message each over UDP, TCP, fragmented, gzip and chunked GELF:
@@ -1424,7 +1429,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 
 **Automated**
 
-- [ ] `tests/test_security_fieldmap.py` (13): with no map the probes are EXACTLY the old ones (same searches
+- [ ] `tests/test_security_fieldmap.py`: with no map the probes are EXACTLY the old ones (same searches
       after an upgrade); validation (unknown key, one field, at most 4, `gl2_*` / non-field names, query length,
       defaults and empty boxes not stored); a broken stored map falls back key by key; the engine counts the
       mapped fields and stores metrics under GIM names (`card:user_name`), queries name the mapped field, the
@@ -1434,6 +1439,15 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       `detect()` on a log4-shaped fake: exact shares, events with none of the fields named by input, no
       sampling when the query matches nothing; API: save (400 on bad, stored only non-defaults, audited),
       the general settings save never writes the map, detection tries the form as sent.
+- [ ] `tests/test_security_fieldmap.py` (v1.48.0): an IDS severity stored as text (Graylog refuses a minimum of
+      a text field) is read through one query per level; any other refusal is still shown as an error; `-` from
+      Graylog (a metric without a value, an address written as `-`) is "no value", not text; every ready format
+      passes validation, belongs to its group, and has no word without a field name.
+- [ ] `scripts/e2e-security-test.py` `text_severity_step` (real Graylog): of two signatures with the severities
+      `high` and `info` only the first is reported; with no severity field the analysis still completes.
+- [ ] Security → Settings → Field mapping: *Fill in for a log format…* opens with a click, fills only the boxes of
+      its own group, returns to its label, and nothing is stored before *Save field mapping*. A new or changed
+      format is first checked in a throwaway Graylog with sample logs of the product.
 - [ ] `scripts/e2e-security-test.py` `fieldmap_step` (real Graylog): non-GIM login events are invisible with
       the defaults and found once mapped (bruteforce, spray, success-after-fail via `IpAddress`, metrics under
       GIM names, coverage 65/5), and `detect()` finds `IpAddress` / `TargetUserName` with Graylog's exact
@@ -1569,6 +1583,138 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       mcp_graylog; an unexpected LLM error leaves a row; confirm dialogs escape user text; the case
       report cannot carry links or HTML (node).
 
+### Behaviour baselines and blind spots (v1.52.0)
+
+**Automated**
+
+- [ ] `tests/test_security_baseline.py`: learning periods, each of the five detections with and without a finding, a
+      changed habit is reported once, midnight, travel speed and nearby places, private destinations, proxies, an
+      analysis window that is too long, no critical asset, a 1.51 database
+- [ ] `tests/test_security_blindspots.py`: the four states of a source, no category anywhere, a failed query, assets by
+      name, address and network, rules that failed or were quiet, clocks ahead, one check at a time, the last result kept
+- [ ] `scripts/e2e-security-test.py` (step for baselines and blind spots) on a real Graylog
+- [ ] `scripts/ui-sim-test.py`: the blind-spot panel, filter by state, the link to ATT&CK coverage
+
+**Manual**
+
+- [ ] Start a check, watch the progress, compare two sources of the list with a Graylog search
+- [ ] Both themes, three languages and 390 px: the panel and the five rows in Settings
+
+### AI threat hunt (v1.55.0)
+**Automated**
+
+- [ ] `pytest tests/test_security_hunt.py`: what counts as new (upper and lower case are one account), too little history, long
+      lists and values of open incidents are counted, one failing search does not end the others, only values of the leads can be
+      looked up, unproven parts are marked, message text is not stored, a quiet day asks no model, stop and failure, answers reach
+      the next hunt, routes, schedule and briefing
+- [ ] `scripts/ui-sim-test.py`: the result, leads and earlier hunts, answer with a reason and undo, a refused start
+
+**Manual, with the real LLM server**
+
+- [ ] Run a hunt on a Graylog with a new account and a new program. Compare every finding with the logs its button opens
+- [ ] Stop during the look-ups: the result is still written. Leave the page and come back: the progress is still shown
+- [ ] Both themes, three languages and 390 px: the card and the group in Settings
+
+### Correlation rules from a description (v1.54.0)
+**Automated**
+
+- [ ] `pytest tests/test_rule_draft.py`: a field that does not exist, a word without a field, a query Graylog refuses, a full-text
+      field as the entity and a time window written in seconds all go back to the model; what stays wrong is reported; values
+      are only looked up for fields that exist; look-ups and corrections end; stop, failure and token limits; nothing is saved
+- [ ] `scripts/ui-sim-test.py`: the panel opens, an example fills the text, close
+
+**Manual, with the real LLM server**
+
+- [ ] One description of each kind: a sequence, an absence, several different values, and one a rule cannot express (a time
+      of day). Compare thresholds and minutes with the description, and check that the refusal names what works instead
+- [ ] The draft opens in observe mode and is tested at once; the rule list is unchanged until Save
+- [ ] Leave the page while a draft is being written and come back: it is still there. Stop keeps the text
+- [ ] Without an LLM server the button to write the draft is disabled and the reason is shown
+- [ ] Both themes, three languages and 390 px
+
+### Risk ranking without IDS signatures (v1.53.1)
+- [ ] `pytest tests/test_security_entity.py -k signatures`: incidents that name an IDS signature are not ranked, and the
+      caller still gets them to count.
+- [ ] Assets & risk tab on a site with an IDS: only addresses, accounts and hosts are listed; the line under the help text
+      says how many signature incidents are open, and "Show them" opens the incident list with that detection selected.
+      Without such incidents the line is not shown.
+- [ ] `pytest tests/test_security_entity.py -k recurring`: the briefing lists the same detection on the same subject once, with
+      its count; the total and "… and N more" still count incidents.
+
+### Look back in the archives (v1.53.0)
+
+**Automated**
+
+- [ ] `tests/test_archive_index.py`: values in fields and in text, IPv6, names, hashes, accounts; the limit on different
+      values; a damaged or missing archive is tried again after a day; an index removed or from another version; pauses for
+      an export or a full disk; both kinds of look back; what was not read is said; each contact reported once; the API
+- [ ] `tests/test_no_outside_connection.py`: a test cannot open a connection to another machine
+- [ ] `scripts/e2e-archive-test.sh` step [10]: a seeded connection is found in the archives of both export modes
+- [ ] `scripts/ui-sim-test.py`: result, sources of a value, typed values kept, switches
+
+**Manual**
+
+- [ ] Turn the index on at a site with real archives: watch memory and the size of the index, run an export meanwhile
+- [ ] Look up an address you know from Graylog and compare the count
+
+### AI looks further, feedback on verdicts, notes about the site (v1.51.0)
+
+**Automated**
+
+- [ ] `tests/test_security_investigate.py`: only listed checks and only values from the evidence, each limit (rounds,
+      searches, tokens, time), stop and switch-off between rounds, a failed step, a model that gives no plan, kinds of
+      a harmless verdict, feedback and its numbers, filter and export, notes (approval, end date, networks too large),
+      a 1.50 database
+- [ ] `scripts/e2e-ai-investigate-test.py` on a real Graylog and language model: a break-in with a planted
+      instruction in a log message; counts equal Graylog's own, the instruction is not followed, no message text stored
+- [ ] `scripts/ui-sim-test.py`: the AI verdicts tab, add, edit and delete a note, the empty note is refused
+- [ ] `scripts/ui-sim-test.py`: a long model name stays inside its card at 1440 and 1100 px in three languages (v1.55.1)
+- [ ] `tests/test_capture_width.py`: a dashboard wider than 900 px, or with a box that scrolls sideways, is in the
+      summary PDF with its right edge; a chart does not make the page wider at each step (v1.55.1)
+- [ ] `scripts/ui-tab-width-check.py` against a site with real data: every Security Incidents tab at 1440, 1100 and
+      390 px in three languages, nothing reaches past its card
+
+**Manual**
+
+- [ ] Start an analysis with the setting on, watch the progress, press Stop: the verdict uses what was found so far
+- [ ] Both themes, three languages and 390 px: the tab, the steps, the feedback form
+
+### View of one source or subject, daily briefing (v1.50.0)
+
+**Automated**
+
+- [ ] `tests/test_security_entity.py`: score by age and status, the record of a day (once, last analysis wins), change
+      over 7 days with missing days, timeline order and kinds, letter case, observed findings, briefing text in three
+      languages, settings and schedule, a site with more than 1,000 incidents
+- [ ] `tests/test_chart_extremes.py`: `entity trend`, `entity spark`: one day, all zero, nothing recorded, 1e15, 390 px
+- [ ] `scripts/ui-sim-test.py`: a link with `?entity=` opens the view, unknown name says so, ranking name opens it,
+      preview of the daily briefing
+
+**Manual**
+
+- [ ] Both themes, three languages and 390 px: the view with a long host name, the ranking, the settings group
+- [ ] A day without an analysis is a gap in the chart, a recorded zero a mark on the baseline
+- [ ] Send the briefing to a real channel and open its link
+
+### Correlation rules, observe mode and backtest (v1.49.0)
+
+**Automated**
+
+- [ ] `tests/test_correlation.py`: order, window, gap, count, different values, an absent step, one attack = one
+      finding, the matcher compared with trying every combination, the query budget, a step that was cut off,
+      times without an offset (a backtest once showed `NaN/NaN/NaN`)
+- [ ] `tests/test_correlation_api.py`: rule flow, version conflict (409), rollback, examples can be saved as they
+      are, a backtest runs and can be cancelled, observed findings stay out of incidents, notifications and AI
+- [ ] `scripts/e2e-security-test.py`: `correlation_step` on a real Graylog: an ordered rule, the wrong order, a
+      start without its end, observe mode, a second run that reports nothing again, a backtest over an earlier day
+- [ ] `scripts/ui-sim-test.py`: the whole flow with real clicks: example, form/YAML, save, version 2, difference,
+      backtest chart, observe panel, delete; the row's buttons do not overlap
+
+**Manual**
+
+- [ ] Both themes, three languages and 390 px: the rule form, the examples, the backtest chart, the observe panel
+- [ ] With a backtest open, saving or switching a rule redraws the list and the panel stays open
+
 ### Sigma rules (v1.27.0)
 
 **Automated**
@@ -1576,8 +1722,9 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] `tests/test_sigma_regex.py` (v1.45.0): the PCRE of `|re` becomes a Lucene expression with the same
       meaning (compared with Python on the same texts): `\d \w \s`, lazy quantifiers, `(?i)`, `^a|b$`, an empty
       alternative; the characters that are operators only in Lucene are escaped; look-ahead, `\b`, back
-      references and possessive quantifiers are refused; an expression too large for OpenSearch is refused
-      (OpenSearch gives no error for it, it finds nothing)
+      references and possessive quantifiers are refused. An expression too large for OpenSearch (which gives
+      no error for it and finds nothing) has its gaps widened, so it matches everything the rule matches and
+      possibly more; the rule list, the preview and the rule library say so. Inside a NOT it is refused (v1.48.0)
 - [ ] The converted queries of a whole SigmaHQ package go through OpenSearch's `_validate/query?explain=true`
       on a TEST cluster with the fields mapped: none invalid, none `MatchNoDocsQuery`. Repeat after a change
       in `sigma.py` or `sigma_regex.py`, and raise `CONVERTER` when a rule now gives another query
@@ -2242,11 +2389,8 @@ much cheaper than the incident.
 # Or run manually:
 python3 -m pytest tests/ -v
 
-# Unit tests only (fast, no external deps)
-python3 -m pytest tests/ -v --ignore=tests/test_integration.py
-
-# Integration tests only (requires live OpenSearch)
-python3 -m pytest tests/test_integration.py -v
+# No test connects to another machine (tests/conftest.py refuses it). The live round trip is:
+GL_PASS=<password> bash scripts/e2e-archive-test.sh
 
 # Version + structure checks
 ./scripts/check-version.sh

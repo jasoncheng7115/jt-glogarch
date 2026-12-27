@@ -29,6 +29,12 @@ FIELDS: dict[str, tuple[str, ...]] = {
     "account_multi_host": ("source", "source_ip"),
     "ids_alert_passed": ("source", "source_ip", "destination_ip"),
     "account_new_source": ("source",),
+    "account_off_hours": ("source", "source_ip"),
+    "account_dormant": ("source", "source_ip"),
+    "account_new_host": ("source", "source_ip"),
+    "impossible_travel": ("source_ip", "source"),
+    "new_destination": ("source", "destination_ip"),
+    "archive_lookback": ("source", "destination_ip"),
     "volume_anomaly": ("source", "event_category"),
     "source_silent": (),       # nothing recent to break down
 }
@@ -41,7 +47,7 @@ _SEV = {"high": 3, "medium": 2, "low": 1}
 
 
 def _fields_for(detector: str) -> tuple[str, ...]:
-    return SIGMA_FIELDS if detector.startswith("sigma:") else FIELDS.get(detector, ("source",))
+    return SIGMA_FIELDS if detector.startswith(("sigma:", "corr:")) else FIELDS.get(detector, ("source",))
 
 
 async def add_context(fetch, findings: list[dict], fm: FieldMap, time_from: datetime,
@@ -57,13 +63,16 @@ async def add_context(fetch, findings: list[dict], fm: FieldMap, time_from: date
             continue
         ids = f.get("detector") == "ids_alert_passed"
         ctx: dict[str, list] = {}
+        # a correlation rule's events can start before this run's window (1.49)
+        corr_from = (f.get("metrics") or {}).get("corr_from")
+        t0 = min(time_from, datetime.fromisoformat(corr_from.replace("Z", "+00:00"))) if corr_from else time_from
         for gim in _fields_for(str(f.get("detector") or "")):
             fld = fm.field(gim, ids)
             if fld == f.get("entity_field"):
                 continue        # that is the entity itself
             try:
                 sent += 1
-                rows = await fetch(f["query"], fld, (("count", None),), time_from, time_to, TOP + 1)
+                rows = await fetch(f["query"], fld, (("count", None),), t0, time_to, TOP + 1)
             except Exception as e:
                 if errors is not None:
                     errors.append(f"context/{gim}: {str(e)[:200]}")

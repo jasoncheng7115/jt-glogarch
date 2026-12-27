@@ -14,8 +14,10 @@ from fastapi.responses import JSONResponse
 
 from glogarch.core.config import SecurityConfig
 from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, techniques_for
-from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span
-from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, score_entities
+from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span, rule_tags, rule_title
+from glogarch.security import investigate as inv
+from glogarch.security.entity import current_risk, entity_view, trends
+from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, split_nameless
 from glogarch.security.threat_intel import FEEDS, describe, matcher_for
 from glogarch.security.runner import parse_db_ts
 from glogarch.security.coverage import detector_rows as _detector_rows, recent_coverage
@@ -28,12 +30,14 @@ router = APIRouter()
 from glogarch.security.runner import RUN_LOCK as _run_lock   # shared with the scheduled run
 _STATUSES = ("open", "acknowledged", "closed")
 _LANGS = ("en", "zh-TW", "ja")
+_AI_FILTER = ("none", "malicious", "suspicious", "benign", "unclear")     # "none" = without an AI verdict
 # incident ids with an AI analysis in progress (one at a time per incident)
 _analysing: set[int] = set()
 _analysing_lock = threading.Lock()
 
 
-def _graylog_search_url(settings, server_name: str, query: str, first, last, detector: str = "") -> str:
+def _graylog_search_url(settings, server_name: str, query: str, first, last, detector: str = "",
+                        metrics: dict | None = None) -> str:
     """Link to Graylog's own search for an incident's events (absolute range,
     UTC). The API URL and the web UI share the base on every supported
     version. `first`/`last` are DB strings or datetimes; `detector` widens the range
@@ -49,7 +53,7 @@ def _graylog_search_url(settings, server_name: str, query: str, first, last, det
     t = last if isinstance(last, datetime) else parse_db_ts(last)
     if f is None or t is None:
         return ""
-    f, t = event_span(detector, f, t)
+    f, t = event_span(detector, f, t, metrics)
     f, t = f - timedelta(minutes=5), t + timedelta(minutes=5)
     from glogarch.ai.graylog_tools import _ALL_WILDCARD    # Graylog's search bar marks `*` as a parse error
     q = urlencode({"q": "" if _ALL_WILDCARD.fullmatch(query or "") else query, "rangetype": "absolute",
@@ -108,7 +112,7 @@ def _mark_gone(request: Request, rows: list[dict]) -> None:
         if not oldest or str(last) >= oldest:
             continue
         f, t = parse_db_ts(r.get("first_seen")), parse_db_ts(last)
-        span_from = _dt_to_str(event_span(r.get("detector", ""), f, t)[0]) if f and t else r.get("first_seen")
+        span_from = _dt_to_str(event_span(r.get("detector", ""), f, t, r.get("metrics"))[0]) if f and t else r.get("first_seen")
         a = archives_for(db, r.get("server", ""), {"from": span_from, "to": last}, limit=1)
         r["graylog_gone"] = {"oldest": oldest, "archived": bool(a.get("count")), "covers": bool(a.get("covers"))}
 
@@ -116,11 +120,12 @@ def _mark_gone(request: Request, rows: list[dict]) -> None:
 def _with_link(request: Request, inc: dict) -> dict:
     inc["graylog_url"] = _graylog_search_url(_settings(request), inc.get("server", ""),
                                              inc.get("query", ""), inc.get("first_seen"),
-                                             inc.get("last_seen"), inc.get("detector", ""))
+                                             inc.get("last_seen"), inc.get("detector", ""), inc.get("metrics"))
     m = inc.get("metrics") or {}
-    inc["attack"] = techniques_for(inc.get("detector", ""), inc.get("entity", ""), m.get("sigma_tags"))
-    if str(inc.get("detector", "")).startswith("sigma:"):
-        inc["detector_title"] = "Sigma: " + str(m.get("sigma_title") or inc["detector"])
+    inc["attack"] = techniques_for(inc.get("detector", ""), inc.get("entity", ""), rule_tags(m))
+    title = rule_title(str(inc.get("detector", "")), m)
+    if title:
+        inc["detector_title"] = title
     if isinstance(m.get("context"), dict) and m["context"]:
         # the context keys are GIM names; a condition must name this site's fields (1.41)
         from glogarch.security.fieldmap import FieldMap
@@ -152,16 +157,18 @@ def incident_detectors(request: Request):
 @router.get("/security/incidents")
 def list_incidents(request: Request, status: str = "", severity: str = "", detector: str = "",
                    limit: int = 100, offset: int = 0, q: str = "", days: str = "",
-                   sort: str = "", order: str = "desc"):
+                   sort: str = "", order: str = "desc", ai: str = ""):
     if status and status not in _STATUSES:
         return JSONResponse({"error": "Unknown status"}, status_code=400)
+    if ai and ai not in _AI_FILTER:
+        return JSONResponse({"error": "Unknown verdict"}, status_code=400)
     if severity and severity not in SEVERITIES:
         return JSONResponse({"error": "Unknown severity"}, status_code=400)
     db = _db(request)
     rows, total = db.list_security_incidents(
         status=status or None, severity=severity or None, detector=detector or None,
         limit=max(1, min(int(limit), 500)), offset=max(0, int(offset)), q=q, since=_since(days),
-        sort=sort, order=order)
+        sort=sort, order=order, ai=ai)
     verdicts = db.latest_security_verdicts([r["id"] for r in rows])
     cases = db.cases_for_incidents([r["id"] for r in rows])
     assets = db.list_security_assets()
@@ -192,20 +199,21 @@ _EXPORT_COLS = ["id", "severity", "detection", "entity", "entity_field", "extern
                 "last_seen_utc", "runs", "peak_count", "status", "status_by", "attack", "ai_verdict", "cases", "query"]
 
 
-def _export_rows(request: Request, status: str, severity: str, detector: str, q: str, days: str) -> list[list]:
+def _export_rows(request: Request, status: str, severity: str, detector: str, q: str, days: str,
+                 ai: str = "") -> list[list]:
     db = _db(request)
     rows, _ = db.list_security_incidents(status=status or None, severity=severity or None,
-                                         detector=detector or None, limit=10000, q=q, since=_since(days))
+                                         detector=detector or None, limit=10000, q=q, since=_since(days), ai=ai)
     verdicts = db.latest_security_verdicts([r["id"] for r in rows])
     cases = db.cases_for_incidents([r["id"] for r in rows])
     out = []
     for r in rows:
         m = r.get("metrics") or {}
-        title = ("Sigma: " + str(m.get("sigma_title"))) if str(r["detector"]).startswith("sigma:") else r["detector"]
+        title = rule_title(str(r["detector"]), m) or r["detector"]
         out.append([r["id"], r["severity"], title, r["entity"], r["entity_field"],
                     {1: "yes", 0: "no"}.get(r.get("external"), ""), r["first_seen"], r["last_seen"], r["runs"],
                     r["peak_count"], r["status"], r.get("status_by") or "",
-                    " ".join(t["id"] for t in techniques_for(r["detector"], r["entity"], m.get("sigma_tags"))),
+                    " ".join(t["id"] for t in techniques_for(r["detector"], r["entity"], rule_tags(m))),
                     (verdicts.get(r["id"]) or {}).get("verdict") or "",
                     " ".join(f"#{c['id']}" for c in cases.get(r["id"], [])), r["query"]])
     return out
@@ -317,13 +325,13 @@ def _md_cell(v) -> str:
 
 @router.get("/security/incidents.csv")
 def incidents_csv(request: Request, status: str = "", severity: str = "", detector: str = "", q: str = "",
-                  days: str = ""):
-    return incidents_export(request, "csv", status, severity, detector, q, days)
+                  days: str = "", ai: str = ""):
+    return incidents_export(request, "csv", status, severity, detector, q, days, ai)
 
 
 @router.get("/security/incidents/export")
 def incidents_export(request: Request, format: str = "csv", status: str = "", severity: str = "",
-                     detector: str = "", q: str = "", days: str = ""):
+                     detector: str = "", q: str = "", days: str = "", ai: str = ""):
     """The incidents the list shows (its filters), as CSV, Excel, OpenDocument, JSON or Markdown.
     Log-derived text is never a formula: CSV cells are prefixed, the Excel
     cells are inline strings."""
@@ -337,10 +345,13 @@ def incidents_export(request: Request, format: str = "csv", status: str = "", se
         return JSONResponse({"error": "Unknown status"}, status_code=400)
     if severity and severity not in SEVERITIES:
         return JSONResponse({"error": "Unknown severity"}, status_code=400)
-    rows = _export_rows(request, status, severity, detector, q, days)
+    if ai and ai not in _AI_FILTER:
+        return JSONResponse({"error": "Unknown verdict"}, status_code=400)
+    rows = _export_rows(request, status, severity, detector, q, days, ai)
     _audit(request, "security_incidents_exported",
            f"rows={len(rows)} format={format} status={status or '*'} severity={severity or '*'}"
-           f"{' detector=' + detector if detector else ''}{' q=' + q[:60] if q else ''}{' days=' + days if days else ''}")
+           f"{' detector=' + detector if detector else ''}{' q=' + q[:60] if q else ''}{' days=' + days if days else ''}"
+           f"{' ai=' + ai if ai else ''}")
     stem = f"jt-glogarch-incidents-{datetime.now().strftime('%Y%m%d-%H%M')}"
     if format == "csv":
         buf = io.StringIO()
@@ -397,10 +408,16 @@ def _ai_ready(settings) -> str | None:
 @router.get("/security/incidents/{incident_id}/analyses")
 def get_analyses(request: Request, incident_id: int):
     db = _db(request)
-    if not db.get_security_incident(incident_id):
+    inc = db.get_security_incident(incident_id)
+    if not inc:
         return JSONResponse({"error": "Incident not found"}, status_code=404)
-    return {"analyses": db.list_security_analyses(incident_id),
-            "running": incident_id in _analysing,
+    rows, settings = db.list_security_analyses(incident_id), _settings(request)
+    for a in rows:
+        for s in ((a.get("evidence") or {}).get("investigation") or {}).get("steps") or []:
+            if s.get("query"):              # the same search in Graylog, for whoever checks the step
+                s["url"] = _graylog_search_url(settings, inc.get("server", ""), s["query"], s["from"], s["to"])
+    return {"analyses": rows,
+            "running": incident_id in _analysing, "progress": inv.progress(incident_id),
             "unavailable": _ai_ready(_settings(request))}
 
 
@@ -511,9 +528,9 @@ def summary(request: Request, days: int = 14):
         key = i["detector"]
         d = det_count.setdefault(key, {"detector": key, "count": 0, "title": None})
         d["count"] += 1
-        if key.startswith("sigma:"):
-            d["title"] = "Sigma: " + str(m.get("sigma_title") or key)
-        for te in techniques_for(key, i.get("entity", ""), m.get("sigma_tags")):
+        if rule_title(key, m):
+            d["title"] = rule_title(key, m)
+        for te in techniques_for(key, i.get("entity", ""), rule_tags(m)):
             t = tech_count.setdefault(te["id"], {**te, "count": 0})
             t["count"] += 1
     counts = db.open_security_counts()
@@ -523,9 +540,7 @@ def summary(request: Request, days: int = 14):
     cov, ran, _ = recent_coverage(db)
     matrix = coverage_matrix(_detector_rows(settings.security), cov, ran)
     techs = [te for ta in matrix for te in ta["techniques"]]
-    week = db.security_incidents_since(datetime.utcnow() - timedelta(days=7))
-    risk_top = score_entities(week, db.list_security_assets(), db.latest_security_verdicts([i["id"] for i in week]),
-                              limit=5, ti=matcher_for(settings, db))
+    risk_top, _ = current_risk(settings, db, limit=5)
     return {
         "days": labels, "per_day": [per_day[d] for d in labels],
         "open": open_by, "open_total": sum(open_by.values()),
@@ -547,10 +562,11 @@ _GROUP_FIELD = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,99}$")
 
 
 def _sigma_convert(text: str, field_map: dict) -> tuple[dict | None, str]:
-    from glogarch.security.sigma import SigmaError, convert, parse_rule
+    from glogarch.security.sigma import SigmaError, convert_noted, parse_rule
     try:
         rule = parse_rule(text)
-        return {**rule, "query": convert(rule, field_map)}, ""
+        query, note = convert_noted(rule, field_map)
+        return {**rule, "query": query, "note": note}, ""
     except SigmaError as e:
         return None, str(e)
 
@@ -573,7 +589,9 @@ def list_sigma(request: Request):
             gl_fields = set(_json.loads(raw)) if raw else None
         except ValueError:
             gl_fields = None
+    seen = db.observed_counts()
     for r in rules:
+        r["observed"] = seen.get(f"sigma:{r['id']}", 0)
         r["attack"] = techniques_for(f"sigma:{r['id']}", "", r["tags"])
         r.pop("yaml", None)
         e = lib.get(r.get("sigma_id")) if r.get("origin") == "library" else None
@@ -600,7 +618,7 @@ async def preview_sigma(request: Request):
     conv, err = _sigma_convert(str(body.get("yaml") or ""), _settings(request).security.sigma_field_map)
     if err:
         return JSONResponse({"error": err}, status_code=400)
-    return {"title": conv["title"], "level": conv["level"], "query": conv["query"], "tags": conv["tags"],
+    return {"title": conv["title"], "level": conv["level"], "query": conv["query"], "note": conv["note"], "tags": conv["tags"],
             "attack": techniques_for("sigma:0", "", conv["tags"]), "logsource": conv["logsource"]}
 
 
@@ -618,7 +636,7 @@ async def add_sigma(request: Request):
                                        "threshold": max(1, min(int(body.get("threshold") or 1), 1000000))},
                                       request.session.get("username", ""))
     _audit(request, "security_sigma_added", f"rule={rid} title={conv['title'][:120]}")
-    return {"id": rid, "query": conv["query"]}
+    return {"id": rid, "query": conv["query"], "note": conv["note"]}
 
 
 @router.post("/security/sigma-bulk")
@@ -678,6 +696,10 @@ async def update_sigma(request: Request, rule_id: int):
         ch["group_by"] = g
     if "threshold" in body:
         ch["threshold"] = max(1, min(int(body.get("threshold") or 1), 1000000))
+    if "mode" in body:
+        if body["mode"] not in ("active", "observe"):
+            return JSONResponse({"error": "Mode: active or observe"}, status_code=400)
+        ch["mode"] = body["mode"]
     db.update_sigma_rule(rule_id, ch)
     _audit(request, "security_sigma_updated", f"rule={rule_id} " + " ".join(f"{k}={v}" for k, v in ch.items()))
     return {"changed": sorted(ch)}
@@ -751,7 +773,7 @@ def _library_view(e: dict, gl_fields: set | None, added: dict) -> dict:
     from glogarch.security.sigma_library import SOURCE_URL
     missing = None if gl_fields is None else [f for f in e.get("fields") or [] if f not in gl_fields]
     return {k: e.get(k) for k in ("sigma_id", "title", "level", "status", "product", "category", "service",
-                                   "author", "modified", "path", "query", "error", "fields")} | {
+                                   "author", "modified", "path", "query", "error", "note", "fields")} | {
         "attack": techniques_for("sigma:0", "", e.get("tags") or []),
         "source_url": SOURCE_URL.format(path=e.get("path") or ""),
         "missing_fields": missing, "added_rule_id": added.get(e["sigma_id"])}
@@ -829,7 +851,8 @@ def sigma_library_entry(request: Request, sigma_id: str):
     e = _db(request).get_sigma_library_entry(sigma_id[:64])
     if not e:
         return JSONResponse({"error": "Not in the Sigma library"}, status_code=404)
-    return {"sigma_id": e["sigma_id"], "title": e["title"], "yaml": e["yaml"], "query": e["query"], "error": e["error"]}
+    return {"sigma_id": e["sigma_id"], "title": e["title"], "yaml": e["yaml"], "query": e["query"], "error": e["error"],
+            "note": e["note"]}
 
 
 @router.post("/security/sigma-library/settings")
@@ -983,32 +1006,49 @@ def delete_asset(request: Request, asset_id: int):
     return {"status": "deleted"}
 
 
+def _entity_in_graylog(settings, entity: str, field: str, incidents: list[dict]) -> tuple[str, str]:
+    """(query, search URL) of one source or subject: its own field and value over the span of its
+    incidents, on the server most of them came from. ("", "") when no such search can be made."""
+    if not (field and entity and incidents and re.fullmatch(r"[A-Za-z0-9_.@-]+", field)):
+        return "", ""
+    val = entity.replace("\\", "\\\\").replace('"', '\\"')
+    query = f'{field}:"{val}"'
+    servers = [i.get("server", "") for i in incidents]
+    spans = [event_span(i.get("detector", ""), f, t, i.get("metrics")) for i in incidents
+             for f, t in [(parse_db_ts(i.get("first_seen")), parse_db_ts(i.get("last_seen")))] if f and t]
+    if not spans:
+        return query, ""
+    return query, _graylog_search_url(settings, max(set(servers), key=servers.count), query,
+                                      min(s[0] for s in spans), max(s[1] for s in spans))
+
+
 @router.get("/security/risk")
-def risk(request: Request, days: int = 7):
+def risk(request: Request, days: int = 30):
     days = max(1, min(int(days), 90))
-    db = _db(request)
-    incs = db.security_incidents_since(datetime.utcnow() - timedelta(days=days))
-    ranked = score_entities(incs, db.list_security_assets(), db.latest_security_verdicts([i["id"] for i in incs]),
-                            ti=matcher_for(_settings(request), db))
-    # each row links to its logs in Graylog: the entity's own field
-    # and value over the span of its incidents, on the server most of them came from
+    db, settings = _db(request), _settings(request)
+    ranked, incs = current_risk(settings, db, days=days)
     by_id = {i["id"]: i for i in incs}
-    settings = _settings(request)
+    moved = trends(db, [r["entity"] for r in ranked])
     for r in ranked:
         mine = [by_id[p["incident"]] for p in r.get("parts", []) if p.get("incident") in by_id]
         r["incident_ids"] = [i["id"] for i in mine]
-        field, ent = r.get("entity_field") or "", r.get("entity") or ""
-        servers = [i.get("server", "") for i in mine]
-        if not (field and ent and mine and re.fullmatch(r"[A-Za-z0-9_.@-]+", field)):
-            r["graylog_url"] = ""
-            continue
-        val = ent.replace("\\", "\\\\").replace('"', '\\"')
-        r["graylog_query"] = f'{field}:"{val}"'
-        spans = [event_span(i.get("detector", ""), f, t) for i in mine
-                 for f, t in [(parse_db_ts(i.get("first_seen")), parse_db_ts(i.get("last_seen")))] if f and t]
-        r["graylog_url"] = (_graylog_search_url(settings, max(set(servers), key=servers.count), r["graylog_query"],
-                                                min(s[0] for s in spans), max(s[1] for s in spans)) if spans else "")
-    return {"days": days, "entities": ranked, "incidents": len(incs)}
+        r["graylog_query"], r["graylog_url"] = _entity_in_graylog(settings, r["entity"], r.get("entity_field") or "", mine)
+        r["trend"], r["change"] = moved[r["entity"]]["points"], moved[r["entity"]]["change"]
+    return {"days": days, "entities": ranked, "incidents": len(incs),
+            "by_signature": sum(1 for i in split_nameless(incs)[1] if i.get("status") != "closed")}
+
+
+@router.get("/security/entity")
+def entity(request: Request, value: str = "", days: int = 90):
+    """Everything recorded about one source or subject (1.50): score, trend, reasons, timeline."""
+    value = value.strip()
+    if not value or len(value) > 512:
+        return JSONResponse({"error": "Which source or subject?"}, status_code=400)
+    db, settings = _db(request), _settings(request)
+    v = entity_view(settings, db, value, days=max(1, min(int(days), 365)))
+    v["graylog_query"], v["graylog_url"] = _entity_in_graylog(
+        settings, v["entity"], v["entity_field"], v.pop("recent"))
+    return v
 
 
 # --- threat-intel lists (added 1.28) --------------------------------------------
@@ -1411,6 +1451,7 @@ async def save_settings(request: Request):
         return JSONResponse({"error": "Unknown severity"}, status_code=400)
     new.ai_auto_max_per_run = max(1, min(int(new.ai_auto_max_per_run), 10))
     new.ai_notify_verdicts = [v for v in new.ai_notify_verdicts if v in ("malicious", "suspicious", "benign", "unclear")]
+    new.ai_investigate_rounds = max(1, min(int(new.ai_investigate_rounds), inv.MAX_ROUNDS))
     new.interval_minutes = max(5, min(int(new.interval_minutes), 1440))
     new.window_minutes = max(5, min(int(new.window_minutes), 1440))
     # an empty box arrives as 0: retention 0 would delete every incident at the next run.
@@ -1421,6 +1462,7 @@ async def save_settings(request: Request):
     new.renotify_hours = max(1.0, min(float(new.renotify_hours or old.renotify_hours), 720.0))
     new.new_days = max(1, min(int(new.new_days or old.new_days), 365))
     new.sigma_max_rules = max(0, min(int(new.sigma_max_rules), 500))
+    new.corr_max_rules = max(0, min(int(new.corr_max_rules), 100))
     doms = []
     for d in new.internal_domains or []:
         d = str(d).strip().lower().strip(".")
@@ -1436,6 +1478,12 @@ async def save_settings(request: Request):
     from glogarch.security.digest import digest_cron_problem
     if digest_cron_problem(new.digest_cron):
         return JSONResponse({"error": f"Invalid summary schedule (cron): {new.digest_cron}"}, status_code=400)
+    new.briefing_cron = (new.briefing_cron or "").strip() or old.briefing_cron
+    if digest_cron_problem(new.briefing_cron):
+        return JSONResponse({"error": f"Invalid summary schedule (cron): {new.briefing_cron}"}, status_code=400)
+    new.hunt_cron = (new.hunt_cron or "").strip() or old.hunt_cron
+    if digest_cron_problem(new.hunt_cron):
+        return JSONResponse({"error": f"Invalid hunt schedule (cron): {new.hunt_cron}"}, status_code=400)
 
     from glogarch.core.config_writer import update_config
 
@@ -1451,15 +1499,17 @@ async def save_settings(request: Request):
            f"enabled={new.enabled} server={new.server or '(default)'} "
            f"interval={new.interval_minutes}m window={new.window_minutes}m "
            f"ai_auto={new.ai_auto}/{new.ai_auto_min_severity}/{new.ai_auto_max_per_run} "
-           f"digest={new.digest_enabled}/{new.digest_cron}")
+           f"ai_investigate={new.ai_investigate}/{new.ai_investigate_rounds} "
+           f"digest={new.digest_enabled}/{new.digest_cron} briefing={new.briefing_enabled}/{new.briefing_cron} "
+           f"hunt={new.hunt_enabled}/{new.hunt_cron}")
     return {"status": "saved", "registered": registered}
 
 
 # --- field map (1.35) ----------------------------------------------------------------
 
 def _field_map_view(cfg) -> dict:
-    from glogarch.security.fieldmap import FieldMap, GROUPS, SPEC
-    return {"values": FieldMap.from_config(cfg.field_map).values(), "stored": dict(cfg.field_map),
+    from glogarch.security.fieldmap import FieldMap, GROUPS, PRESETS, SPEC
+    return {"presets": list(PRESETS), "values": FieldMap.from_config(cfg.field_map).values(), "stored": dict(cfg.field_map),
             "defaults": {k: v[1] for k, v in SPEC.items()},
             "kinds": {k: v[0] for k, v in SPEC.items()}, "groups": GROUPS}
 
@@ -1537,6 +1587,30 @@ async def digest_send(request: Request):
     return {"status": "sent"}
 
 
+# --- daily briefing (1.50) ------------------------------------------------------------
+
+@router.get("/security/briefing")
+def briefing_preview(request: Request):
+    from glogarch.notify.sender import format_security_briefing
+    from glogarch.security.briefing import build_briefing
+    from glogarch.security.digest import healthy, server_name
+    settings = _settings(request)
+    d = build_briefing(settings, _db(request))
+    title, body = format_security_briefing(d, server_name(settings))
+    return {**d, "healthy": healthy(d), "title": title, "body": body}
+
+
+@router.post("/security/briefing/send")
+async def briefing_send(request: Request):
+    from glogarch.security.briefing import send_briefing
+    try:
+        d = await send_briefing(_settings(request), _db(request))
+    except Exception as e:
+        return JSONResponse({"error": f"The summary could not be sent: {e}"}, status_code=502)
+    _audit(request, "security_briefing_sent", f"new={d['new_total']} waiting={d['waiting_total']}")
+    return {"status": "sent"}
+
+
 # --- suppressions (1.31) ------------------------------------------------------------
 
 _SUPPRESS_DAYS = (0, 1, 7, 30, 90, 365)
@@ -1548,6 +1622,9 @@ def _suppression_row(r: dict, now: datetime, db) -> dict:
     if r["detector"].startswith("sigma:"):
         rule = db.get_sigma_rule(int(r["detector"].split(":", 1)[1]))
         title = f"Sigma: {rule['title']}" if rule else None   # a deleted rule shows its id
+    elif r["detector"].startswith("corr:"):
+        rule = db.get_corr_rule(int(r["detector"].split(":", 1)[1]))
+        title = rule["title"] if rule else None
     return {**r, "active": exp is None or exp > now, "detector_title": title}
 
 
@@ -1562,13 +1639,13 @@ def list_suppressions(request: Request):
 @router.post("/security/suppressions")
 async def add_suppression(request: Request):
     from glogarch.security.suppress import (
-        DAYS_MAX, MAX_REASON, NO_CONDITION, SuppressionError, normalize_condition, normalize_entity,
+        DAYS_MAX, MAX_REASON, SuppressionError, normalize_condition, normalize_entity, takes_condition,
     )
     body = await request.json() or {}
     db = _db(request)
     settings = _settings(request)
     detector = str(body.get("detector") or "").strip()
-    if detector != "*" and detector not in {d.id for d in DETECTORS} and not re.fullmatch(r"sigma:\d+", detector):
+    if detector != "*" and detector not in {d.id for d in DETECTORS} and not re.fullmatch(r"(sigma|corr):\d+", detector):
         return JSONResponse({"error": "Unknown detection"}, status_code=400)
     server = str(body.get("server") or "").strip()
     if server and server not in {s.name for s in settings.servers}:
@@ -1580,7 +1657,7 @@ async def add_suppression(request: Request):
         return JSONResponse({"error": str(e)}, status_code=400)
     if entity == "*" and not condition:
         return JSONResponse({"error": "Every entity (*) needs a condition"}, status_code=400)
-    if condition and detector in NO_CONDITION:
+    if condition and not takes_condition(detector):
         return JSONResponse({"error": "This detection does not count events; it cannot take a condition"},
                             status_code=400)
     reason = str(body.get("reason") or "").strip()

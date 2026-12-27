@@ -51,7 +51,7 @@ def arch():
     # row B: workers (threads)
     for i, (title, sub) in enumerate([
         (L("Verify and cleanup", "驗證與清理", "検証とクリーンアップ"), L("parallel SHA256, retention", "平行 SHA256、保留期", "並列 SHA256、保持期間")),
-        (L("Security runner", "資安分析", "セキュリティ分析"), L("detectors · Sigma", "偵測項目・Sigma", "検知・Sigma")),
+        (L("Security runner", "資安分析", "セキュリティ分析"), L("Sigma · correlation", "Sigma・關聯規則", "Sigma・相関")),
         (L("AI chat", "智慧問答", "AI チャット"), L("tools · identities", "工具・身分對照", "ツール・ID 対応")),
         (L("Importer", "匯入", "インポート"), L("preflight · GELF · Bulk", "預檢・GELF・Bulk", "事前チェック・GELF・Bulk")),
         (L("Exporter", "匯出", "エクスポート"), L("API · OpenSearch Direct", "API・OpenSearch Direct", "API・OpenSearch Direct"))]):
@@ -127,8 +127,8 @@ def arch():
         card_list("◷", t("Internal jobs", "內部排程", "内部ジョブ"), t("besides your own schedules", "您自己的排程以外", "ご自身のスケジュール以外"),
                   [t("Daily disk outlook check; Data Node certificate renewal at 04:45", "每日磁碟預估檢查；每日 04:45 更新 Data Node 憑證",
                      "毎日のディスク見通し確認、04:45 の Data Node 証明書更新"),
-                   t("Security analysis, weekly summary, threat intelligence and SigmaHQ refresh, only when enabled", "資安分析、每週摘要、威脅情資與 SigmaHQ 更新（僅在啟用時）",
-                     "セキュリティ分析・週次サマリー・脅威情報と SigmaHQ の更新（有効時のみ）"),
+                   t("Security analysis, AI threat hunt, daily briefing, weekly summary, threat intelligence and SigmaHQ refresh, only when enabled", "資安分析、AI 威脅獵捕、每日簡報、每週摘要、威脅情資與 SigmaHQ 更新（僅在啟用時）",
+                     "セキュリティ分析・AI 脅威ハンティング・日次ブリーフィング・週次サマリー・脅威情報と SigmaHQ の更新（有効時のみ）"),
                    t("Identity directory daily while AI chat is on; jt-ipam subnets daily when connected", "智慧問答開啟時每天重建身分對照；連接 jt-ipam 時每天同步網段",
                      "AI チャット有効時は ID 対応を毎日作成、jt-ipam 接続時はサブネットを毎日同期"),
                    t("Registered at start and again whenever their settings are saved", "服務啟動時註冊，設定儲存後也會重新註冊",
@@ -265,8 +265,8 @@ def datanode():
 def security():
     st = steps([
         (t("Aggregate", "聚合", "集計"), t("<code>POST /api/search/aggregate</code> per probe: grouped counts, never message text.", "每個探測執行 <code>POST /api/search/aggregate</code>：分組計數，不讀訊息內容。", "プローブごとに <code>POST /api/search/aggregate</code>：グループ化した件数のみで本文は読みません。")),
-        (t("Detect", "偵測", "検知"), t("Thresholds per detection; Sigma rules run as converted queries.", "每個偵測項目有門檻；Sigma 規則以轉換後的查詢執行。", "検知ごとのしきい値。Sigma ルールは変換したクエリで実行します。")),
-        (t("Learn", "學習", "学習"), t("New login sources and unusual volume compare with 7–14 days of history kept in the database.", "帳號新來源與記錄量異常會與資料庫中 7～14 天的歷史比對。", "新しいログイン元とログ量の異常は、DB に保持した 7〜14 日の履歴と比べます。")),
+        (t("Detect", "偵測", "検知"), t("Thresholds per detection; Sigma rules run as converted queries; correlation rules join the counts of several queries by account, address or host.", "每個偵測項目有門檻；Sigma 規則以轉換後的查詢執行；關聯規則依帳號、位址或主機把多個查詢的計數連起來。", "検知ごとのしきい値。Sigma ルールは変換したクエリで実行し、相関ルールは複数のクエリの件数をアカウント・アドレス・ホストで結び付けます。")),
+        (t("Learn", "學習", "学習"), t("Unusual logins, destinations and volume are compared with a history of up to 90 days, kept in the database or counted by Graylog.", "登入、連線目的地與記錄量的異常，會與最多 90 天的歷史比對；歷史存在資料庫中，或由 Graylog 統計。", "ログイン、接続先、ログ量の異常は最大 90 日の履歴と比べます。履歴は DB に保持するか、Graylog で集計します。")),
         (t("Suppress", "排除", "抑制"), t("Suppressions are applied; they never change what Graylog counts.", "套用排除規則；排除不會改變 Graylog 的計數。", "抑制を適用します。抑制は Graylog の件数を変えません。")),
         (t("Context", "補充", "補足"), t("Top values per finding: which source reported it, which site, which paths.", "每個發現補上前幾名的值：哪個來源回報、哪個站台、哪些路徑。", "各検出に上位の値を補足：どの送信元が報告し、どのサイトで、どのパスか。")),
         (t("Store and notify", "儲存與通知", "保存と通知"), t("Incidents are opened or updated; new or escalated ones notify; an AI verdict may follow, after the notification.", "建立或更新事件；新的或升級的事件會通知；之後才可能接著產生 AI 判斷。", "インシデントを作成・更新し、新規や深刻化したものを通知。その後に AI 判定が続くことがあります。")),
@@ -281,6 +281,9 @@ def security():
         t("Thresholds were calibrated on real data: machine accounts failing all day and constant scanner noise do not open incidents",
           "門檻以實際資料校正：整天登入失敗的機器帳號與持續的掃描雜訊不會開成事件",
           "しきい値は実データで調整済み。一日中失敗するマシンアカウントや絶え間ないスキャンのノイズではインシデントを作りません"),
+        t("Look back reads an index of the archives first and then only the archives that may match; every count shown comes from an archive that was read, and what was not read is said",
+          "歷史比對先查歸檔索引，再讀取可能相符的歸檔；顯示的筆數都來自實際讀過的歸檔，沒有讀到的部分會說明",
+          "過去の照合は、まずアーカイブの索引を調べ、一致しそうなアーカイブだけを読みます。表示する件数はすべて実際に読んだアーカイブのもので、読めなかった分はその旨を示します"),
     ])
     return section("security", t("Security analysis", "資安分析", "セキュリティ分析"),
                    t("A scheduled run, off by default, that reads counts from Graylog with the detector's own server connection.", "預設關閉的排程工作，以偵測用的伺服器連線向 Graylog 讀取計數。",
@@ -373,7 +376,7 @@ def bounds():
         t("Archives are deleted only by your retention, or by you", "歸檔只會依您設定的保留期，或由您手動刪除",
           "アーカイブは保持期間か手動削除でしか消えません"),
         t("The AI cannot write: there are no write tools", "AI 無法寫入：沒有任何寫入工具", "AI は書き込めません。書き込みツールがありません"),
-        t("Security analysis reads counts and never message bodies", "資安分析只讀計數，不讀訊息內容", "セキュリティ分析は件数だけを読み、本文は読みません"),
+        t("Detections read counts from Graylog and never message bodies", "偵測只向 Graylog 讀取計數，不讀訊息內容", "検知は Graylog から件数だけを読み、本文は読みません"),
         t("Graylog's internal event index sets cannot be cleared", "Graylog 內部的事件索引集不會出現在可清空清單中",
           "Graylog 内部のイベント用セットは消去候補に出しません"),
     ], "ticks no")

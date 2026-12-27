@@ -32,7 +32,7 @@ import time
 import zlib
 from urllib.parse import urlparse
 
-VERSION = 1
+VERSION = 2
 CONF = "/etc/jt-ops-agent.json"
 ETH_P_IP, ETH_P_IPV6 = 0x0800, 0x86DD
 PACKET_OUTGOING = 4
@@ -41,6 +41,7 @@ SO_RCVBUFFORCE = 33
 MAX_MATCH_BYTES = 64 * 1024          # one matched message sent to jt-glogarch
 MAX_MATCHES = 20                     # per question
 MAX_ANSWER_BYTES = 8 * 1024 * 1024   # all matched messages of one call
+MAX_STREAM_BYTES = 4 * 1024 * 1024   # one message of a TCP connection; longer ones are looked at in pieces
 # never captured, whatever jt-glogarch asks for: SSH, Graylog's web and API, OpenSearch, MongoDB
 NEVER_PORTS = frozenset((22, 9000, 9200, 9300, 27017))
 BEFORE = 900                         # seconds a message may wait in Graylog before it is refused
@@ -171,28 +172,42 @@ def parse_ip(raw, ts, frags=None):
 
 
 class Fragments(object):
-    """IPv4 fragments of UDP: a syslog or GELF datagram above the MTU."""
+    """IPv4 fragments of UDP: a syslog or GELF datagram above the MTU.
 
-    def __init__(self, keep=2000):
-        self.keep, self.parts = keep, collections.OrderedDict()
+    Later fragments carry no port, so those of every other UDP service arrive here too and are never
+    completed (their first one was filtered out): bounded by number, bytes and age."""
+
+    def __init__(self, keep=2000, max_bytes=8 * 1024 * 1024, max_age=30):
+        self.keep, self.max_bytes, self.max_age = keep, max_bytes, max_age
+        self.parts, self.bytes = collections.OrderedDict(), 0
+
+    def forget(self, key):
+        self.bytes -= sum(len(b) for b in self.parts.pop(key)["got"].values())
 
     def add(self, key, off, more, body, ts):
-        p = self.parts.setdefault(key, {"got": {}, "end": None})
+        if key in self.parts and ts - self.parts[key]["ts"] > self.max_age:
+            self.forget(key)                         # an old datagram with the same number
+        p = self.parts.setdefault(key, {"got": {}, "end": None, "ts": ts})
+        self.bytes += len(body) - len(p["got"].get(off, b""))
         p["got"][off] = bytes(body)
         if not more:
             p["end"] = off + len(body)
         if p["end"] is not None and sum(len(b) for b in p["got"].values()) >= p["end"]:
-            del self.parts[key]
+            self.forget(key)
             return b"".join(p["got"][o] for o in sorted(p["got"]))
-        while len(self.parts) > self.keep:
-            self.parts.popitem(last=False)
+        while self.parts:
+            first = next(iter(self.parts))
+            if (len(self.parts) <= self.keep and self.bytes <= self.max_bytes
+                    and ts - self.parts[first]["ts"] <= self.max_age):
+                break
+            self.forget(first)
         return None
 
 
 class Ring(object):
     """The last packets, bounded by bytes and by age."""
 
-    OVERHEAD = 220                   # Python objects per packet, measured with tracemalloc
+    OVERHEAD = 400                   # memory per packet besides its data, measured on the process
 
     def __init__(self, max_bytes, max_age):
         self.max_bytes, self.max_age = max_bytes, max_age
@@ -234,12 +249,15 @@ def inflate(data, limit=4 * 1024 * 1024):
 
 def messages(packets):
     """(ts, proto, src, dport, bytes) for each whole message in `packets`."""
-    chunks, flows, last = {}, collections.OrderedDict(), {}
+    chunks, flows = {}, collections.OrderedDict()
+    last, before, turned = {}, {}, 0.0               # UDP packets of the last moments only
     for p in packets:
         if p.proto == "udp":
             # a bridge, bond or container network shows one packet on several interfaces
             k = (p.src, p.sport, p.dport, p.data)
-            again = p.ts - last.get(k, -9.0) < 0.2
+            if not 0 <= p.ts - turned < 0.2:
+                last, before, turned = {}, last, p.ts
+            again = p.ts - last.get(k, before.get(k, -9.0)) < 0.2
             last[k] = p.ts
             if again:
                 continue
@@ -260,12 +278,12 @@ def messages(packets):
 
 
 def stream_messages(segs):
-    """Messages of one TCP connection: NUL-ended (GELF) or newline-ended (syslog, raw)."""
+    """Messages of one TCP connection: NUL-ended (GELF) or newline-ended (syslog, raw). One at a time:
+    a busy connection can be most of what is held, and a copy of it does not fit in memory."""
     base = segs[0].seq
     # sequence numbers wrap at 2**32
     order = sorted(segs, key=lambda p: ((p.seq - base + 2 ** 31) % 2 ** 32))
-    out, nxt, buf, marks = [], None, bytearray(), []
-    runs = []
+    run, nxt = [], None
     for p in order:
         rel = (p.seq - base + 2 ** 31) % 2 ** 32
         data = p.data
@@ -274,23 +292,33 @@ def stream_messages(segs):
             if not data:
                 continue
         elif nxt is not None and rel > nxt:          # a gap: never join across it
-            runs.append((buf, marks))
-            buf, marks = bytearray(), []
-        marks.append((len(buf), p.ts))
-        buf += data
+            for m in cut_messages(run):
+                yield m
+            run = []
+        run.append((p.ts, data))
         nxt = max(nxt or 0, rel + len(p.data))
-    runs.append((buf, marks))
-    for buf, marks in runs:
-        sep = b"\x00" if b"\x00" in buf else b"\n"
-        pos, m = 0, 0
-        for part in bytes(buf).split(sep):
-            end = pos + len(part)
-            while m + 1 < len(marks) and marks[m + 1][0] <= end:
-                m += 1
+    for m in cut_messages(run):
+        yield m
+
+
+def cut_messages(run):
+    """(time its last byte came, message) for the pieces of a stream without a gap."""
+    sep = b"\x00" if any(b"\x00" in data for _ts, data in run) else b"\n"
+    rest = bytearray()
+    for ts, data in run:
+        parts = data.split(sep)
+        for part in parts[:-1]:
+            if rest:
+                rest += part
+                part, rest = bytes(rest), bytearray()
             if part.strip():
-                out.append((marks[m][1], part.rstrip(b"\r")))
-            pos = end + 1
-    return out
+                yield ts, part.rstrip(b"\r")
+        rest += parts[-1]
+        if len(rest) > MAX_STREAM_BYTES:             # no end in sight (not a text protocol)
+            yield ts, bytes(rest)
+            rest = bytearray()
+    if rest.strip():
+        yield run[-1][0], bytes(rest).rstrip(b"\r")
 
 
 def needles(value):
@@ -324,7 +352,7 @@ def find(packets, field, value, first, last, limit=MAX_MATCHES):
     if not forms:
         return [], 0
     short = len(str(value)) < 4
-    got = []
+    got, total = [], 0
     for ts, proto, src, dport, data in messages(packets):
         if not has_value(data, forms, cut):
             continue
@@ -332,10 +360,14 @@ def find(packets, field, value, first, last, limit=MAX_MATCHES):
         if short and not named:
             continue                                 # "5" alone is in half of all messages
         far = max(0.0, first - ts, ts - last)
-        got.append((0 if named else 1, far, -ts, proto, src, dport, data))
+        total += 1
+        got.append((0 if named else 1, far, -ts, proto, src, dport, len(data), data[:MAX_MATCH_BYTES]))
+        if len(got) >= limit + 100:                  # a common value is in every message: keep the best only
+            got.sort(key=lambda g: g[:3])
+            del got[limit:]
     got.sort(key=lambda g: g[:3])
-    return [{"named": g[0] == 0, "ts": round(-g[2], 3), "proto": g[3], "src": g[4], "port": g[5], "bytes": len(g[6]),
-             "raw": base64.b64encode(g[6][:MAX_MATCH_BYTES]).decode()} for g in got[:limit]], len(got)
+    return [{"named": g[0] == 0, "ts": round(-g[2], 3), "proto": g[3], "src": g[4], "port": g[5], "bytes": g[6],
+             "raw": base64.b64encode(g[7]).decode()} for g in got[:limit]], total
 
 
 # ---- talking to jt-glogarch ------------------------------------------------------------------------
@@ -403,6 +435,10 @@ class Agent(object):
             self.ring.since = time.time()
 
     def capture(self):
+        # One buffer for every packet: recvfrom() takes 256 KB for each and shrinks it, which leaves
+        # holes in the heap, so the process grew while the packets it held did not.
+        buf = bytearray(262144)
+        view = memoryview(buf)
         while not self.stop:
             socks = self.socks
             if not socks:
@@ -415,14 +451,14 @@ class Agent(object):
             for s in ready:
                 for _ in range(500):
                     try:
-                        raw, addr = s.recvfrom(262144)
+                        size, addr = s.recvfrom_into(buf)
                     except (BlockingIOError, InterruptedError):
                         break
                     except OSError:
                         break
                     if addr[2] == PACKET_OUTGOING and not is_bridge(addr[0]):
                         continue                     # sent by this host (loopback shows both)
-                    p = parse_ip(raw, time.time(), self.frags)
+                    p = parse_ip(bytes(view[:size]), time.time(), self.frags)
                     if p is None or p.dport not in self.ports:
                         continue
                     self.seen += 1
@@ -447,8 +483,11 @@ class Agent(object):
         first, last = float(ask["first"]), float(ask["last"])
         a, b = first - BEFORE, last + 5
         packets = self.ring.snapshot(a, b)
-        have = set(id(p) for p in packets)
-        packets += [p for p in self.kept.snapshot(a, b) if id(p) not in have]
+        kept = self.kept.snapshot(a, b)
+        only = set(id(p) for p in kept)              # the smaller of the two: no longer in the ring
+        for p in packets:
+            only.discard(id(p))
+        packets += [p for p in kept if id(p) in only]
         packets.sort(key=lambda p: p.ts)
         n = max(1, min(MAX_MATCHES, int(ask.get("n", 1))))
         found, total = find(packets, ask["field"], ask["value"], first, last, n)

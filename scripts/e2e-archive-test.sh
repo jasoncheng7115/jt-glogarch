@@ -13,6 +13,8 @@
 #       cluster has 1 — the blind spot that hid a real record-dropping bug)
 #   [9] An API export overflows one millisecond (10,500 msgs) and an OpenSearch
 #       Direct re-run fetches EXACTLY the missing 500 through the coverage hole
+#   [10] The archive index and the look back (1.53) find a seeded connection in the
+#       archives of BOTH export modes, with its count, source and account
 #
 # Uses throwaway configs + DBs + archive dirs under /tmp, so it never touches
 # the live service's database. A GELF TCP input must be listening on GELF_PORT.
@@ -45,6 +47,7 @@ else
     RANGE1="--days 1"
     RANGE3="--days 3"
 fi
+LB_IP="198.18.$((RANDOM % 254 + 1)).$((RANDOM % 254 + 1))"     # new in every run (benchmark range, never real traffic)
 W=/tmp/e2e-archive
 FAIL=0
 
@@ -110,15 +113,19 @@ PYA="sudo -u jt-glogarch python3 -m glogarch --config $W/cfg_api.yaml"
 PYO="sudo -u jt-glogarch python3 -m glogarch --config $W/cfg_os.yaml"
 
 # --- Seed data via GELF TCP so there is something to archive ---
-python3 - "$GELF_PORT" "$SEED" <<'PYEOF'
+python3 - "$GELF_PORT" "$SEED" "$LB_IP" <<'PYEOF'
 import socket, json, sys, time
-port, n = int(sys.argv[1]), int(sys.argv[2])
+port, n, lb = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 s = socket.create_connection(("127.0.0.1", port), timeout=10)
 for i in range(n):
     s.sendall((json.dumps({"version": "1.1", "host": "e2e-test",
                            "short_message": f"e2e archive test msg {i}",
                            "level": 6, "_e2e": "1"}) + "\0").encode())
     time.sleep(0.002)
+for i in range(5):                       # for step [10]: contacts to look for in the archives later
+    s.sendall((json.dumps({"version": "1.1", "host": "e2e-fw", "level": 6,
+                           "short_message": f"srcip=192.0.2.77 dstip={lb} action=accept",
+                           "_src_ip": "192.0.2.77", "_dst_ip": lb, "_action": "accept", "_user_name": "e2e-user"}) + "\0").encode())
 s.close(); print(f"  seeded {n} GELF messages")
 PYEOF
 echo "  waiting 20s for Graylog to index..."; sleep 20
@@ -143,6 +150,34 @@ $PYO export --mode opensearch $RANGE1 --no-resume 2>&1 | tail -3
 no="$(find "$W/arch_os" -name '*.json.gz' | wc -l)"
 echo "  OS archives produced: $no"
 [ "$no" -ge 1 ] || { echo "FAIL: OpenSearch export produced no archive"; FAIL=1; }
+
+echo "=== [10] Archive index and look back ==="
+for m in api os; do
+    if sudo -u jt-glogarch python3 - "$W/cfg_$m.yaml" "$LB_IP" <<'PYEOF'
+import sys, time
+from glogarch.archive import index_builder as IB
+from glogarch.core.config import load_settings
+from glogarch.core.database import ArchiveDB
+from glogarch.security import retro_run as RR
+st = load_settings(sys.argv[1]); st.security.archive_index = True
+db = ArchiveDB(st.database_path); db.connect()
+IB.build(st, db, seconds=300)
+ix = IB.status(st, db)
+lb = RR.start_values(st, db, sys.argv[2] + "\n198.19.255.254", "e2e")
+end = time.time() + 300
+while lb.status == "running" and time.time() < end:
+    time.sleep(0.5)
+r = lb.result or {}
+v = next(iter(r.get("values", [])), {})
+print(f"  {sys.argv[1].split('_')[-1]}: {ix['indexed']}/{ix['archives']} archives indexed, {ix['bytes']} bytes; "
+      f"count={v.get('count')} sources={v.get('sources')} accounts={v.get('accounts')} absent={r.get('absent')}")
+ok = (ix["archives"] > 0 and ix["indexed"] == ix["archives"] and lb.status == "done" and v.get("count") == 5
+      and v["sources"][0][:3] == ["192.0.2.77", 5, 5] and v["accounts"][0][0] == "e2e-user" and r["absent"] == ["198.19.255.254"])
+db.close(); sys.exit(0 if ok else 1)
+PYEOF
+    then echo "  PASS: the look back found the seeded connection in the $m archives"
+    else echo "FAIL: look back over the $m archives"; FAIL=1; fi
+done
 
 echo "=== [3] GELF import back into :$GELF_PORT ==="
 yest="$(date -d 'yesterday' +%Y-%m-%d)"

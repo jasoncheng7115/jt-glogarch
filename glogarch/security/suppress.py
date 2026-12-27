@@ -28,6 +28,7 @@ import ipaddress
 import re
 from datetime import datetime
 
+from glogarch.security.detectors import BASELINE_DETECTORS
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security.suppress")
@@ -40,7 +41,13 @@ DAYS_MAX = 3650
 MAX_CONDITION_CHECKS = 50       # extra counts per run (one per finding a condition applies to)
 # detections whose finding is not a count of events matching its query (silence, a new
 # login source, a volume compared with its history): a condition cannot be applied to them
-NO_CONDITION = ("source_silent", "account_new_source", "volume_anomaly")
+NO_CONDITION = ("source_silent", "account_new_source", "volume_anomaly", "archive_lookback", *BASELINE_DETECTORS)
+
+
+def takes_condition(detector: str) -> bool:
+    """Can a conditional suppression apply? A correlation rule (`corr:<id>`, 1.49) is several steps,
+    not one count: excluding events belongs in the rule's own queries."""
+    return detector not in NO_CONDITION and not str(detector).startswith("corr:")
 
 
 class SuppressionError(ValueError):
@@ -235,7 +242,7 @@ def split_suppressions(findings: list[dict], server: str, rules: list[dict], now
             hits[rid] = hits.get(rid, 0) + 1
             continue
         kept.append(f)
-        if f["detector"] not in NO_CONDITION:
+        if takes_condition(f["detector"]):
             conds = sup.conditions(server, f["detector"], str(f["entity"]))
             if conds:
                 pending.append((len(kept) - 1, conds))

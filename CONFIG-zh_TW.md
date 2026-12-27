@@ -438,9 +438,21 @@ security:
     source_silent:                   # v1.26.0，預設關閉（每次分析要彙總一整天的所有記錄）
       enabled: false
       min_count: 50                  # 最近 2 小時之前的 24 小時內的筆數
+    account_off_hours:               # v1.52.0，預設關閉（window_minutes 需在 180 以內；每個帳號要先有
+      enabled: false                 #   兩週內 10 天的登入記錄）
+    account_dormant:                 # v1.52.0，預設關閉（30 天沒有登入；最近 30 天內要有 20 天讀過
+      enabled: false                 #   登入記錄）
+    account_new_host:                # v1.52.0，預設關閉（每個帳號與主機先學習 14 天）
+      enabled: false
+    impossible_travel:               # v1.52.0，預設關閉（登入來源要有 Graylog 的 GeoIP 位置；
+      enabled: false                 #   每個帳號先學習 7 天）
+    new_destination:                 # v1.52.0，預設關閉（只看資產清單中列為關鍵或高的位址；
+      enabled: false                 #   每個位址先學習 7 天）
   ai_auto: false              # v1.22.0：每次分析後由 AI 分析（需要 ai.analysis_enabled）
   ai_auto_min_severity: high  # high、medium 或 low：從這個嚴重程度起的新增或升級事件
   ai_auto_max_per_run: 3      # 1 到 10；每件呼叫一次模型，並對 Graylog 查詢約十次
+  ai_investigate: false       # v1.51.0：AI 下判斷前，從固定清單中再選幾項檢查
+  ai_investigate_rounds: 3    # 1 到 6 輪，每輪最多 3 項；最多 30 次查詢、60,000 token、15 分鐘
   ai_notify_verdicts: []      # v1.29.0：例如 [malicious, suspicious]，自動分析後送出一則後續通知
   field_map: {}               # v1.35.0：內建偵測讀取的資料在本站的哪個欄位（設定 → 欄位對應）；
                               #   項目 q_auth_failure、q_auth_success、q_ids_passed、q_web_attack（搜尋條件），
@@ -450,14 +462,19 @@ security:
                               #   f_status：HTTP 回應碼（事件細節用）
   sigma_field_map: {}         # v1.27.0：Sigma 欄位 -> Graylog 欄位（在 Sigma 分頁編輯）
   sigma_max_rules: 50         # 可啟用的 Sigma 規則數，每條每次分析做一次彙總查詢
+  corr_max_rules: 20          # v1.49.0：可啟用的關聯規則數
   sigma_library_enabled: false   # v1.33.0：下載 SigmaHQ 規則套組（每天檢查，只連 github.com）
   sigma_library_package: core    # core | core+ | core++ | emerging_threats | all
   sigma_library_auto_update: true  # 從規則庫加入的規則隨新版本更新
   ti_enabled: false           # v1.28.0：下載威脅情資清單（不會送出這個站台的任何資料）
   ti_feeds: [spamhaus_drop, tor_exit, feodo]
   ti_refresh_hours: 24        # 1 到 168
+  archive_index: false        # v1.53.0：為歸檔中的位址、名稱與雜湊值建立索引（供歷史比對使用）
+  retro_auto: false           # v1.53.0：每次威脅清單更新後比對歸檔（需先啟用上面兩項）
   digest_enabled: false       # v1.32.0：透過通知管道寄送每週摘要
   digest_cron: "0 8 * * 1"    # POSIX cron，本地時間（每週一 08:00）；儲存時會檢查格式
+  briefing_enabled: false     # v1.50.0：透過通知管道寄送每日簡報
+  briefing_cron: "0 8 * * *"  # POSIX cron，本地時間（每天 08:00）；儲存時會檢查格式
 ```
 
 每次分析都使用 Graylog 的彙總 API（`POST /api/search/aggregate`，Graylog 6.x 與 7.x；
@@ -469,6 +486,9 @@ Graylog 連不上算一次失敗，連續三次失敗會送出一則「資安事
 
 開啟 `ai_auto` 後，該次分析新增或升級的事件會在通知送出之後交給 AI 模型分析（不會在通知之前，因為模型可能要
 好幾分鐘）。遇到第一個失敗（LLM 連不上、token 額度用完）就停止該次的其餘分析。
+
+開啟 `ai_investigate` 後，每次分析（手動或自動）先執行固定的查詢，再讓模型從固定清單中選擇其他檢查，只能針對證據裡
+已經出現的名稱與位址。關閉這個設定時，正在進行的追查會在下一輪開始前結束。
 
 ---
 

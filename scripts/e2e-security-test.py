@@ -17,7 +17,9 @@ GELF TCP input (container port 32202) when there is none. Then the silent-source
 detection (1.26): a host whose 60 messages are 3 h old is silent, one still sending is not;
 the volume anomaly (1.30): a 600-message burst against a usual of 20 an hour;
 the field mapping (1.35): non-GIM login events found only once mapped; WAF scans (1.35):
-blocked vs let through, and the incident context.
+blocked vs let through, and the incident context; IDS severity as text (1.48).
+Correlation rules (1.49): an ordered rule, a rule whose event did not follow, a second run
+that reports nothing again, observe mode, and a backtest over events of an earlier day.
 Prints RESULT: ALL PASS.
 """
 from __future__ import annotations
@@ -227,6 +229,107 @@ async def sigma_library_step(srv, tag: str) -> None:
           f"the library entry's query counts like the pasted rule: 45 ({r.sigma.get(9)} {r.errors or ''})")
 
 
+CORR_RULE = """
+title: e2e failures then a login
+severity: high
+by: user_name
+window: 60m
+order: sequence
+steps:
+  - {name: failures, query: "event_category:e2ecorr AND event_outcome:failure", count: 5}
+  - {name: login, query: "event_category:e2ecorr AND event_outcome:success", within: 30m}
+"""
+CORR_ABSENT = """
+title: e2e start without an end
+severity: medium
+by: user_name
+window: 30m
+order: sequence
+steps:
+  - {name: started, query: "event_category:e2ecorr AND event_action:start"}
+  - {name: ended, query: "event_category:e2ecorr AND event_action:end", within: 10m, absent: true}
+"""
+
+
+def seed_corr(tag: str) -> dict:
+    """alice: 5 failures, then a login (today and two days ago); bob: the login came first;
+    job1 started and ended, job2 only started."""
+    now, who = time.time(), {k: f"{k}-{tag}" for k in ("alice", "bob", "job1", "job2")}
+    s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
+
+    def ev(user, minutes_ago, **f):
+        s.sendall(json.dumps({"version": "1.1", "host": "e2e-corr", "short_message": "e2e corr",
+                              "timestamp": now - minutes_ago * 60, "_event_category": "e2ecorr", "_user_name": who[user],
+                              "_e2e": tag, **{"_" + k: v for k, v in f.items()}}).encode() + b"\0")
+    for base in (0, 2 * 1440):
+        for i in range(5):
+            ev("alice", base + 40 - i, event_outcome="failure")
+        ev("alice", base + 25, event_outcome="success")
+    ev("bob", 45, event_outcome="success")
+    for i in range(5):
+        ev("bob", 40 - i, event_outcome="failure")
+    for j in ("job1", "job2"):
+        ev(j, 40, event_action="start")
+    ev("job1", 35, event_action="end")
+    s.close()
+    return who
+
+
+async def correlation_step(srv, tag: str) -> None:
+    """Correlation rules (added 1.49) through the same functions as the analysis and the backtest."""
+    import tempfile
+
+    from glogarch.core.database import ArchiveDB
+    from glogarch.security import correlation as C
+    from glogarch.security import correlation_run as R
+    from glogarch.security.graylog_fetch import make_events_fetch
+    who = seed_corr(tag)
+    db = ArchiveDB(os.path.join(tempfile.mkdtemp(prefix="jt-e2e-"), "corr.db"))
+    db.connect()
+    seq, gone, watch = (db.add_corr_rule(C.from_yaml(y), m, "e2e")
+                        for y, m in ((CORR_RULE, "active"), (CORR_ABSENT, "active"), (CORR_RULE, "observe")))
+    for i in (seq, gone, watch):
+        db.set_corr_rule(i, enabled=True)
+    excl = f"_exists_:e2e AND NOT e2e:{tag}"
+    async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as c:
+        for _ in range(30):                    # 24 events of the last hour + 6 older ones
+            now = datetime.now(timezone.utc)
+            n = await make_fetch(c)(f"e2e:{tag} AND event_category:e2ecorr", "user_name", (("count", None),),
+                                    now - timedelta(days=4), now, 10)
+            if sum(r["count"] for r in n) >= 21:
+                break
+            await asyncio.sleep(2)
+
+        async def run():
+            return await R.run_rules(db, srv.name, db.list_corr_rules(enabled_only=True), make_fetch(c),
+                                     make_events_fetch(c), datetime.utcnow(), window_minutes=60, exclude=excl)
+        res = await run()
+        found = {(f["detector"], f["entity"]) for f in res["findings"]}
+        check(not res["errors"], f"correlation rules evaluated ({res['queries']} searches) {res['errors'] or ''}")
+        check((f"corr:{seq}", who["alice"]) in found, "failures then a login is found")
+        check((f"corr:{seq}", who["bob"]) not in found, "the login before the failures is not")
+        check((f"corr:{gone}", who["job2"]) in found and (f"corr:{gone}", who["job1"]) not in found,
+              f"a start without its end is found, one that ended is not ({sorted(found)})")
+        check([(f["detector"], f["entity"]) for f in res["observed"]] == [(f"corr:{watch}", who["alice"])],
+              "a rule in observe mode reports apart from the incidents")
+        f = next((f for f in res["findings"] if f["entity"] == who["alice"]), None)
+        if f:
+            n = await make_fetch(c)(f["query"], "user_name", (("count", None),), now - timedelta(hours=2), now, 10)
+            check([(r["entity"], r["count"]) for r in n] == [(who["alice"], 6)], f"the incident's query finds its 6 events: {n}")
+        res = await run()
+        check(not res["findings"] and not res["observed"], f"a second run reports nothing again ({res['findings']})")
+
+        async def calm():
+            return ""
+        bt = R.Backtest(detector=f"corr:{seq}", days=7)
+        out = await R.backtest_corr(bt, C.from_yaml(CORR_RULE), make_fetch(c), make_events_fetch(c), calm,
+                                    datetime.now(timezone.utc), exclude=excl)
+        days = [d["day"] for d in out["per_day"] if d["incidents"]]
+        check(out["days_read"] == 7 and out["incidents"] == 2 and len(days) == 2 and out["entities"] == 1,
+              f"the backtest of 7 days finds both occurrences on their own day ({days}, {out['queries']} searches)")
+    db.close()
+
+
 async def new_source_step(srv, tag: str) -> None:
     """account_new_source (added 1.29): two groupings in one real aggregation, then the
     runner's history logic: e2e-user1 had another source 8 days ago, now logs in from PEER."""
@@ -250,6 +353,71 @@ async def new_source_step(srv, tag: str) -> None:
     f = new_source_findings(db, "e2e", res.pairs, naive)
     check([x["entity"] for x in f] == ["e2e-user1"] and f[0]["metrics"]["new_sources"] == [PEER]
           and f[0]["severity"] == "medium", f"new login source found for the account with history: {f}")
+
+
+async def baseline_and_blind_step(srv, tag: str) -> None:
+    """Behaviour baselines and blind spots (added 1.52): the aggregations over two and three fields
+    on a real Graylog, compared with a prepared history."""
+    import tempfile
+    from glogarch.core.config import SecurityConfig
+    from glogarch.core.database import ArchiveDB
+    from glogarch.security import baseline as BL, blindspots as BS
+    from glogarch.security.coverage import detector_rows
+    from glogarch.security.detectors import BASELINE_DETECTORS, DETECTORS
+    from glogarch.security.fieldmap import FieldMap
+    from glogarch.security.graylog_fetch import make_group_fetch
+    user, srv_ip, app = f"e2e-base-{tag}", "10.77.0.5", f"e2e-app-{tag}"
+    base = {"version": "1.1", "_e2e": tag}
+    s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
+    ev = [dict(base, host=app, short_message="auth ok", _event_category="authentication", _event_outcome="success",
+               _source_ip="45.33.32.156", _user_name=user, _source_ip_geolocation="40.7143,-74.0060",
+               _source_ip_country_code="US") for _ in range(3)]
+    ev += [dict(base, host=f"e2e-fw-{tag}", short_message="allowed", _event_category="network", _source_ip=srv_ip,
+                _destination_ip="198.41.0.4") for _ in range(4)]
+    ev += [dict(base, host=f"e2e-raw-{tag}", short_message="line nobody parses") for _ in range(6)]
+    ev += [dict(base, host=f"e2e-ahead-{tag}", short_message="clock", timestamp=time.time() + 8 * 3600) for _ in range(2)]
+    for e in ev:
+        s.sendall(json.dumps(e).encode() + b"\0")
+    s.close()
+    only = {d.id: {"enabled": d.id in BASELINE_DETECTORS} for d in DETECTORS}
+    excl, fm = f"NOT e2e:{tag}", FieldMap.from_config({})
+    assets = [{"kind": "ip", "value": srv_ip, "name": "app server", "criticality": "critical"},
+              {"kind": "ip", "value": "10.77.0.99", "name": "quiet", "criticality": "high"}]
+    async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as c:
+        fetch_groups = make_group_fetch(c)
+        for _ in range(30):
+            now = datetime.now(timezone.utc)
+            t0 = now - timedelta(minutes=30)
+            res = await run_detectors(make_fetch(c), t0, now + timedelta(minutes=1), settings=only, global_exclude=excl,
+                                      fetch_groups=fetch_groups, critical_sources=BL.critical_sources(assets))
+            blind = await BS.collect(fetch_groups, fm, now.replace(tzinfo=None), exclude=excl)
+            seen = {k[0]: n for k, n in blind["ahead"] or []}
+            here = {k[0]: n for k, n in blind["cats"] or []}       # the two clocks may differ by a few seconds
+            if seen.get(f"e2e-ahead-{tag}") == 2 and here.get(f"e2e-raw-{tag}") == 6 and res.groups.get("new_destination", {}).get("rows"):
+                break
+            await asyncio.sleep(2)
+    check(not res.errors and set(res.groups) == set(BASELINE_DETECTORS), f"the baseline aggregations answered {res.errors or ''}")
+    db = ArchiveDB(os.path.join(tempfile.mkdtemp(prefix="jt-e2e-"), "e2e.db"))
+    db.connect()
+    naive = now.replace(tzinfo=None)
+    old = naive - timedelta(days=40)
+    db.record_baseline("e2e", "host", [(user, "other1"), ("someone", app)], old)
+    db.record_baseline("e2e", "geo", [(user, "25.0,121.5|TW")], old)
+    db.record_baseline("e2e", "geo", [(user, "25.0,121.5|TW")], naive - timedelta(hours=1))
+    db.record_baseline("e2e", "dest", [(srv_ip, "45.33.32.0/24")], old)
+    f = {x["detector"]: x for x in BL.decide_and_record(db, "e2e", res.groups, naive - timedelta(minutes=30), naive, fm=fm,
+                                                       assets=assets) if x["entity"] in (user, srv_ip)}
+    check(f.get("account_new_host", {}).get("metrics", {}).get("new_hosts") == [app], "a server new to the account is found")
+    check(f.get("impossible_travel", {}).get("metrics", {}).get("distance_km", 0) > 12_000, "Taipei an hour ago, New York now")
+    check(f.get("new_destination", {}).get("metrics", {}).get("new_destinations") == ["198.41.0.0/24"],
+          f"an external network new to an important server ({sorted(f)})")
+    db.close()
+    out = BS.judge(blind, detector_rows(SecurityConfig(detectors={"account_new_host": {"enabled": True}})), assets, [], naive)
+    v = {x["source"]: x["verdict"] for x in out["sources"]}
+    check(not out["errors"] and (v.get(app), v.get(f"e2e-fw-{tag}"), v.get(f"e2e-raw-{tag}")) == ("detected", "off", "unparsed"),
+          f"blind spots: login host detected, firewall traffic unread, raw host not parsed {[(k, x) for k, x in v.items() if tag in k]} {out['errors'] or ''}")
+    check(f"e2e-ahead-{tag}" in {x["source"] for x in out["ahead"]}, "a clock 8 hours ahead is listed")
+    check("10.77.0.99" in {a["value"] for a in out["assets_silent"]}, "an important address without logs is listed")
 
 
 async def fieldmap_step(srv, tag: str) -> None:
@@ -314,6 +482,35 @@ async def fieldmap_step(srv, tag: str) -> None:
     check("TargetUserName" in accts, f"detect() finds TargetUserName for the account: {list(accts)}")
 
 
+async def text_severity_step(srv, tag: str) -> None:
+    """IDS severity as text (1.48): Graylog refuses a minimum of a keyword field, and answers "-"
+    for one the events do not have. The first must still give the finding, the second must not
+    stop the analysis."""
+    s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
+    for i, (sig, sev) in enumerate([("E2E.High.Attack", "high")] * 3 + [("E2E.Info.Only", "info")] * 4):
+        s.sendall(json.dumps({"version": "1.1", "host": "e2e-fw", "short_message": f"ips {i}",
+                              "_e2etype": "ips", "_e2eattack": sig, "_e2esev": sev, "_e2esrc": "45.33.32.210",
+                              "_e2e": tag}).encode() + b"\0")
+    s.close()
+    fmap = {"q_ids_passed": f"e2etype:ips AND e2e:{tag}", "f_ids_signature": "e2eattack", "f_ids_peer": "e2esrc"}
+    text = none = None
+    async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as c:
+        for _ in range(30):
+            now = datetime.now(timezone.utc)
+            a, b = now - timedelta(minutes=30), now + timedelta(minutes=1)
+            text = await run_detectors(make_fetch(c), a, b, field_map={**fmap, "f_ids_severity": "e2esev"})
+            if any(c2.probe == "ids_passed" and c2.events == 7 for c2 in text.coverage):
+                break
+            await asyncio.sleep(2)
+        none = await run_detectors(make_fetch(c), a, b, field_map=fmap)
+    got = [(f.entity, f.severity) for f in text.findings if f.detector == "ids_alert_passed"]
+    check(got == [("E2E.High.Attack", "high")], f"text severity: only the high signature is reported ({got})")
+    cov = next((x for x in none.coverage if x.probe == "ids_passed"), None)
+    check(bool(cov) and not cov.error and cov.events == 7
+          and not [f for f in none.findings if f.detector == "ids_alert_passed"],
+          f"no severity field: the analysis still completes ({cov and (cov.events, cov.error)})")
+
+
 async def waf_step(srv, tag: str) -> None:
     """WAF scans (1.35): a scan the WAF refused entirely stays low
     unless it is very large, one that partly got through keeps its severity; both carry
@@ -345,7 +542,7 @@ async def waf_step(srv, tag: str) -> None:
             res = await run_detectors(make_fetch(c), t0, t1, global_exclude=excl, field_map=fmap)
             got = {f.entity: f for f in res.findings if f.detector == "waf_scanner"}
             if walled in got and leaky in got and got[walled].metrics.get("blocked") == 30 \
-                    and got[leaky].metrics.get("blocked") == 10:
+                    and (got[leaky].metrics.get("blocked"), got[leaky].metrics.get("passed")) == (10, 20):
                 break
             await asyncio.sleep(2)
         got = {f.entity: f for f in res.findings if f.detector == "waf_scanner"}
@@ -450,8 +647,11 @@ async def main() -> int:
     await silent_step(srv, tag)
     await sigma_step(srv, tag)
     await sigma_library_step(srv, tag)
+    await correlation_step(srv, tag)
     await new_source_step(srv, tag)
+    await baseline_and_blind_step(srv, tag)
     await fieldmap_step(srv, tag)
+    await text_severity_step(srv, tag)
     await waf_step(srv, tag)
     await volume_step(srv, tag)
     print("RESULT: ALL PASS" if ok else "RESULT: FAILED")

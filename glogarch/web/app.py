@@ -272,6 +272,11 @@ def create_app() -> FastAPI:
     from glogarch.web.routes.ops_capture import router as ops_capture_router
     from glogarch.web.routes.ops_perf import router as ops_perf_router
     from glogarch.web.routes.security import router as security_router
+    from glogarch.web.routes.security_blind import router as security_blind_router
+    from glogarch.web.routes.security_retro import router as security_retro_router
+    from glogarch.web.routes.security_corr import router as security_corr_router
+    from glogarch.web.routes.security_hunt import router as security_hunt_router
+    from glogarch.web.routes.security_ai import router as security_ai_router
     from glogarch.web.routes.ai import router as ai_router, mcp_router
 
     app.include_router(api_router, prefix="/api")
@@ -282,6 +287,11 @@ def create_app() -> FastAPI:
     app.include_router(ops_capture_router, prefix="/api")
     app.include_router(ops_perf_router, prefix="/api")
     app.include_router(security_router, prefix="/api")
+    app.include_router(security_corr_router, prefix="/api")
+    app.include_router(security_hunt_router, prefix="/api")
+    app.include_router(security_blind_router, prefix="/api")
+    app.include_router(security_retro_router, prefix="/api")
+    app.include_router(security_ai_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     from glogarch.web.routes.ai_followup import router as ai_followup_router
     app.include_router(ai_followup_router, prefix="/api")

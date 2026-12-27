@@ -91,7 +91,7 @@ async function ovLoad() {
         : `<li class="text-muted">${esc(t('ov_none'))}</li>`;
     const techs = d.top_techniques.length ? d.top_techniques.map(x => `<li><span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"><code>${esc(x.id)}</code></a> ${typeof atkLabel === 'function' ? atkLabel(x.id, x.name || '') : esc(x.name || '')}</span><strong>${formatNumber(x.count)}</strong></li>`).join('')
         : `<li class="text-muted">${esc(t('ov_none'))}</li>`;
-    const risk = d.risk_top.length ? d.risk_top.map(x => `<li><span><code>${esc(x.entity)}</code>${typeof assetTag === 'function' ? assetTag(x.asset) : ''}</span><strong>${esc(String(x.score))}</strong></li>`).join('')
+    const risk = d.risk_top.length ? d.risk_top.map(x => `<li><span>${typeof entName === 'function' ? entName(x.entity) : `<code>${esc(x.entity)}</code>`}${typeof assetTag === 'function' ? assetTag(x.asset) : ''}</span><strong>${esc(String(x.score))}</strong></li>`).join('')
         : `<li class="text-muted">${esc(t('ov_none'))}</li>`;
     el.innerHTML = `<div class="ov-tiles">${tiles}</div>
         <div class="card ov-card mb15"><h3 class="ov-card-h">${icon('report', 16)}<span>${esc(t('ov_chart_title'))}</span>${ovLegend()}</h3>

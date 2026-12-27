@@ -16,9 +16,9 @@ from glogarch.core.config import Settings
 from glogarch.core.database import ArchiveDB
 from glogarch.security.attack import coverage_matrix
 from glogarch.security.coverage import detector_rows, recent_coverage
-from glogarch.security.risk import score_entities
+from glogarch.security.detectors import rule_title
+from glogarch.security.entity import current_risk
 from glogarch.security.runner import parse_db_ts
-from glogarch.security.threat_intel import matcher_for
 
 DAYS = 7
 TOP = 5
@@ -35,14 +35,13 @@ def build_digest(settings: Settings, db: ArchiveDB, now: datetime | None = None)
     for i in new:
         d = dets.setdefault(i["detector"], {"detector": i["detector"], "count": 0, "title": None})
         d["count"] += 1
-        if i["detector"].startswith("sigma:"):
-            d["title"] = "Sigma: " + str((i.get("metrics") or {}).get("sigma_title") or i["detector"])
+        d["title"] = rule_title(i["detector"], i.get("metrics")) or d["title"]
     verdicts = db.latest_security_verdicts([i["id"] for i in week])
     v_count = {v: 0 for v in VERDICTS}
     for v in verdicts.values():
         if v.get("verdict") in v_count and (parse_db_ts(v.get("created_at")) or datetime.min) >= since:
             v_count[v["verdict"]] += 1
-    risk = score_entities(week, db.list_security_assets(), verdicts, limit=TOP, ti=matcher_for(settings, db))
+    risk, _ = current_risk(settings, db, now, limit=TOP)       # the score the pages show
     runs = [r for r in db.list_security_runs(limit=5000)
             if (parse_db_ts(r.get("started_at")) or datetime.min) >= since]
     run_status = {s: sum(1 for r in runs if r.get("status") == s) for s in ("ok", "partial", "error", "skipped")}

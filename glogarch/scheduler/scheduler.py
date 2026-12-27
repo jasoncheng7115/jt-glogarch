@@ -1135,7 +1135,8 @@ class ArchiveScheduler:
         except Exception as e:  # JobLookupError: nothing registered yet
             log.debug("No security job to remove", error=str(e))
         # each on its own: one that fails (a hand-edited value) must not stop the analysis job
-        for step in (self._apply_ti_schedule, self._apply_sigma_library_schedule, self._apply_digest_schedule):
+        for step in (self._apply_ti_schedule, self._apply_sigma_library_schedule, self._apply_digest_schedule,
+                     self._apply_briefing_schedule, self._apply_hunt_schedule, self._apply_archive_index_schedule):
             try:
                 step(cfg)
             except Exception as e:
@@ -1175,6 +1176,88 @@ class ArchiveScheduler:
         trigger = CronTrigger.from_crontab(posix_cron_to_apscheduler(cron))
         self.scheduler.add_job(self._run_security_digest, trigger=trigger, id=self.DIGEST_JOB_ID,
                                replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+
+    INDEX_JOB_ID = "internal-archive-index"
+
+    def _run_archive_index(self) -> None:
+        """Internal job (only while security.archive_index): index the archives that are missing."""
+        from glogarch.archive.index_builder import build
+        r = build(get_settings(), self.db)
+        if r["indexed"] or r["failed"]:
+            log.info("Archive index extended", **r)
+
+    def _apply_archive_index_schedule(self, cfg) -> None:
+        try:
+            self.scheduler.remove_job(self.INDEX_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No archive index job to remove", error=str(e))
+        if not getattr(cfg, "archive_index", False):
+            return
+        from glogarch.archive.index_builder import EVERY_MINUTES
+        self.scheduler.add_job(
+            self._run_archive_index, trigger=IntervalTrigger(minutes=EVERY_MINUTES), id=self.INDEX_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600,
+            next_run_time=datetime.now(self.scheduler.timezone) + timedelta(seconds=20))
+
+    BRIEFING_JOB_ID = "internal-security-briefing"
+
+    def _run_security_briefing(self) -> None:
+        """Internal job (only while security.briefing_enabled): the daily briefing."""
+        try:
+            from glogarch.security.briefing import send_briefing
+            asyncio.run(send_briefing(get_settings(), self.db))
+        except Exception as e:
+            log.warning("Daily security briefing failed", error=str(e))
+
+    def _apply_briefing_schedule(self, cfg) -> None:
+        try:
+            self.scheduler.remove_job(self.BRIEFING_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No security briefing job to remove", error=str(e))
+        if not getattr(cfg, "briefing_enabled", False):
+            return
+        from glogarch.security.digest import digest_cron_problem
+        cron = (cfg.briefing_cron or "0 8 * * *").strip()
+        why = digest_cron_problem(cron)
+        if why:
+            log.warning("Invalid security briefing cron, using 08:00 every day", cron=cron, error=why)
+            cron = "0 8 * * *"
+        self.scheduler.add_job(
+            self._run_security_briefing, trigger=CronTrigger.from_crontab(posix_cron_to_apscheduler(cron)),
+            id=self.BRIEFING_JOB_ID, replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+
+    HUNT_JOB_ID = "internal-security-hunt"
+
+    def _run_security_hunt(self) -> None:
+        """Internal job (only while security.hunt_enabled): the AI threat hunt."""
+        from glogarch.security import hunt
+        settings = get_settings()
+        try:
+            hunt.begin()
+            hid = asyncio.run(hunt.hunt(settings, self.db, lang=settings.notify.language, trigger="scheduled",
+                                        username="scheduler"))
+            h = self.db.get_hunt(hid) or {}
+            self.db.audit("security_hunt", f"hunt={hid} trigger=scheduled status={h.get('status')} "
+                                           f"leads={h.get('leads')} findings={h.get('findings')}", "scheduler", "")
+        except Exception as e:
+            log.warning("Scheduled threat hunt failed", error=str(e))
+
+    def _apply_hunt_schedule(self, cfg) -> None:
+        try:
+            self.scheduler.remove_job(self.HUNT_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No threat hunt job to remove", error=str(e))
+        if not getattr(cfg, "hunt_enabled", False):
+            return
+        from glogarch.security.digest import digest_cron_problem
+        cron = (cfg.hunt_cron or "30 6 * * *").strip()
+        why = digest_cron_problem(cron)
+        if why:
+            log.warning("Invalid threat hunt cron, using 06:30 every day", cron=cron, error=why)
+            cron = "30 6 * * *"
+        self.scheduler.add_job(
+            self._run_security_hunt, trigger=CronTrigger.from_crontab(posix_cron_to_apscheduler(cron)),
+            id=self.HUNT_JOB_ID, replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
 
     SIGMA_LIB_JOB_ID = "internal-sigma-library-refresh"
 
@@ -1236,6 +1319,13 @@ class ArchiveScheduler:
             log.info("Threat-intel feeds refreshed", result=res)
         except Exception as e:
             log.warning("Threat-intel refresh failed", error=str(e))
+            return
+        if cfg.retro_auto and cfg.archive_index:
+            try:
+                from glogarch.security.retro_run import start_feeds
+                start_feeds(get_settings(), self.db, by="", wait=True)
+            except Exception as e:
+                log.warning("The look back after the list refresh failed", error=str(e))
 
     def _apply_ti_schedule(self, cfg) -> None:
         try:

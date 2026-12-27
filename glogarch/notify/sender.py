@@ -11,6 +11,7 @@ from typing import Any
 import html as _html
 import re
 from glogarch.security.attack import techniques_for
+from glogarch.security.detectors import rule_tags
 import httpx
 
 from glogarch.core.config import NotifyConfig, get_settings
@@ -617,6 +618,24 @@ _MSG = {
         "sec_dg_runs": "Analysis runs: {ok} ok, {partial} partial, {error} failed, {skipped} skipped",
         "sec_dg_attack": "ATT&CK techniques watched: {w} of {t}",
         "sec_dg_sep": ", ", "sec_dg_item": "{name} ({n})",
+        "sec_br_title_ok": "☀️ Daily security briefing — {server}",
+        "sec_br_title_warn": "⚠️ Daily security briefing — {server}: the analysis did not run properly",
+        "sec_br_period": "Last {hours} hours, until {until}",
+        "sec_br_new": "New incidents: {total} (high {high}, medium {medium}, low {low})",
+        "sec_br_usual": "; the {days} day(s) before averaged {avg} a day",
+        "sec_br_top": "Look at these first (highest risk):",
+        "sec_br_top_line": "{n}. {entity}{asset}: score {score}{change}, {open} open",
+        "sec_br_change": " ({d} in 7 days)",
+        "sec_br_why": "    mostly from: {det}{factors}",
+        "sec_br_waiting": "Waiting for a decision: {total}",
+        "sec_br_wait_line": "#{id} {det}: {entity}{verdict}",
+        "sec_br_more": "… and {n} more",
+        "sec_br_times": " ({n} incidents)",
+        "sec_br_silent": "Stopped sending logs: {total} ({items})",
+        "sec_br_nothing": "Nothing new in the last {hours} hours and nothing waiting for a decision.",
+        "sec_br_f_external": "external source", "sec_br_f_asset": "important asset", "sec_br_f_ti": "on a threat list",
+        "sec_br_f_ai": "AI: {v}", "sec_br_f_age": "older", "sec_br_f_closed": "closed",
+        "sec_br_factors": " ({items})", "sec_br_asset": " ({name})",
         "ops_src_title": "⚠️ Graylog rejected values of field {field}",
         "ops_src_body": ("Server {server}: {n} message(s) were not stored: field {field} is typed {ftype} "
                          "in the current index and these values do not fit it."),
@@ -645,6 +664,9 @@ _MSG = {
         "sec_m_count": "events", "sec_m_card_user_name": "accounts", "sec_m_card_source": "hosts",
         "sec_m_card_source_ip": "sources", "sec_m_card_uri": "paths", "sec_m_card_vhost": "sites",
         "sec_m_success": "successful logins", "sec_m_min_alert_severity": "IDS severity",
+        "sec_det_corr": "Correlation: ",
+        "sec_l_corr": "What happened",
+        "sec_corr_absent": " (not seen)",
         "sec_det_auth_bruteforce": "Brute force (many failed logins from one source)",
         "sec_det_auth_spray": "Password spraying (one source, many accounts)",
         "sec_det_auth_multi_host": "One source failing logins on many hosts",
@@ -655,6 +677,31 @@ _MSG = {
         "sec_det_source_silent": "Log source went silent",
         "sec_det_account_new_source": "Account logged in from a new source",
         "sec_m_new_sources": "new source(s)",
+        "sec_det_account_off_hours": "Account logged in at an unusual time",
+        "sec_det_account_dormant": "Long unused account logged in",
+        "sec_det_account_new_host": "Account logged in to a server it had not used",
+        "sec_det_impossible_travel": "Logins from places too far apart",
+        "sec_det_new_destination": "Important server connected to a new external network",
+        "sec_det_archive_lookback": "Contacted an address now on a threat list (archives)",
+        "sec_m_off_hours": "logged in at",
+        "sec_m_usual_hours": "usual hours",
+        "sec_m_active_days": "days of history",
+        "sec_m_weekend_logins": "earlier weekend logins",
+        "sec_m_idle_days": "days since the last login",
+        "sec_m_last_login": "last login",
+        "sec_m_new_hosts": "new server(s)",
+        "sec_m_known_hosts": "servers it usually uses",
+        "sec_m_places": "places",
+        "sec_m_distance_km": "km apart",
+        "sec_m_speed_kmh": "km/h needed at least",
+        "sec_m_new_destinations": "new network(s)",
+        "sec_m_known_destinations": "networks it usually uses",
+        "sec_m_allowed_contacts": "allowed contact(s)",
+        "sec_m_listed_total": "listed address(es)",
+        "sec_m_listed": "listed",
+        "sec_m_last_contact": "last contact (UTC)",
+        "sec_br_retro": "In the archives: {n} address(es) on a threat list were contacted (checked {t}).",
+        "sec_br_hunt": "The AI threat hunt suggests {n} thing(s) to check (Security, tab AI verdicts):",
         "sec_m_baseline": "messages in the 24 h before it stopped",
         "sec_det_volume_anomaly": "Unusual message volume",
         "sec_m_rate": "per hour now", "sec_m_usual": "usual per hour at this time",
@@ -758,6 +805,24 @@ _MSG = {
         "sec_dg_runs": "分析執行：成功 {ok}、部分成功 {partial}、失敗 {error}、略過 {skipped}",
         "sec_dg_attack": "監看中的 ATT&CK 技術：{t} 項中 {w} 項",
         "sec_dg_sep": "、", "sec_dg_item": "{name}（{n}）",
+        "sec_br_title_ok": "☀️ 每日資安簡報：{server}",
+        "sec_br_title_warn": "⚠️ 每日資安簡報：{server}（分析沒有正常執行）",
+        "sec_br_period": "最近 {hours} 小時，截至 {until}",
+        "sec_br_new": "新增事件：{total} 件（高 {high}、中 {medium}、低 {low}）",
+        "sec_br_usual": "，前 {days} 天平均每天 {avg} 件",
+        "sec_br_top": "建議先看（風險最高）：",
+        "sec_br_top_line": "{n}. {entity}{asset}：風險 {score}{change}，未結案 {open} 件",
+        "sec_br_change": "（7 天內 {d}）",
+        "sec_br_why": "　　主要來自：{det}{factors}",
+        "sec_br_waiting": "等待確認：{total} 件",
+        "sec_br_wait_line": "#{id} {det}：{entity}{verdict}",
+        "sec_br_more": "…另有 {n} 件",
+        "sec_br_times": "（共 {n} 件）",
+        "sec_br_silent": "停止傳送記錄：{total} 台（{items}）",
+        "sec_br_nothing": "最近 {hours} 小時沒有新增事件，也沒有等待確認的事件。",
+        "sec_br_f_external": "外部來源", "sec_br_f_asset": "重要資產", "sec_br_f_ti": "列於威脅情資",
+        "sec_br_f_ai": "AI 判定{v}", "sec_br_f_age": "時間較久", "sec_br_f_closed": "已結案",
+        "sec_br_factors": "（{items}）", "sec_br_asset": "（{name}）",
         "ops_src_title": "⚠️ Graylog 拒收欄位 {field} 的值",
         "ops_src_body": ("伺服器 {server}：有 {n} 則訊息沒有寫進去。欄位 {field} 在目前的索引是 {ftype} 型別，"
                          "這些值不符合。"),
@@ -786,6 +851,9 @@ _MSG = {
         "sec_m_count": "筆", "sec_m_card_user_name": "個帳號", "sec_m_card_source": "台主機",
         "sec_m_card_source_ip": "個來源", "sec_m_card_uri": "個路徑", "sec_m_card_vhost": "個網站",
         "sec_m_success": "次登入成功", "sec_m_min_alert_severity": "IDS 嚴重度",
+        "sec_det_corr": "關聯規則：",
+        "sec_l_corr": "經過",
+        "sec_corr_absent": "（沒有發生）",
         "sec_det_auth_bruteforce": "暴力破解（同一來源大量登入失敗）",
         "sec_det_auth_spray": "密碼噴灑（同一來源嘗試多個帳號）",
         "sec_det_auth_multi_host": "同一來源在多台主機登入失敗",
@@ -796,6 +864,31 @@ _MSG = {
         "sec_det_source_silent": "記錄來源停止傳送",
         "sec_det_account_new_source": "帳號從新的來源登入",
         "sec_m_new_sources": "新來源",
+        "sec_det_account_off_hours": "帳號在平常不會登入的時間登入",
+        "sec_det_account_dormant": "久未使用的帳號登入",
+        "sec_det_account_new_host": "帳號登入沒用過的主機",
+        "sec_det_impossible_travel": "短時間內從相距太遠的地點登入",
+        "sec_det_new_destination": "重要主機連到新的外部網段",
+        "sec_det_archive_lookback": "曾連線到現已列入威脅清單的位址（歸檔）",
+        "sec_m_off_hours": "登入時間",
+        "sec_m_usual_hours": "平常時段",
+        "sec_m_active_days": "天有登入記錄",
+        "sec_m_weekend_logins": "次週末登入（過去）",
+        "sec_m_idle_days": "天沒登入",
+        "sec_m_last_login": "上次登入",
+        "sec_m_new_hosts": "沒用過的主機",
+        "sec_m_known_hosts": "台平常使用的主機",
+        "sec_m_places": "地點",
+        "sec_m_distance_km": "公里（相距）",
+        "sec_m_speed_kmh": "公里/小時（至少需要的速度）",
+        "sec_m_new_destinations": "新網段",
+        "sec_m_known_destinations": "個平常連線的網段",
+        "sec_m_allowed_contacts": "次放行的連線",
+        "sec_m_listed_total": "個清單上的位址",
+        "sec_m_listed": "清單上的位址",
+        "sec_m_last_contact": "最近一次連線（UTC）",
+        "sec_br_retro": "歸檔比對：曾連線到 {n} 個威脅清單上的位址（{t} 比對）。",
+        "sec_br_hunt": "AI 威脅獵捕建議查看 {n} 項（資安事件頁的「AI 研判」頁籤）：",
         "sec_m_baseline": "筆（停止前 24 小時）",
         "sec_det_volume_anomaly": "記錄量異常",
         "sec_m_rate": "筆/小時（目前）", "sec_m_usual": "筆/小時（這個時段平常）",
@@ -901,6 +994,24 @@ _MSG = {
         "sec_dg_runs": "分析の実行：成功 {ok}、一部成功 {partial}、失敗 {error}、スキップ {skipped}",
         "sec_dg_attack": "監視中の ATT&CK 手法：{t} 件中 {w} 件",
         "sec_dg_sep": "、", "sec_dg_item": "{name}（{n}）",
+        "sec_br_title_ok": "☀️ 日次セキュリティブリーフィング：{server}",
+        "sec_br_title_warn": "⚠️ 日次セキュリティブリーフィング：{server}（分析が正常に実行されていません）",
+        "sec_br_period": "直近 {hours} 時間（{until} まで）",
+        "sec_br_new": "新規インシデント：{total} 件（高 {high}、中 {medium}、低 {low}）",
+        "sec_br_usual": "、その前の {days} 日間は 1 日平均 {avg} 件",
+        "sec_br_top": "先に確認する対象（リスクが高い順）：",
+        "sec_br_top_line": "{n}. {entity}{asset}：スコア {score}{change}、未対応 {open} 件",
+        "sec_br_change": "（7 日間で {d}）",
+        "sec_br_why": "　　主な要因：{det}{factors}",
+        "sec_br_waiting": "確認待ち：{total} 件",
+        "sec_br_wait_line": "#{id} {det}：{entity}{verdict}",
+        "sec_br_more": "…ほか {n} 件",
+        "sec_br_times": "（計 {n} 件）",
+        "sec_br_silent": "ログの送信が止まったホスト：{total} 台（{items}）",
+        "sec_br_nothing": "直近 {hours} 時間に新規インシデントはなく、確認待ちもありません。",
+        "sec_br_f_external": "外部の送信元", "sec_br_f_asset": "重要な資産", "sec_br_f_ti": "脅威リストに掲載",
+        "sec_br_f_ai": "AI の判定：{v}", "sec_br_f_age": "時間が経過", "sec_br_f_closed": "クローズ済み",
+        "sec_br_factors": "（{items}）", "sec_br_asset": "（{name}）",
         "ops_src_title": "⚠️ Graylog がフィールド {field} の値を拒否しました",
         "ops_src_body": ("サーバー {server}：{n} 件のメッセージが保存されませんでした。フィールド {field} は現在のインデックスで "
                          "{ftype} 型のため、これらの値は入りません。"),
@@ -929,6 +1040,9 @@ _MSG = {
         "sec_m_count": "件", "sec_m_card_user_name": "アカウント", "sec_m_card_source": "ホスト",
         "sec_m_card_source_ip": "送信元", "sec_m_card_uri": "パス", "sec_m_card_vhost": "サイト",
         "sec_m_success": "回ログイン成功", "sec_m_min_alert_severity": "IDS 重大度",
+        "sec_det_corr": "相関ルール：",
+        "sec_l_corr": "経過",
+        "sec_corr_absent": "（発生なし）",
         "sec_det_auth_bruteforce": "ブルートフォース（同一送信元からの大量のログイン失敗）",
         "sec_det_auth_spray": "パスワードスプレー（同一送信元が多数のアカウントを試行）",
         "sec_det_auth_multi_host": "同一送信元が多数のホストでログイン失敗",
@@ -939,6 +1053,31 @@ _MSG = {
         "sec_det_source_silent": "ログ送信元の送信停止",
         "sec_det_account_new_source": "アカウントが新しい送信元からログイン",
         "sec_m_new_sources": "新しい送信元",
+        "sec_det_account_off_hours": "アカウントが通常と異なる時間にログイン",
+        "sec_det_account_dormant": "長期間使われていないアカウントがログイン",
+        "sec_det_account_new_host": "アカウントが使ったことのないサーバーにログイン",
+        "sec_det_impossible_travel": "短時間に離れすぎた場所からログイン",
+        "sec_det_new_destination": "重要なサーバーが新しい外部ネットワークに接続",
+        "sec_det_archive_lookback": "現在脅威リストにあるアドレスへの接続（アーカイブ）",
+        "sec_m_off_hours": "ログイン時刻",
+        "sec_m_usual_hours": "通常の時間帯",
+        "sec_m_active_days": "日分の履歴",
+        "sec_m_weekend_logins": "回（過去の週末ログイン）",
+        "sec_m_idle_days": "日間ログインなし",
+        "sec_m_last_login": "前回のログイン",
+        "sec_m_new_hosts": "新しいサーバー",
+        "sec_m_known_hosts": "台の通常利用サーバー",
+        "sec_m_places": "場所",
+        "sec_m_distance_km": "km（距離）",
+        "sec_m_speed_kmh": "km/h（最低限必要な速度）",
+        "sec_m_new_destinations": "新しいネットワーク",
+        "sec_m_known_destinations": "件の通常接続先ネットワーク",
+        "sec_m_allowed_contacts": "件の許可された接続",
+        "sec_m_listed_total": "件のリスト掲載アドレス",
+        "sec_m_listed": "リスト掲載アドレス",
+        "sec_m_last_contact": "最後の接続（UTC）",
+        "sec_br_retro": "アーカイブとの照合：脅威リストのアドレス {n} 件への接続がありました（{t} に照合）。",
+        "sec_br_hunt": "AI 脅威ハンティングが確認を勧める項目：{n} 件（セキュリティページの「AI の判定」タブ）：",
         "sec_m_baseline": "件（停止前の 24 時間）",
         "sec_det_volume_anomaly": "レコード量の異常",
         "sec_m_rate": "件/時（現在）", "sec_m_usual": "件/時（この時間帯の通常）",
@@ -1217,6 +1356,8 @@ _ENTITY_KIND = {
     "waf_scanner": "peer", "auth_bruteforce": "peer", "auth_spray": "peer",
     "auth_multi_host": "peer", "auth_success_after_fail": "peer",
     "account_multi_host": "account", "account_new_source": "account",
+    "account_off_hours": "account", "account_dormant": "account", "account_new_host": "account",
+    "impossible_travel": "account", "new_destination": "host", "archive_lookback": "host",
     "ids_alert_passed": "signature", "source_silent": "host",
 }
 _CONTEXT_ORDER = ("source", "vhost", "user_name", "source_ip", "destination_ip",
@@ -1226,6 +1367,8 @@ _CONTEXT_ORDER = ("source", "vhost", "user_name", "source_ip", "destination_ip",
 def _sec_det(detector: str, m: dict) -> str:
     if detector.startswith("sigma:"):
         return "Sigma: " + _plain(str(m.get("sigma_title") or detector))
+    if detector.startswith("corr:"):
+        return _t("sec_det_corr") + _plain(str(m.get("corr_title") or detector))
     return _t("sec_det_" + detector)
 
 
@@ -1242,6 +1385,11 @@ def _sec_detail(detector: str, entity: str, external, m: dict, *, size: bool = T
     sep = _t("sec_colon")
     kind = _ENTITY_KIND.get(detector, "entity")
     lines = [f"{_t('sec_e_' + kind)}{sep}{_plain(entity)}{_t('sec_external') if external else ''}"]
+    steps = m.get("corr_steps") if isinstance(m.get("corr_steps"), list) else []
+    if steps:
+        lines.append(f"{_t('sec_l_corr')}{sep}" + " → ".join(
+            _plain(str(x.get("name") or "")) + (_t("sec_corr_absent") if x.get("absent") else f" ×{int(x.get('count') or 0):,}")
+            for x in steps if isinstance(x, dict)))
     ip = m.get("ipam") if isinstance(m.get("ipam"), dict) else None
     if ip and ip.get("found"):
         parts = []
@@ -1291,7 +1439,7 @@ async def notify_security_incidents(items: list[dict], server: str, window_minut
             flags.append(_t("sec_new"))
         if it.get("change") in ("escalated", "ongoing"):
             flags.append(_t("sec_" + it["change"]))
-        tids = [t["id"] for t in techniques_for(det, it.get("entity", ""), m.get("sigma_tags"))]
+        tids = [t["id"] for t in techniques_for(det, it.get("entity", ""), rule_tags(m))]
         lines = [_t("sec_head", icon=_SEV_ICON.get(it["severity"], "⚪"),
                     sev=_t("sec_sev_" + it["severity"]), det=_sec_det(det, m))]
         lines += _sec_detail(det, it["entity"], it.get("external"), m)
@@ -1376,6 +1524,76 @@ def format_security_digest(d: dict, server: str) -> tuple[str, str]:
 async def notify_security_digest(d: dict, server: str):
     """The weekly summary (security/digest.py). Routed like incidents."""
     title, body = format_security_digest(d, server)
+    url = _link("/security")
+    if url:
+        body += f"\n\n{url}"
+    return await send_notification(NotifyEvent.SECURITY_INCIDENT, title, body, rich=True)
+
+
+def _brief_det(detector: str, title) -> str:
+    """A rule's own title is text a person typed (code span); our detection names are not."""
+    return _plain(str(title), 80) if title else _t("sec_det_" + detector)
+
+
+def format_security_briefing(d: dict, server: str) -> tuple[str, str]:
+    """(title, body) of the daily briefing in the notification language."""
+    from glogarch.security.digest import healthy
+    sep = _t("sec_dg_sep")
+    lines = [_t("sec_br_period", hours=d["hours"], until=datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"))]
+    if not d.get("enabled"):
+        lines.append(_t("sec_dg_off"))
+    ok = healthy(d)
+    if not ok:
+        r = d["runs"]
+        lines.append(_t("sec_dg_runs", ok=r["ok"], partial=r["partial"], error=r["error"], skipped=r["skipped"]))
+    if ok and not (d["new_total"] or d["waiting_total"] or d["silent_total"]):
+        lines.append(_t("sec_br_nothing", hours=d["hours"]))
+    else:
+        usual = d.get("usual_per_day")
+        lines.append(_t("sec_br_new", total=d["new_total"], **d["new"])
+                     + (_t("sec_br_usual", days=d["usual_days"], avg=f"{usual:g}") if usual is not None else ""))
+        if d["top_detectors"]:
+            lines.append(_t("sec_dg_top", items=sep.join(
+                _t("sec_dg_item", name=_brief_det(x["detector"], x["title"]), n=x["count"]) for x in d["top_detectors"])))
+    lines.append(_t("sec_dg_open", total=sum(d["open"].values()), high=d["open"]["high"]))
+    if d["waiting"]:
+        lines += ["", _t("sec_br_waiting", total=d["waiting_total"])]
+        for w in d["waiting"]:
+            v = _t("sec_br_factors", items=_t("sec_br_f_ai", v=_t("sec_ai_v_" + w["verdict"]))) if w["verdict"] else ""
+            lines.append(_SEV_ICON.get(w["severity"], "⚪") + " " + _t(
+                "sec_br_wait_line", id=w["id"], det=_brief_det(w["detector"], w["title"]),
+                entity=_plain(str(w["entity"]), 60),
+                verdict=(_t("sec_br_times", n=w["times"]) if w.get("times", 1) > 1 else "") + v))
+        more = d["waiting_total"] - sum(w.get("times", 1) for w in d["waiting"])
+        if more > 0:
+            lines.append(_t("sec_br_more", n=more))
+    if d["risk_top"]:
+        lines += ["", _t("sec_br_top")]
+        for n, x in enumerate(d["risk_top"], 1):
+            ch = x["change"]
+            lines.append(_t("sec_br_top_line", n=n, entity=_plain(str(x["entity"]), 60),
+                            asset=_t("sec_br_asset", name=_plain(str(x["asset"]), 40)) if x["asset"] else "",
+                            score=f"{x['score']:g}", open=x["incidents"],
+                            change=_t("sec_br_change", d=f"{ch:+g}") if ch else ""))
+            why = [_t("sec_br_f_ai", v=_t("sec_ai_v_" + f["v"])) if f["k"] == "ai" else _t("sec_br_f_" + f["k"])
+                   for f in x["why"]["factors"]]
+            lines.append(_t("sec_br_why", det=_brief_det(x["why"]["detector"], x["why"]["title"]),
+                            factors=_t("sec_br_factors", items=sep.join(why)) if why else ""))
+    if d.get("lookback"):
+        lines += ["", _t("sec_br_retro", n=d["lookback"]["found"], t=d["lookback"]["at"])]
+    if d.get("hunt"):                   # titles written by the model from log data: plain text
+        lines += ["", _t("sec_br_hunt", n=d["hunt"]["findings"])] + [
+            "• " + _plain(str(x), 120) for x in d["hunt"]["titles"]]
+    if d["silent"]:
+        more = d["silent_total"] - len(d["silent"])
+        lines += ["", _t("sec_br_silent", total=d["silent_total"], items=sep.join(
+            [_plain(str(x), 60) for x in d["silent"]] + ([_t("sec_br_more", n=more)] if more else [])))]
+    return _t("sec_br_title_ok" if ok else "sec_br_title_warn", server=server), "\n".join(lines)
+
+
+async def notify_security_briefing(d: dict, server: str):
+    """The daily briefing (security/briefing.py). Routed like incidents."""
+    title, body = format_security_briefing(d, server)
     url = _link("/security")
     if url:
         body += f"\n\n{url}"

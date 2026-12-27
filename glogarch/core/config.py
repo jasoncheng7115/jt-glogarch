@@ -317,10 +317,15 @@ class SecurityConfig(BaseModel):
     ai_auto_min_severity: str = "high"
     ai_auto_max_per_run: int = 3
     ai_notify_verdicts: list[str] = Field(default_factory=list)   # e.g. ["malicious"] (added 1.29)
+    # Stepwise investigation (added 1.51, security/investigate.py): the model asks for more evidence from a
+    # fixed menu, a few rounds, before its verdict. OFF: it adds searches on the site's Graylog and LLM calls.
+    ai_investigate: bool = False
+    ai_investigate_rounds: int = 3
     # Sigma rules (added 1.27): Sigma field -> Graylog field, and a cap on how
     # many enabled rules run (each is one aggregation per run).
     sigma_field_map: dict[str, str] = Field(default_factory=dict)
     sigma_max_rules: int = 50
+    corr_max_rules: int = 20          # correlation rules that may be enabled (1.49)
     # Sigma rule library (added 1.33): SigmaHQ's release package, downloaded about
     # once a day when on (OFF by default: internet egress is the site's call).
     # auto_update: rules added from the library follow upstream changes.
@@ -331,10 +336,22 @@ class SecurityConfig(BaseModel):
     ti_enabled: bool = False
     ti_feeds: list[str] = Field(default_factory=lambda: ["spamhaus_drop", "tor_exit", "feodo"])
     ti_refresh_hours: int = 24
+    # Index of the addresses, names and file hashes in the archives (added 1.53, archive/ioc_index.py), for the
+    # look back; it reads every archive once, so OFF by default. retro_auto: after a refresh of the
+    # threat-intelligence lists, look for contacts with listed addresses in the archives.
+    archive_index: bool = False
+    retro_auto: bool = False
     # Weekly summary through the notification channels (added 1.32), OFF by default.
     # POSIX cron, local time; default Monday 08:00.
     digest_enabled: bool = False
     digest_cron: str = "0 8 * * 1"
+    # Daily briefing through the notification channels (added 1.50), OFF by default.
+    briefing_enabled: bool = False
+    briefing_cron: str = "0 8 * * *"
+    # AI threat hunt (added 1.55, security/hunt.py), OFF by default: about 20 searches a day over the last
+    # 8 days on the site's Graylog, then up to 30 more and a few LLM calls. Before the briefing on purpose.
+    hunt_enabled: bool = False
+    hunt_cron: str = "30 6 * * *"
 
 
 LLM_KINDS = ("openai", "anthropic")

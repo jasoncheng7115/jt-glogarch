@@ -35,7 +35,7 @@ import re
 
 import yaml
 
-from glogarch.security.sigma_regex import RegexError, check_size, to_lucene
+from glogarch.security.sigma_regex import TOO_LARGE, RegexError, check_size, to_lucene
 
 MAX_RULE_BYTES = 64 * 1024
 # libyaml's loader when present (PyYAML wheels ship it): the same safe subset, ~10x
@@ -48,13 +48,17 @@ TEXT_FIELDS = {"message", "full_message"}
 _GELF_FIELDS = {"short_message": "message"}
 # raised when the same rule gives another query than before: stored rules are converted again once
 # (sigma_library.reconvert_after_upgrade)
-CONVERTER = "2"
+CONVERTER = "3"
 LEVELS = {"informational": "low", "low": "low", "medium": "medium", "high": "high", "critical": "high"}
 _FIELD = re.compile(r"^[A-Za-z0-9_@][A-Za-z0-9_.@-]{0,99}$")   # never a leading '-' (a negation)
 _MODIFIERS = {"contains", "startswith", "endswith", "all", "re", "i", "s", "exists", "cased", "gt", "gte", "lt",
               "lte", "windash", "cidr", "base64", "base64offset", "wide", "utf16le", "utf16be"}
 _LUCENE_SPECIAL = set('+-&|!(){}[]^"~:\\/ *?<>=')   # *? here are LITERAL ones (escaped in Sigma)
 _REGEX_SPECIAL = set('.?+*|{}[]()"\\#@&<>~/')
+
+
+WIDER = ("{}: the expression is too large for OpenSearch, so its gaps are searched without a length "
+         "limit; the query can match more than the rule")
 
 
 class SigmaError(ValueError):
@@ -176,9 +180,13 @@ def _glob_to_query(field: str, parts: list[tuple[str, str]]) -> str:
     return f"{field}:" + "".join(_lucene_lit(t) if k == "lit" else t for k, t in parts)
 
 
-def _lucene_regex(rx: str, field: str, icase: bool = False) -> str:
+def _lucene_regex(rx: str, field: str, icase: bool = False, wide: list | None = None) -> str:
+    got: list[str] = []
     try:
-        return to_lucene(rx, icase)
+        out = to_lucene(rx, icase, None if wide is None else got)
+        if got and field not in wide:
+            wide.append(field)
+        return out
     except RegexError as e:
         raise SigmaError(f"{field}|re: {e}")
 
@@ -294,7 +302,7 @@ def _base64_values(field: str, value, mods: list[str]) -> list[str]:
     return out
 
 
-def _value_query(field: str, value, mods: list[str]) -> str:
+def _value_query(field: str, value, mods: list[str], wide: list | None = None) -> str:
     if value is None:
         return neg(f"_exists_:{field}")
     if "exists" in mods:
@@ -323,7 +331,7 @@ def _value_query(field: str, value, mods: list[str]) -> str:
     if "re" in mods:
         if field in TEXT_FIELDS:
             raise SigmaError(f"{field}|re: a regular expression cannot match the analyzed {field} field")
-        return f"{field}:/{_lucene_regex(value, field, 'i' in mods)}/"
+        return f"{field}:/{_lucene_regex(value, field, 'i' in mods, wide)}/"
     if field in TEXT_FIELDS:
         if "startswith" in mods or "endswith" in mods or "contains" not in mods:
             raise SigmaError(f"{field}: on analyzed text only |contains (or keywords) can be matched exactly")
@@ -359,7 +367,7 @@ def _check_together(key: str, mods: list[str]) -> None:
         raise SigmaError(f"{key}: these modifiers are not supported together")
 
 
-def _field_item(key: str, value, field_map: dict) -> str:
+def _field_item(key: str, value, field_map: dict, wide: list | None = None) -> str:
     name, *mods = key.split("|")
     mods = [m.lower() for m in mods]
     bad = [m for m in mods if m not in _MODIFIERS]
@@ -380,7 +388,7 @@ def _field_item(key: str, value, field_map: dict) -> str:
     values = value if isinstance(value, list) else [value]
     if not values:
         raise SigmaError(f"{key}: empty value list")
-    qs = [_value_query(field, v, mods) for v in values]
+    qs = [_value_query(field, v, mods, wide) for v in values]
     if len(qs) == 1:
         return qs[0]
     return "(" + (" AND " if "all" in mods else " OR ").join(qs) + ")"
@@ -396,17 +404,19 @@ def _keyword(v) -> str:
     return "message:" + _phrase(inner)
 
 
-def selection_query(sel, field_map: dict) -> str:
+def selection_query(sel, field_map: dict, wide: list | None = None) -> str:
+    """`wide`: a list = an expression too large for OpenSearch is searched wider (sigma_regex.to_lucene)
+    and its field is added to the list; None = it is refused."""
     if isinstance(sel, dict):
         if not sel:
             raise SigmaError("empty selection")
-        parts = [_field_item(str(k), v, field_map) for k, v in sel.items()]
+        parts = [_field_item(str(k), v, field_map, wide) for k, v in sel.items()]
         return parts[0] if len(parts) == 1 else "(" + " AND ".join(parts) + ")"
     if isinstance(sel, list):
         if not sel:
             raise SigmaError("empty selection")
         if all(isinstance(x, dict) for x in sel):
-            parts = [selection_query(x, field_map) for x in sel]
+            parts = [selection_query(x, field_map, wide) for x in sel]
         elif all(not isinstance(x, (dict, list)) for x in sel):
             parts = [_keyword(x) for x in sel]
         else:
@@ -437,8 +447,14 @@ def _tokens(cond: str) -> list[str]:
 
 
 class _Cond:
-    def __init__(self, tokens: list[str], sels: dict[str, str]):
+    def __init__(self, tokens: list[str], sels: dict[str, str], wide: dict[str, list] | None = None):
         self.t, self.i, self.sels = tokens, 0, sels
+        self.wide, self.nots = wide or {}, 0      # selections that match more than the rule asks
+
+    def use(self, name: str) -> str:
+        if self.nots and self.wide.get(name):     # NOT (more than asked) would hide matches
+            raise SigmaError(f"{self.wide[name][0]}|re: {TOO_LARGE}")
+        return self.sels[name]
 
     def peek(self):
         return self.t[self.i].lower() if self.i < len(self.t) else None
@@ -470,7 +486,10 @@ class _Cond:
             raise SigmaError("the condition ends too early")
         if tok == "not":
             self.take()
-            return neg(self.factor())
+            self.nots += 1
+            inner = self.factor()
+            self.nots -= 1
+            return neg(inner)
         if tok == "(":
             self.take()
             e = self.expr()
@@ -488,7 +507,7 @@ class _Cond:
                      else [n for n in self.sels if fnmatch.fnmatchcase(n, pat)])
             if not names:
                 raise SigmaError(f"no selection matches {pat!r}")
-            qs = [self.sels[n] for n in names]
+            qs = [self.use(n) for n in names]
             if len(qs) == 1:
                 return qs[0]
             return "(" + (" AND " if tok == "all" else " OR ").join(qs) + ")"
@@ -497,39 +516,46 @@ class _Cond:
         name = self.take()
         if name not in self.sels:
             raise SigmaError(f"the condition names {name!r}, which is not a selection")
-        return self.sels[name]
+        return self.use(name)
 
 
 def convert(rule: dict, field_map: dict | None = None) -> str:
     """A parsed rule -> one Graylog query. Raises SigmaError with the reason."""
+    return convert_noted(rule, field_map)[0]
+
+
+def convert_noted(rule: dict, field_map: dict | None = None) -> tuple[str, str]:
+    """(query, note). The note says when the query matches more than the rule, '' = it does not."""
     try:
         return _convert(rule, field_map)
     except RecursionError:
         raise SigmaError("The condition or a selection is nested too deeply")
 
 
-def _convert(rule: dict, field_map: dict | None = None) -> str:
+def _convert(rule: dict, field_map: dict | None = None) -> tuple[str, str]:
     field_map = field_map or {}
     det = rule["detection"]
-    sels = {}
+    sels, wide = {}, {}
     for name, sel in det.items():
         if name in ("condition", "timeframe"):
             continue
-        sels[str(name)] = selection_query(sel, field_map)
+        sels[str(name)] = selection_query(sel, field_map, wide.setdefault(str(name), []))
     conds = det["condition"]
     conds = conds if isinstance(conds, list) else [conds]
     out = []
     for c in conds:
         if not isinstance(c, str):
             raise SigmaError("the condition must be text")
-        p = _Cond(_tokens(c), sels)
+        p = _Cond(_tokens(c), sels, wide)
         q = p.expr()
         if p.i != len(p.t):
             raise SigmaError(f"cannot read the condition after {' '.join(p.t[:p.i])!r}")
         out.append(q)
     q = out[0] if len(out) == 1 else "(" + " OR ".join(out) + ")"
     scope = logsource_scope(rule, field_map)
-    return " AND ".join([f"({x})" for x in scope] + [q]) if scope else q
+    fields = list(dict.fromkeys(f for w in wide.values() for f in w))
+    note = WIDER.format(", ".join(fields)) if fields else ""
+    return " AND ".join([f"({x})" for x in scope] + [q]) if scope else q, note
 
 
 _LOGSOURCE_KEY = re.compile(r"logsource:(product|service|category):[A-Za-z0-9_.\-]{1,80}")

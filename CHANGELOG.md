@@ -2,6 +2,99 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.55.1] - 2026-12-27
+
+### Fixed
+- **AI verdicts: the table per model no longer reaches past its card.** Model names have no spaces, so a long one pushed the last columns out of the page. The name now wraps.
+- **Security Incidents in windows narrower than about 1,300 px:** the tab row wraps, and wide tables (incidents, risk ranking) scroll inside their card instead of widening the page.
+- **Summary report: the right edge of a wide dashboard is no longer cut off.** When a dashboard needed more width than it was captured at, the last column of a table and the ends of a bar chart were missing. It is now captured at the width it needs.
+
+## [1.55.0] - 2026-12-27
+
+### Added
+- **AI threat hunt** (Security Incidents → AI verdicts), on request or every day (off by default): looks through the last 24 hours for what no detection reports. Fixed searches find accounts, login sources, programs, event actions and IDS signatures that the 7 days before did not have, and addresses that failed on several accounts. The LLM server then looks closer at them in at most 3 rounds and names up to 5 things a person should check, each with its reason, the next step and a link to the logs in Graylog.
+- What the evidence does not contain (a subject, an address, a citation) is marked on the page. Every finding can be answered with "Worth following up" or "Harmless" and a reason; the next hunts read these answers.
+- A hunt opens no incident, sends no notification of its own and changes nothing. The daily briefing names what it suggests to check. The model does not write search queries; it chooses from a fixed list.
+
+## [1.54.0] - 2026-12-27
+
+### Added
+- **Correlation rules from a description** (Security Incidents → Correlation rules → Describe a rule). Say in your own words what the rule should find; the LLM server writes a draft with the fields and queries of the site, and can first look up the most frequent values of a field in the last 24 hours. Every field has to exist in Graylog and every query has to be accepted by it; what is wrong goes back to the model, and what stays wrong is shown. The draft opens in the editor in observe mode with the decisions the model made itself, and is tested over the last 24 hours. Nothing is saved or enabled before a person does it. A description that a rule cannot express, such as a time of day, gets the reason instead of a rule.
+- The draft needs an LLM server and one of the AI functions switched on. Its tokens count towards the same limits as the other AI functions, and it can be stopped.
+
+## [1.53.1] - 2026-12-27
+
+### Fixed
+- **The risk ranking no longer lists IDS signatures.** Incidents of the detection "IDS alert not blocked" are grouped by signature, and a signature is not an address, account or host that can be handled. On a site with an IDS they took the first places of the ranking, of the daily briefing and of the digest. The ranking now says how many such incidents are open and opens them in the incident list. The incidents themselves, their notifications and their AI analysis are unchanged.
+- **Daily briefing: a recurring incident takes one line.** Under "Waiting for a decision" the same detection on the same subject is listed once with the number of incidents, so it no longer pushes other subjects out of the list. The total still counts every incident.
+
+## [1.53.0] - 2026-12-27
+
+### Added
+- **Look back in the archives** (Security Incidents → Look back): finds out whether IP addresses, networks, domains, accounts or file hashes appear in the archived logs, also in logs that Graylog no longer holds. The result gives the number of messages, how many were allowed or blocked, the first and last time, the sources, the accounts and sample messages. It also says which archives were not searched. Graylog is not queried.
+- **Check the archives against the threat lists**, on request or after every update of the lists (off by default). An internal host that contacted a listed address becomes an incident, once per new contact. Until now the lists were only compared with new logs, so an address that was listed later went unnoticed.
+- **Archive index** (off by default): each archive is read once in the background, with low priority, and pauses while an export runs. The index is a separate file beside the database and can be deleted at any time. The archives and their format do not change.
+- The daily security briefing says when the archives held contacts with listed addresses.
+
+## [1.52.0] - 2026-12-27
+
+### Added
+- **Five detections that compare with what is usual** (Settings of the Security Incidents page, all off by default): an account logs in at a time it normally does not, an account logs in after 30 days without a login, an account logs in to a server it had not used, two logins of an account from places too far apart for the time between them, and a server rated critical or high that connects to an external network it had not used. Each learns first and says in the incident what was usual and what was different. They use counts and history only, no language model.
+- **Blind spots** (Security Incidents → Blind spots): what the detections cannot see. The check lists log sources whose events are not parsed, sources whose detections are switched off, assets that send no logs, enabled Sigma and correlation rules that failed or had no match for 30 days, and sources whose clock is ahead. It reads the last 24 hours with eight small aggregations when a person starts it, and does not run by itself. A source with nothing to detect is shown as such and not as a fault.
+
+## [1.51.0] - 2026-12-27
+
+### Added
+- **The AI looks further before its verdict** (Settings of the Security Incidents page, off by default). After the first evidence the model picks up to three checks per round from a fixed list: logins of an account or from a source, connections, activity before and after, earlier incidents, threat intelligence, assets. It can only use names and addresses that are already in the evidence. There are limits of rounds, searches, tokens and time, the progress is shown, and an analysis can be stopped. Every step is listed with its reason, its result and a link to Graylog.
+- A harmless verdict now says of which kind: false alarm, expected activity, or a duplicate.
+- **Right or wrong**: people can say whether an AI verdict was right, and what it should have been. The new **AI verdicts** tab shows how many were checked and were right, by verdict and by model, with time and tokens.
+- The incident list can be filtered by AI verdict, and the export has the verdict and the feedback.
+- **Notes about this site** (AI verdicts tab): what a machine is for, which scans are your own, when maintenance happens. The AI reads the notes that concern an analysis or a chat question. A note is background and not proof, and hides nothing. A note the AI proposes is not used until a person approves it, and gets an end date.
+
+## [1.50.0] - 2026-12-27
+
+### Added
+- **A view of one source or subject** (Security Incidents → Assets & Risk, the overview, and a button on each incident). It shows the risk score now and over the last 30 days, the incidents the score is made of, where an account logged in from or which accounts logged in from an address, and a timeline of everything recorded about it: incidents, status changes, AI analyses, investigations, appearances in other incidents and findings of rules in observe mode.
+- The risk ranking shows the trend and the change over 7 days.
+- **Daily security briefing** (Settings of the Security Incidents page, off by default): the last 24 hours against the seven days before, what waits for a decision, the three sources or subjects with the highest risk and why, and hosts that stopped sending logs. It is built from jt-glogarch's own data and asks nothing of Graylog or the language model.
+
+### Changed
+- **The risk score now falls with time.** What an incident adds halves every 7 days after it was last seen, and a closed incident counts 0.3. Before, an incident of last week weighed as much as one of today. The ranking, the overview and the AI answers cover the last 30 days by default instead of 7. A source or subject is ranked as long as it has an incident that is not closed.
+
+## [1.49.0] - 2026-12-27
+
+### Added
+- **Correlation rules** (Security Incidents → Correlation). A rule connects several kinds of events about the same account, address or host within one time window and opens one incident with every step in it: how many events, from when to when. Steps can be in order or in any order, and a step can need a number of events, a number of different values of a field, or no event at all. Rules are written in a form or as YAML, can be exported and imported, and come with examples.
+- Earlier versions of a correlation rule are kept. Two versions can be compared, and an earlier one can be restored.
+- **Observe mode.** What a rule in it finds is listed beside the rule. It opens no incident, sends no notification and is not given to the AI. New correlation rules start in it, and Sigma rules have it too.
+- **Backtest.** A correlation or Sigma rule can be run over the last 7, 30 or 90 days to see how many incidents it would have opened, on which days and for whom. It runs one day at a time, waits while Graylog is under load, can be cancelled, and has a limit of queries and of time; the result says when it stopped early.
+- After a gap in the analysis, correlation rules read the time since their last run again, up to 24 hours.
+
+### Fixed
+- On a phone, the icon buttons of a table row on the Security Incidents page overlapped, so a tap could reach the button beside it.
+
+## [1.48.1] - 2026-12-24
+
+### Fixed
+- **Graylog Ops: the packet-capture agent used more and more memory on a busy Graylog host**, until its own limit (400 MB) ended the service. systemd started it again after 10 seconds, but the packets held in memory were gone, so the text of messages refused in that time could not be found. Graylog itself and archiving were not affected. The agent now reads every packet into one fixed buffer and counts what a packet really takes in memory.
+- A search in the captured packets no longer copies whole TCP connections, which could also reach the limit.
+- Fragments of UDP services that are not captured are kept for 30 seconds and up to 8 MB. Before, only their number was limited.
+
+**After the update, install the agent again** on each Graylog host with the command from the Graylog Ops page. The page marks agents of an older version.
+
+## [1.48.0] - 2026-12-23
+
+### Added
+- **Field mapping: ready values for common log formats.** *Fill in for a log format* fills the boxes for Windows (Winlogbeat, NXLog), Fortinet FortiGate, Sophos Firewall, Suricata and ModSecurity 2/3. Nothing is stored until the mapping is saved; *Find fields* shows whether the values fit your logs, because another extractor may give the fields other names.
+- The IDS detection reads severities written as text (critical, high, medium), not only numbers. Such a field made the detection fail before.
+
+### Changed
+- **Sigma rules whose expression is too large for OpenSearch are converted instead of refused.** Gaps of a limited length inside the expression are searched without the limit, so the query finds everything the rule finds and possibly more. The rule list, the preview and the rule library say so. Under a NOT such an expression is still refused, because there it would hide events.
+
+### Fixed
+- IDS alerts without a severity value stopped the whole security analysis, so the other detections gave no result either. They are now counted, and the analysis continues.
+- An address or account that a device writes as `-` is no longer reported as an address or account.
+
 ## [1.47.0] - 2026-12-23
 
 ### Security

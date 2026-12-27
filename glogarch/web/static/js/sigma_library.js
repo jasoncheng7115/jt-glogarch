@@ -86,7 +86,7 @@ function slRenderRows() {
             const src = [it.product, it.category, it.service].filter(Boolean).map(x => `<code>${esc(x)}</code>`).join(' ');
             const canAdd = it.query && !it.added_rule_id;
             const conv = it.query
-                ? `<details class="sl-q"><summary class="status-completed">${esc(t('sl_conv_ok'))}</summary><code class="sigma-q">${esc(it.query)}</code></details>`
+                ? `<details class="sl-q"><summary class="status-completed">${esc(t('sl_conv_ok'))}</summary><code class="sigma-q">${esc(it.query)}</code></details>${sigmaNote(it.note)}`
                 : `<span class="pk-err fs-08">${esc(jobNote(it.error))}</span>`;
             const author = (it.author || '').length > 70 ? it.author.slice(0, 68) + '…' : (it.author || '');
             const meta = [it.status, author ? t('sl_by').replace('{a}', author) : '', it.modified].filter(Boolean).map(esc).join(' · ');
