@@ -1,4 +1,4 @@
-# jt-glogarch v1.56.1
+# jt-glogarch v1.57.1
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.56.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.57.1-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -294,8 +294,8 @@ AI の判定、抑制ルール、そして何より分析が実際に実行さ�
 ある検出を特定の対象（またはネットワーク）について既知で許容済みとして登録します。理由と有効期限が必要です。検出は
 実行を続け、一致回数を抑制ルールに記録しますが、インシデントの作成や通知は行いません。v1.41 からは条件（Graylog のクエリ、
 例：特定のアドレスとポート）を付けられ、一致するレコードだけを除外し、残りは通常どおり検出します。この既知の正常リストは、
-セキュリティ設定の自組織のパブリックアドレスとともに、AI チャット、定期質問、AI インシデント分析にも渡され、承認済みの通信が
-脅威として報告されないようにします。
+セキュリティ設定の自組織のパブリックアドレス（v1.57.1 からは最大 10,000 件）とともに、AI チャット、定期質問、AI インシデント分析にも渡され、承認済みの通信が
+脅威として報告されないようにします。v1.57 からは、インシデントが発生する前にルールを追加できます。
 
 ### フィールド対応（v1.35.0 以降）
 

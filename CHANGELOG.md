@@ -2,6 +2,22 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.57.1] - 2026-12-28
+
+### Changed
+- **Own public addresses: up to 10,000 entries** (Security settings; until now 100), for organizations with the addresses of many branch offices. The field takes one entry per line: a column copied from a spreadsheet or a comma-separated list can be pasted, and the number of entries is shown below it. Adjacent addresses are merged into networks when saved; no address is added by it.
+- **Every comparison uses the whole list** (incidents, block list, web search, threat hunting), and its cost no longer grows with the number of entries. AI chat is told the first 50 entries, and each lookup result says which of its addresses are the site's own.
+- Saving any setting is faster when the configuration file is long.
+
+## [1.57.0] - 2026-12-28
+
+### Added
+- **Suppressions can be added before an incident exists** (Security Incidents → Suppressions (allowlist) → Add a suppression). Choose the detection, including the site's own Sigma and correlation rules or every detection, then enter the address, network or account, the reason and the expiry. Until now an entry could only be made from an incident, so a new scanner or monitoring host had to raise one first.
+- The list is now called "Suppressions (allowlist)", so it is found under both names.
+
+### Fixed
+- **Errors when saving a suppression** are shown in the dialog. They were written on the page behind it.
+
 ## [1.56.1] - 2026-12-27
 
 ### Fixed

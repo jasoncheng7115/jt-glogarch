@@ -467,6 +467,10 @@ function secToggleSettings() {
     secSyncToggles();
 }
 
+// one address or network per line; a pasted column or a comma-separated list reads the same
+function secOwnList(text) { return [...new Set(String(text || '').split(/[,;，、；\s]+/).filter(Boolean))]; }
+function secOwnCount(list) { return t('sec_own_count').replace('{n}', list.length.toLocaleString('en-US')); }
+
 function secRenderSettings() {
     const d = _sec.data;
     if (!d) return;
@@ -524,7 +528,8 @@ function secRenderSettings() {
                 ${fld(t('sec_s_exclude'), `<input type="text" id="sec-s-exclude" value="${esc(s.exclude_query)}" placeholder="${esc(t('sec_exclude_ph'))}">`, 'sec-set-wide')}
                 ${fld(t('sec_s_internal_domains'), `<input type="text" id="sec-s-intdom" maxlength="1000" value="${esc((s.internal_domains || []).join(', '))}" placeholder="corp.example, corp.local">
                     <div class="sec-set-note">${esc(t('sec_s_internal_domains_note'))}</div>`, 'sec-set-wide')}
-                ${fld(t('sec_s_own_addresses'), `<input type="text" id="sec-s-own" maxlength="4000" value="${esc((s.own_addresses || []).join(', '))}" placeholder="203.0.113.10, 198.51.100.0/24">
+                ${fld(t('sec_s_own_addresses'), `<textarea id="sec-s-own" rows="5" spellcheck="false" autocomplete="off" placeholder="203.0.113.10&#10;198.51.100.0/24">${esc((s.own_addresses || []).join('\n'))}</textarea>
+                    <div class="sec-own-n" id="sec-s-own-n" aria-live="polite">${esc(secOwnCount(s.own_addresses || []))}</div>
                     <div class="sec-set-note">${esc(t('sec_s_own_addresses_note'))}</div>`, 'sec-set-wide')}
             </div>`)}
         ${group(t('sec_grp_ai'), t(aiOn ? 'sec_s_ai_note' : 'sec_s_ai_off'), `${sw('sec-s-ai-auto', s.ai_auto, t('sec_s_ai_auto'))}
@@ -587,6 +592,7 @@ function secBindSettings() {
     el.dataset.bound = '1';
     const edited = e => {
         if (e.target && SEC_NEEDS[e.target.id]) secApplyNeeds();
+        if (e.target && e.target.id === 'sec-s-own') document.getElementById('sec-s-own-n').textContent = secOwnCount(secOwnList(e.target.value));
         // the saved note is about what was saved: an edit after it makes it stale
         if (e.target && e.target.closest('.sec-set')) secSetNote('');
     };
@@ -630,7 +636,7 @@ async function secSaveSettings() {
         retention_days: n('sec-s-retention'),
         exclude_query: v('sec-s-exclude'),
         internal_domains: String(v('sec-s-intdom') || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^\.+|\.+$/g, '')).filter(Boolean),
-        own_addresses: String(v('sec-s-own') || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean),
+        own_addresses: secOwnList(v('sec-s-own')),
         ai_auto: document.getElementById('sec-s-ai-auto').checked,
         ai_auto_min_severity: v('sec-s-ai-min'),
         ai_auto_max_per_run: n('sec-s-ai-max'),

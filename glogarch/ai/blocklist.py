@@ -67,13 +67,15 @@ def domains(text: str) -> list[str]:
 
 def candidates(message: dict, own: list, rules: list[dict], matcher=None) -> dict:
     """{items: [{value, kind: ip|network|domain, feeds, known, shared}], left_out: [{value, why}]}."""
+    from glogarch.security.netset import as_netset
     from glogarch.security.suppress import _entity_covers
     text = refang(answer_text(message))
     items, left = [], []
+    own = as_netset(own)
     for v in addresses(text):
         net = ipaddress.ip_network(v, strict=False)
         why = ""
-        if any(net.version == o.version and net.overlaps(o) for o in own):
+        if own.overlapping(net) is not None:
             why = "own"
         elif not (net.network_address.is_global and net.broadcast_address.is_global):
             why = "internal"

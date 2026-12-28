@@ -1208,6 +1208,7 @@
             <details class="sec-supp mt15">
                 <summary><span data-i18n="sup_title">Suppressions</span> <span class="text-muted fs-085" id="sec-supp-count"></span></summary>
                 <p class="text-muted fs-085" data-i18n="sup_list_help">A suppressed detection still runs; its matches are counted here instead of opening incidents.</p>
+                <div class="sup-actions"><button type="button" class="btn-secondary" data-act="supNew" data-i18n="sup_btn_new" data-icon="plus">Add a suppression</button></div>
                 <div id="sec-supp-list"></div>
             </details>
         </div>
@@ -1486,7 +1487,7 @@
         <div id="sec-suppress-modal" class="modal-overlay u066">
             <div class="modal-card sec-case-pick">
                 <button class="u134" data-act="secSuppressClose" title="Close">&times;</button>
-                <h3 data-i18n="sup_dialog_title" data-icon="eye_closed">Suppress this detection</h3>
+                <h3 id="sec-suppress-title"></h3>
                 <div id="sec-suppress-content"></div>
             </div>
         </div>

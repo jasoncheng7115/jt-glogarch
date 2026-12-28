@@ -7,8 +7,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import yaml
 from pydantic import BaseModel, Field
+
+from glogarch.utils import yamlio
 
 
 class OpenSearchConfig(BaseModel):
@@ -617,7 +618,7 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
         p = Path(p)
         if p.is_file():
             with open(p) as f:
-                data: dict[str, Any] = yaml.safe_load(f) or {}
+                data: dict[str, Any] = yamlio.load(f) or {}
             # Backward compat: api_audit → op_audit
             if "api_audit" in data and "op_audit" not in data:
                 data["op_audit"] = data.pop("api_audit")

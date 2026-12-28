@@ -2698,7 +2698,8 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 
 /* Suppressions (1.31) */
 .sec-supp > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
-.sec-supp .sup-reason { max-width: 360px; overflow-wrap: anywhere; }
+.sec-supp .sup-actions { margin: 8px 0 10px; }
+.sec-supp .sup-reason { min-width: 150px; max-width: 360px; overflow-wrap: anywhere; }
 .sec-supp tr.sup-expired td { opacity: .6; }
 .sec-supp .sup-cond { margin-top: 2px; max-width: 360px; overflow-wrap: anywhere; }
 .sup-sugg { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
@@ -3429,6 +3430,9 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-set-f > label { color: var(--text-label); font-size: 0.88em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sec-set-f input:not([type="checkbox"]), .sec-set-f select { width: 100%; height: var(--h-control); padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--input-bg); color: var(--text); font-size: 0.92em; box-sizing: border-box; }
+.sec-set-f textarea { width: 100%; min-height: 76px; max-height: 420px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box;
+    background: var(--input-bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; line-height: 1.5; resize: vertical; }
+.sec-own-n { font-size: 0.84em; font-weight: 600; color: var(--text-label); font-variant-numeric: tabular-nums; }
 .sec-set-wide { grid-column: 1 / -1; }
 .sec-set-checks { display: flex; flex-wrap: wrap; gap: 8px 20px; min-height: 36px; align-items: center; }
 .sec-set-btns { flex-direction: row; flex-wrap: wrap; align-items: center; align-self: start; gap: 8px; min-height: var(--h-control); margin-top: 26px; }

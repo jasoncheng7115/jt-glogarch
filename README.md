@@ -1,4 +1,4 @@
-# jt-glogarch v1.56.1
+# jt-glogarch v1.57.1
 
 **Language**: **English** | [繁體中文](README-zh_TW.md) | [日本語](README-ja.md)  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Archive & restore logs for Graylog Open (6.x / 7.x)
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.56.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.57.1-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 Graylog Open does not include the Archive feature available in the Enterprise edition.
@@ -200,7 +200,7 @@ GELF mode also has:
 - **SigmaHQ rule library (since v1.33.0, off by default)** — Downloads SigmaHQ's official rule packages (checked daily), converts every rule with your field map and marks the fields your Graylog has never seen, so you can pick the rules that can actually match here; added rules start disabled and follow later releases.
 - **Weekly security summary (since v1.32.0, off by default)** — A scheduled summary of the week through the notification channels: new and open incidents, investigations, top detections and entities, AI verdicts, suppressions, and above all whether the analysis actually ran.
 - **Daily security briefing (since v1.50.0, off by default)** — The last 24 hours against the seven days before: new incidents, what waits for a decision, the three sources or subjects with the highest risk and why, and hosts that stopped sending logs.
-- **Suppressions (since v1.31.0)** — Mark a detection on an entity (or a network) as known and accepted, with a reason and an expiry: the detection keeps running and counts its matches on the suppression, but opens no incident and sends no notification. Since v1.41 a suppression may carry a condition (a Graylog query, e.g. one address and port): only the events matching it are taken out, and the rest of the detection still counts. Together with the site's own public addresses (Security settings), this known-benign list is also given to the AI chat, scheduled questions and incident analysis, so accepted traffic is not reported as a threat.
+- **Suppressions (since v1.31.0)** — Mark a detection on an entity (or a network) as known and accepted, with a reason and an expiry: the detection keeps running and counts its matches on the suppression, but opens no incident and sends no notification. Since v1.41 a suppression may carry a condition (a Graylog query, e.g. one address and port): only the events matching it are taken out, and the rest of the detection still counts. Together with the site's own public addresses (Security settings, up to 10,000 entries since v1.57.1), this known-benign list is also given to the AI chat, scheduled questions and incident analysis, so accepted traffic is not reported as a threat. Since v1.57 an entry can also be added before any incident exists.
 - **Field mapping (since v1.35.0)** — The built-in detections read GIM field names (what the Jason Tools parsing packs write). If your logs keep the peer address, the account or the event type under other names, say where in Security → Settings → Field mapping; *Find fields* looks at the last 7 days of matching events in Graylog, shows which fields hold what and how many events have them, and names the inputs whose events have nothing extracted (they need a parsing rule). Since v1.48.0 *Fill in for a log format* puts ready values into the boxes for Windows (Winlogbeat, NXLog), Fortinet FortiGate, Sophos Firewall, Suricata and ModSecurity 2/3.
 - **Unusual message volume (since v1.30.0, off by default)** — A host or event category sending far more than it usually does at this time of day (at least 5x the median of the same hour over the last 14 days, and outside its usual spread) becomes an incident, after 7 days of history.
 - **Compared with what is usual (since v1.52.0, off by default)** — Five detections learn first and then report what differs: a login at an unusual time, an account not used for 30 days, a server new to the account, logins from places too far apart, and an important server that connects to a new external network. The incident says what was usual.

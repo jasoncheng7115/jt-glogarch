@@ -14,31 +14,59 @@ function supDaysLabel(d) {
 
 function secSuppress(incidentId) {
     const i = (_sec.rows || {})[incidentId];
-    if (!i) return;
+    if (i) supDialog(i);
+}
+
+// 1.57: a suppression made before anything was detected (a scanner about to start, a monitoring host).
+function supNew() { supDialog(null); }
+
+function supDialog(i) {
     _sup.incident = i;
     const days = _sup.days.map(d => `<option value="${d}" ${d === 30 ? 'selected' : ''}>${esc(supDaysLabel(d))}</option>`).join('');
-    const det = secDetTitle(i.detector, i.detector_title);
+    const det = i ? secDetTitle(i.detector, i.detector_title) : '';
+    const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
+    const servers = (_sec.data && _sec.data.servers) || [];
+    const scope = i ? opt('this', t('sup_scope_this').replace('{d}', () => det)) + opt('*', t('sup_scope_all'))
+        : opt('', t('sup_pick')) + opt('*', t('sup_scope_all'))
+            + ((_sec.data && _sec.data.detectors) || []).map(x => opt(x.id, secDetTitle(x.id))).join('')
+            + (_sup.rules || []).map(x => opt(x.detector, x.title)).join('');
+    const title = document.getElementById('sec-suppress-title');
+    title.innerHTML = `${icon('eye_closed')} ${esc(t(i ? 'sup_dialog_title' : 'sup_new_title'))}`;
     document.getElementById('sec-suppress-content').innerHTML = `
-        <div class="sec-ai-inc">${secSevBadge(i.severity)} <strong>${esc(det)}</strong> <code>${esc(i.entity)}</code></div>
+        ${i ? `<div class="sec-ai-inc">${secSevBadge(i.severity)} <strong>${esc(det)}</strong> <code>${esc(i.entity)}</code></div>` : ''}
         <p class="text-muted fs-085">${esc(t('sup_help'))}</p>
         <div class="sec-form case-form">
-            <div class="sec-wide"><label>${esc(t('sup_scope'))}</label><select id="sup-scope">
-                <option value="this">${esc(t('sup_scope_this').replace('{d}', det))}</option>
-                <option value="*">${esc(t('sup_scope_all'))}</option></select></div>
-            <div class="sec-wide"><label>${esc(t('sec_th_entity'))}</label><input type="text" id="sup-entity" maxlength="512" value="${esc(i.entity)}">
+            <div class="sec-wide"><label>${esc(t('sup_scope'))}</label><select id="sup-scope">${scope}</select></div>
+            <div class="sec-wide"><label for="sup-entity">${esc(t('sec_th_entity'))}</label><input type="text" id="sup-entity" maxlength="512" spellcheck="false" value="${esc(i ? i.entity : '')}">
+                <div class="text-muted fs-08" id="sup-entity-of"></div>
                 <div class="text-muted fs-08">${esc(t('sup_entity_hint'))}</div></div>
-            <div class="sec-wide"><label>${esc(t('sup_condition'))}</label><textarea id="sup-cond" rows="2" maxlength="1000" spellcheck="false" placeholder="source_ip:203.0.113.10 AND source_port:51820"></textarea>
-                <div class="text-muted fs-08">${esc(t('sup_condition_hint'))}</div>${supSuggestions(i)}</div>
-            <div class="sec-wide"><label>${esc(t('sup_reason'))}</label><textarea id="sup-reason" rows="3" maxlength="500" placeholder="${esc(t('sup_reason_ph'))}"></textarea></div>
+            <div class="sec-wide"><label for="sup-cond">${esc(t('sup_condition'))}</label><textarea id="sup-cond" rows="2" maxlength="1000" spellcheck="false" placeholder="source_ip:203.0.113.10 AND source_port:51820"></textarea>
+                <div class="text-muted fs-08">${esc(t('sup_condition_hint'))}</div>${i ? supSuggestions(i) : ''}</div>
+            <div class="sec-wide"><label for="sup-reason">${esc(t('sup_reason'))}</label><textarea id="sup-reason" rows="3" maxlength="500" placeholder="${esc(t('sup_reason_ph'))}"></textarea></div>
             <div><label>${esc(t('sup_expires'))}</label><select id="sup-days">${days}</select></div>
-            <div><label class="sec-chk"><input type="checkbox" id="sup-close" ${i.status !== 'closed' ? 'checked' : ''}> ${esc(t('sup_close_incident'))}</label></div>
+            ${i ? `<div><label class="sec-chk"><input type="checkbox" id="sup-close" ${i.status !== 'closed' ? 'checked' : ''}> ${esc(t('sup_close_incident'))}</label></div>`
+        : servers.length > 1 ? `<div><label>${esc(t('al_server'))}</label><select id="sup-server">${opt('', t('sup_server_all'))}${servers.map(n => opt(n, n)).join('')}</select></div>` : ''}
         </div>
+        <p class="pk-err hidden" id="sup-err"></p>
         <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="secSuppressClose">${icon('close', 16)} ${esc(t('btn_close'))}</button>
-            <button class="btn-primary" data-act="secSuppressSave">${icon('eye_closed', 16)} ${esc(t('sup_btn_save'))}</button></div>`;
+            <button class="btn-primary" id="sup-go" data-act="secSuppressSave">${icon(i ? 'eye_closed' : 'plus', 16)} ${esc(t(i ? 'sup_btn_save' : 'btn_add'))}</button></div>`;
     document.getElementById('sec-suppress-modal').style.display = 'flex';
-    const cond = document.getElementById('sup-cond');
-    if (cond) cond.addEventListener('input', supCondChanged);
+    document.getElementById('sup-cond').addEventListener('input', supCondChanged);
+    if (!i) document.getElementById('sup-scope').addEventListener('change', supScopeChanged);
     if (typeof initCustomSelects === 'function') initCustomSelects();
+}
+
+// What this detection groups by: an address or an account name.
+function supScopeChanged() {
+    const id = document.getElementById('sup-scope').value;
+    const x = ((_sec.data && _sec.data.detectors) || []).find(r => r.id === id);
+    document.getElementById('sup-entity-of').textContent = x && x.fields.length ? t('sup_entity_of').replace('{f}', () => x.fields.join(' / ')) : '';
+}
+
+function supErr(text) {
+    const e = document.getElementById('sup-err');
+    e.textContent = text || '';
+    e.classList.toggle('hidden', !text);
 }
 
 function supQuote(v) {
@@ -81,20 +109,23 @@ function supCondChanged() {
 function secSuppressClose() { document.getElementById('sec-suppress-modal').style.display = 'none'; }
 
 async function secSuppressSave() {
-    const i = _sup.incident;
-    const reason = document.getElementById('sup-reason').value.trim();
-    if (!reason) { secMsg(t('sup_reason_required'), 'err'); return; }
-    const scope = document.getElementById('sup-scope').value;
+    const i = _sup.incident, v = id => document.getElementById(id);
+    const scope = v('sup-scope').value, reason = v('sup-reason').value.trim(), entity = v('sup-entity').value.trim();
+    if (!scope) { supErr(t('sup_pick_required')); return; }
+    if (!entity) { supErr(t('srv_sup_empty')); return; }
+    if (!reason) { supErr(t('sup_reason_required')); return; }
+    const body = {server: i ? i.server || '' : v('sup-server') ? v('sup-server').value : '',
+                  detector: i && scope === 'this' ? i.detector : scope, entity, reason,
+                  condition: v('sup-cond').value.trim(), days: Number(v('sup-days').value)};
+    if (i) Object.assign(body, {close_incident: v('sup-close').checked, incident_id: i.id});
+    supErr('');
+    v('sup-go').disabled = true;
     const d = await fetchJSON(`${API}/security/suppressions`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({server: i.server || '', detector: scope === '*' ? '*' : i.detector,
-                              entity: document.getElementById('sup-entity').value, reason,
-                              condition: document.getElementById('sup-cond').value.trim(),
-                              days: Number(document.getElementById('sup-days').value),
-                              close_incident: document.getElementById('sup-close').checked, incident_id: i.id})});
-    if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
+        body: JSON.stringify(body)});
+    if (!d || d.error) { v('sup-go').disabled = false; supErr(d && d.error || t('error')); return; }
     secSuppressClose();
-    secMsg(t(d.created ? 'sup_saved' : 'sup_updated').replace('{e}', d.entity), 'ok');
-    await secLoad(Math.floor(_sec.offset / _sec.limit));
+    secMsg(t(d.created ? 'sup_saved' : 'sup_updated').replace('{e}', () => d.entity), 'ok');
+    if (i) await secLoad(Math.floor(_sec.offset / _sec.limit));
     await supLoad();
 }
 
@@ -104,6 +135,7 @@ async function supLoad() {
     const d = await fetchJSON(`${API}/security/suppressions`);
     if (!d || d.error) { box.innerHTML = `<p class="pk-err">${esc(d && d.error || '')}</p>`; return; }
     if (Array.isArray(d.days)) _sup.days = d.days;
+    _sup.rules = d.rules || [];
     _sup.rows = {};
     d.suppressions.forEach(s => { _sup.rows[s.id] = s; });
     const active = d.suppressions.filter(s => s.active).length;

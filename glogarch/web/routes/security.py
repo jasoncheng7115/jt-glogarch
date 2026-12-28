@@ -1473,7 +1473,7 @@ async def save_settings(request: Request):
     new.internal_domains = doms[:50]
     from glogarch.security.known_benign import normalize_own
     try:
-        new.own_addresses = normalize_own(new.own_addresses)
+        new.own_addresses = await asyncio.to_thread(normalize_own, new.own_addresses)     # up to seconds for a long list
     except ValueError as e:
         return JSONResponse({"error": f"Own addresses: {e}"}, status_code=400)
     new.digest_cron = (new.digest_cron or "").strip() or old.digest_cron
@@ -1503,7 +1503,7 @@ async def save_settings(request: Request):
            f"ai_auto={new.ai_auto}/{new.ai_auto_min_severity}/{new.ai_auto_max_per_run} "
            f"ai_investigate={new.ai_investigate}/{new.ai_investigate_rounds} "
            f"digest={new.digest_enabled}/{new.digest_cron} briefing={new.briefing_enabled}/{new.briefing_cron} "
-           f"hunt={new.hunt_enabled}/{new.hunt_cron}")
+           f"hunt={new.hunt_enabled}/{new.hunt_cron} own_addresses={len(new.own_addresses)}")
     return {"status": "saved", "registered": registered}
 
 
@@ -1634,8 +1634,11 @@ def _suppression_row(r: dict, now: datetime, db) -> dict:
 def list_suppressions(request: Request):
     db = _db(request)
     now = datetime.utcnow()
+    # the site's own rules, so that one can be named before it has found anything
+    rules = [{"detector": f"sigma:{r['id']}", "title": f"Sigma: {r['title']}"} for r in db.list_sigma_rules()]
+    rules += [{"detector": f"corr:{r['id']}", "title": r["title"]} for r in db.list_corr_rules()]
     return {"suppressions": [_suppression_row(r, now, db) for r in db.list_suppressions()],
-            "days": list(_SUPPRESS_DAYS)}
+            "days": list(_SUPPRESS_DAYS), "rules": rules}
 
 
 @router.post("/security/suppressions")

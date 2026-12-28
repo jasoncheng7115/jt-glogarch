@@ -25,6 +25,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
+from glogarch.security.netset import NetSet, as_netset
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security.blocking")
@@ -104,8 +105,10 @@ class Guard:
         from glogarch.security.known_benign import own_networks
         from glogarch.integrations.ipam import internal_networks
         sec = settings.security
-        self.groups: list[tuple[str, list]] = [
-            (" is one of this site's own addresses", [*own_networks(settings), *(internal_networks(settings, db) or [])]),
+        own = " is one of this site's own addresses"
+        self.groups: list[tuple[str, NetSet]] = [
+            (own, own_networks(settings)),
+            (own, as_netset(internal_networks(settings, db))),
             (" is on the list of protected addresses", self._nets(sec.block_protected)),
             (" is a registered asset", self._nets(a["value"] for a in db.list_security_assets() if a["kind"] in ("ip", "cidr"))),
             (" is a public DNS server", self._nets(PUBLIC_DNS)),
@@ -116,8 +119,8 @@ class Guard:
             self.groups.append((" is the address you are signed in from", self._nets([requester])))
 
     @staticmethod
-    def _nets(values) -> list:
-        out = []
+    def _nets(values) -> NetSet:
+        out = NetSet()
         for v in values:
             try:
                 out.append(parse_net(v))
@@ -132,11 +135,11 @@ class Guard:
         if net.version == 6 and any(net.overlaps(n) for n in _EMBEDDED):
             return f"{text_of(net)} stands for an IPv4 address: block the IPv4 address instead"
         for what, nets in self.groups:
-            for n in nets:
-                if n.version == net.version and n.overlaps(net):
-                    if net.num_addresses > 1 and n != net:
-                        return f"The network {net} contains {text_of(n)}. {text_of(n)}{what}"
-                    return f"{text_of(net)}{what}"
+            n = nets.overlapping(net)
+            if n is not None:
+                if net.num_addresses > 1 and n != net:
+                    return f"The network {net} contains {text_of(n)}. {text_of(n)}{what}"
+                return f"{text_of(net)}{what}"
         return ""
 
 

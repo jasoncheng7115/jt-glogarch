@@ -18,33 +18,48 @@ import ipaddress
 import re
 from datetime import datetime
 
+from glogarch.security.netset import NetSet, merged
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security.known_benign")
 
-MAX_OWN = 100
+MAX_OWN = 10_000                # after adjacent entries were merged
+MAX_OWN_INPUT = 100_000         # entries read from one save
+MAX_OWN_NOTE = 50               # named in a chat's system prompt; the rest are marked in each result
 MAX_RULES_NOTE = 40
 MAX_NOTE_CHARS = 6000
 MAX_REASON_NOTE = 200
 
 
-def own_networks(settings) -> list:
-    """security.own_addresses as networks; an unreadable entry is skipped (validated on save)."""
-    out = []
-    for v in (getattr(getattr(settings, "security", None), "own_addresses", None) or [])[:MAX_OWN]:
+_own: tuple = ((), NetSet())     # the last list read and its networks (one per process: one configuration)
+
+
+def own_networks(settings) -> NetSet:
+    """security.own_addresses as networks; an unreadable entry is skipped (validated on save).
+    Kept until the setting changes: thousands of entries take longer to read than to compare."""
+    global _own
+    key = tuple((getattr(getattr(settings, "security", None), "own_addresses", None) or []))
+    if not key:
+        return NetSet()
+    have = _own
+    if have[0] == key:
+        return have[1]
+    out = NetSet()
+    for v in key:
         try:
             out.append(ipaddress.ip_network(str(v).strip(), strict=False))
         except ValueError:
             log.warning("Own address ignored", value=str(v)[:80])
+    _own = (key, out)
     return out
 
 
 def normalize_own(values) -> list[str]:
-    """The stored form of security.own_addresses: canonical, de-duplicated, at most MAX_OWN.
-    Raises ValueError naming the first bad entry; a network wider than a suppression may be
+    """The stored form of security.own_addresses: canonical, de-duplicated, adjacent and
+    contained entries merged into networks, at most MAX_OWN of them. Raises ValueError naming the first bad entry; a network wider than a suppression may be
     (/16 IPv4, /32 IPv6) is refused for the same reason."""
     from glogarch.security.suppress import MIN_PREFIX
-    out: list[str] = []
+    nets: dict = {}
     for v in values or []:
         v = str(v).strip()
         if not v:
@@ -55,12 +70,38 @@ def normalize_own(values) -> list[str]:
             raise ValueError(f"Not an address or network: {v[:80]}")
         if net.prefixlen < MIN_PREFIX[net.version]:
             raise ValueError(f"The network {net} is too wide (at most /{MIN_PREFIX[net.version]} for IPv{net.version})")
-        s = str(net.network_address) if net.num_addresses == 1 else str(net)
-        if s not in out:
-            out.append(s)
+        nets.setdefault(net)
+        if len(nets) > MAX_OWN_INPUT:
+            raise ValueError(f"At most {MAX_OWN} own addresses")
+    out = merged(nets, MIN_PREFIX)
     if len(out) > MAX_OWN:
         raise ValueError(f"At most {MAX_OWN} own addresses")
-    return out
+    return [_text(n) for n in out]
+
+
+def _text(net) -> str:
+    return str(net.network_address) if net.num_addresses == 1 else str(net)
+
+
+_ADDR = re.compile(r"(?<![\w.:])(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})(?![\w:])")
+
+
+def own_in_result(settings, text: str) -> str:
+    """One line naming the site's own addresses found in a lookup's result; "" when there are none, or
+    when the list is short enough to be in the system prompt already (chat_note)."""
+    nets = own_networks(settings)
+    if len(nets) <= MAX_OWN_NOTE:
+        return ""
+    seen: dict[str, None] = {}
+    for m in _ADDR.finditer(text or ""):
+        ip = _as_address(m.group(0))
+        if ip and ip not in seen and nets.has(ipaddress.ip_address(ip)):
+            seen[ip] = None
+    if not seen:
+        return ""
+    more = f" and {len(seen) - MAX_OWN_NOTE} more" if len(seen) > MAX_OWN_NOTE else ""
+    return ("Of the addresses in this result, these are this site's own public addresses: "
+            + ", ".join(list(seen)[:MAX_OWN_NOTE]) + more)
 
 
 def active_rules(db, server: str | None = None, now: datetime | None = None) -> list[dict]:
@@ -106,7 +147,10 @@ def chat_note(settings, db, server_name: str) -> str:
              "activity of the same addresses that the entry does not describe. Never invent an entry."]
     if own:
         lines.append("This site's own public addresses (traffic from or to them is the site's own, not an outside "
-                     "attacker's): " + ", ".join(own))
+                     "attacker's): " + ", ".join(own[:MAX_OWN_NOTE]))
+        if len(own) > MAX_OWN_NOTE:
+            lines.append(f"Only {MAX_OWN_NOTE} of {len(own)} entries are named here. An address that is not named may "
+                         "still be the site's own: each lookup result says which of its addresses are.")
     if rules:
         lines.append("Accepted detections (detection; entity; condition; reason):")
         for r in rules[:MAX_RULES_NOTE]:
@@ -129,10 +173,12 @@ def for_incident(settings, db, inc: dict) -> dict | None:
         ip = ipaddress.ip_address(ent) if ent else None
     except ValueError:
         ip = None
-    if ip is not None and any(ip.version == n.version and ip in n for n in nets):
+    if ip is not None and nets.has(ip):
         out["entity_is_own_address"] = True
     if nets:
-        out["own_addresses"] = [str(n) for n in nets][:20]
+        out["own_addresses"] = [str(n) for n in nets[:20]]
+        if len(nets) > 20:
+            out["own_addresses_total"] = len(nets)       # only the first 20 are named
     try:
         rules = [r for r in active_rules(db, inc.get("server", ""))
                  if r["detector"] in (inc.get("detector"), "*")
@@ -188,7 +234,7 @@ def answer_is_known(settings, db, server_name: str, addresses: set[str]) -> bool
             ip = ipaddress.ip_address(a)
         except ValueError:
             return False
-        if any(ip.version == n.version and ip in n for n in nets):
+        if nets.has(ip):
             continue
         if str(ip) in named or any(_entity_covers(r["entity"], str(ip)) for r in rules):
             continue

@@ -23,11 +23,10 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Callable
+from glogarch.utils import yamlio
 from glogarch.utils.logging import get_logger
 
 log = get_logger("core.config_writer")
-
-import yaml
 
 # Process-wide lock. config.yaml is a single shared file; all writes serialize.
 _config_lock = threading.Lock()
@@ -47,7 +46,7 @@ def update_config(config_path: str | Path, mutate: Callable[[dict], None]) -> di
         cfg: dict[str, Any] = {}
         if path.is_file():
             with open(path) as f:
-                cfg = yaml.safe_load(f) or {}
+                cfg = yamlio.load(f) or {}
 
         mutate(cfg)
 
@@ -58,8 +57,7 @@ def update_config(config_path: str | Path, mutate: Callable[[dict], None]) -> di
         )
         try:
             with os.fdopen(fd, "w") as f:
-                yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True,
-                          sort_keys=False)
+                yamlio.dump(cfg, f)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp_name, path)

@@ -552,8 +552,10 @@ if buf:
 s.close(); print("  seeded 10,500 messages into", ts)
 PYEOF
 # The whole burst must be indexed BEFORE the cycle, or the late part lands in the new write index.
+# Count THIS burst only: one left by an earlier run on the same stack made the wait end at once.
+OV_Q="{\"query\":{\"bool\":{\"filter\":[{\"term\":{\"source\":\"e2e-overflow\"}},{\"term\":{\"timestamp\":\"$(date -u -d "$OV_TS" '+%Y-%m-%d %H:%M:%S.000')\"}}]}}}"
 for i in $(seq 1 60); do
-    ov_n="$(curl -s -m10 -u "$OS_USER:$OS_PASS" "$OS_URL/graylog_*/_count?q=source:e2e-overflow" \
+    ov_n="$(curl -s -m10 -u "$OS_USER:$OS_PASS" "$OS_URL/graylog_*/_count" -H 'Content-Type: application/json' -d "$OV_Q" \
         | python3 -c 'import sys,json;print(json.load(sys.stdin).get("count",0))' 2>/dev/null || echo 0)"
     [ "${ov_n:-0}" -ge 10500 ] && break; sleep 2
 done

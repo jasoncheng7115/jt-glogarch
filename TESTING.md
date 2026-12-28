@@ -1490,6 +1490,25 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 
 ### Suppressions (v1.31.0)
 
+**Added in v1.57.1 (up to 10,000 own public addresses)**
+
+- [ ] `tests/test_known_benign.py`: 10,000 entries that cannot be merged are saved, written to the configuration file, read
+      again unchanged, and compared within a time limit; entry 10,001 is refused; adjacent entries merge without adding an
+      address and never wider than one entry may be; the network index answers like reading every network (random sets).
+- [ ] The chat note names 50 entries, says how many there are and keeps the suppressions after them; a lookup result names
+      its own addresses after the data (`tests/test_ai_136.py`), not for an AI-only login.
+- [ ] `tests/test_security_block.py`: 2,000 addresses are checked against 10,000 own addresses within a time limit.
+- [ ] `scripts/ui-sim-test.py` "own addresses": a pasted column with tabs, commas and repeats is counted once each, and
+      10,000 rows are sent whole.
+
+**Added in v1.57.0 (an entry before any incident)**
+
+- [ ] `test_an_entry_before_any_incident`: the API lists the site's Sigma and correlation rules, takes an entry for any
+      of them with no incident, and refuses a condition on a detection that does not count events.
+- [ ] `scripts/ui-sim-test.py` "suppressions": the add button opens an empty dialog (real clicks), saving without a
+      detection, entity or reason says which one is missing inside the dialog, a refusal is shown there too, and what is
+      sent carries no incident; the dialog opened from an incident keeps its own title.
+
 **Automated**
 
 - [ ] `tests/test_security_suppress.py` (7): entity normalization (networks canonical, too-wide networks,

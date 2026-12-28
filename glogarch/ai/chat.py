@@ -336,6 +336,15 @@ def known_benign_note(ctx) -> str:
     return chat_note(ctx.settings, ctx.db, ctx.server.name)
 
 
+def own_result_note(ctx, text: str) -> str:
+    """Which addresses of one lookup result are the site's own, when the list is too long for the system
+    prompt; under the same condition as known_benign_note."""
+    if not getattr(ctx, "local_data", True) or getattr(ctx, "db", None) is None:
+        return ""
+    from glogarch.security.known_benign import own_in_result
+    return own_in_result(ctx.settings, text)
+
+
 def site_knowledge_note(ctx, question: str) -> str:
     """The administrators' notes about their own environment (security/knowledge.py); not for an
     AI-chat-only login, like known_benign_note."""
@@ -738,6 +747,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
                     "content": data_block(res.get("result") if res.get("ok") else {"error": res.get("error")})}
             if not res.get("ok"):
                 tmsg["_is_error"] = True
+            elif own_note := own_result_note(ctx, tool_texts[-1]):
+                tmsg["content"] += "\n" + own_note
             messages.append(tmsg)
         return fresh > 0
 

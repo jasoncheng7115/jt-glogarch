@@ -19,6 +19,7 @@ from glogarch.security.detectors import (
     BASELINE_HOURS, DETECTORS, SILENT_HOURS, Detector, Probe,
 )
 from glogarch.security.fieldmap import FieldMap
+from glogarch.security.netset import NetSet, as_netset
 
 EMPTY = "(Empty Value)"
 MAX_SUCCESS_CANDIDATES = 50
@@ -71,7 +72,7 @@ def metric_key(fn: str, fld: str | None) -> str:
     return fn if fld is None else f"{fn}:{fld}"
 
 
-class InternalSpace(list):
+class InternalSpace(NetSet):
     """The site's own networks (a list of ip_network) and its internal DNS domains (`.domains`)."""
     def __init__(self, nets=None, domains=None):
         super().__init__(nets or [])
@@ -97,7 +98,7 @@ def is_external(value: str, nets=None) -> bool | None:
             if _HOST_LABEL.fullmatch(v) and not v.isdigit():
                 return False
         return None
-    if nets and any(ip.version == n.version and ip in n for n in nets):
+    if nets and as_netset(nets).has(ip):
         return False
     return not (ip.is_private or ip.is_loopback or ip.is_link_local
                 or ip.is_reserved or ip.is_multicast or ip.is_unspecified)

@@ -987,6 +987,30 @@ async def main():
         await pg.click('[data-act=secDigestPreview][data-arg=br]')
         check("daily briefing: the preview shows the text",
               await _until(pg, "() => (document.querySelector('#sec-br-preview:not(.hidden)') || {textContent: ''}).textContent.length > 60"))
+        # own public addresses: a pasted column, counted while typing, thousands of rows; nothing is saved
+        own_sent = []
+
+        async def _own(route):
+            if route.request.method == "POST":
+                own_sent.append(route.request.post_data_json["own_addresses"])
+                await route.fulfill(json={"status": "saved", "registered": False})
+            else:
+                await route.continue_()
+        await pg.route("**/api/security/settings", _own)
+        many = [f"203.0.{i // 128}.{(i % 128) * 2}" for i in range(10_000)]
+        await pg.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=BASE)
+        await pg.fill('#sec-s-own', "203.0.113.10\r\n198.51.100.0/24, 203.0.113.10\t2001:db8::1，192.0.2.1\n")
+        few = await pg.inner_text('#sec-s-own-n')
+        await pg.fill('#sec-s-own', '')
+        await pg.evaluate("x => navigator.clipboard.writeText(x)", "\n".join(many))
+        await pg.click('#sec-s-own')
+        await pg.keyboard.press("Control+v")        # a real paste: fill() types it line by line and takes minutes
+        lots = await pg.inner_text('#sec-s-own-n')
+        await pg.click('#sec-set-save-btn')
+        check("own addresses: a pasted list is counted once each and sent whole",
+              await _until(pg, "() => !document.getElementById('sec-set-save-btn') || !document.getElementById('sec-set-save-btn').disabled")
+              and few.endswith("4") and lots.endswith("10,000") and own_sent == [many], f"{few} / {lots} / {[len(x) for x in own_sent]}")
+        await pg.unroute("**/api/security/settings")
         check("no JS errors in the entity view", len(errs) == n12, "; ".join(errs[n12:])[:200])
 
         # AI verdicts and the notes about the site (1.51); the note is removed again
@@ -1098,6 +1122,58 @@ async def main():
         errs[n13b:] = [e for e in errs[n13b:] if "409" not in e]
         await pg.unroute("**/api/security/hunts**")
         check("no JS errors in the threat hunt", len(errs) == n13b, "; ".join(errs[n13b:])[:200])
+
+        # suppressions (1.57): one is added with no incident; the answers are made here, nothing is stored
+        n13s = len(errs)
+        sup = {"sent": [], "refuse": True}
+
+        async def _supp(route):
+            if route.request.method == "POST":
+                sup["sent"].append(route.request.post_data_json)
+                if sup["refuse"]:
+                    sup["refuse"] = False
+                    await route.fulfill(status=400, json={"error": "This detection does not count events; it cannot take a condition"})
+                    return
+                await route.fulfill(json={"id": 1, "created": True, "entity": "192.0.2.0/24", "expires_at": None, "closed_incident": None})
+            else:
+                await route.fulfill(json={"suppressions": [], "days": [7, 30, 0],
+                                          "rules": [{"detector": "corr:5", "title": "<b>rule</b>"}]})
+        await pg.route("**/api/security/suppressions**", _supp)
+        await pg.click('#sec-tabs .arch-tab[data-arg=incidents]')
+        await pg.evaluate("supLoad()")
+        await _until(pg, "() => (_sup.rules || []).length === 1")
+        await pg.click('.sec-supp > summary')
+        await pg.click('.sec-supp [data-act=supNew]')
+        check("suppressions: the add button opens an empty dialog with its own title",
+              await _until(pg, "() => document.getElementById('sec-suppress-modal').style.display === 'flex'"
+                               " && document.getElementById('sec-suppress-title').innerText.includes(t('sup_new_title'))"
+                               " && document.getElementById('sup-entity').value === '' && !document.getElementById('sup-close')"))
+        said = []
+        await pg.click('#sup-go')
+        said.append(await pg.inner_text('#sup-err'))
+        await pg.click('#sec-suppress-content .custom-select-trigger >> nth=0')
+        await pg.click('#sec-suppress-content .custom-select [data-value="corr:5"]')
+        await pg.click('#sup-go')
+        said.append(await pg.inner_text('#sup-err'))
+        await pg.fill('#sup-entity', '192.0.2.7/24')
+        await pg.click('#sup-go')
+        said.append(await pg.inner_text('#sup-err'))
+        check("suppressions: the dialog says what is missing, one thing at a time",
+              said == await pg.evaluate("[t('sup_pick_required'), t('srv_sup_empty'), t('sup_reason_required')]") and not sup["sent"], str(said))
+        await pg.fill('#sup-reason', 'scanner')
+        await pg.fill('#sup-cond', 'a:1')
+        await pg.click('#sup-go')
+        check("suppressions: a refusal is shown inside the dialog",
+              await _until(pg, "() => document.getElementById('sup-err').innerText === t('srv_sup_cond_det')"))
+        await pg.fill('#sup-cond', '')
+        await pg.click('#sup-go')
+        check("suppressions: saved without an incident",
+              await _until(pg, "() => document.getElementById('sec-suppress-modal').style.display === 'none'")
+              and sup["sent"][-1] == {"server": "", "detector": "corr:5", "entity": "192.0.2.7/24", "reason": "scanner",
+                                      "condition": "", "days": 30}, str(sup["sent"][-1:]))
+        await pg.unroute("**/api/security/suppressions**")
+        errs[n13s:] = [e for e in errs[n13s:] if "400" not in e]
+        check("no JS errors in the suppressions", len(errs) == n13s, "; ".join(errs[n13s:])[:200])
 
         # block list (1.56): the answers are made here, so nothing is ever put on a list a firewall may read
         n13c = len(errs)
