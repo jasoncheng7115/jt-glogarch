@@ -1,4 +1,4 @@
-# jt-glogarch v1.55.1
+# jt-glogarch v1.56.1
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.55.1-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.56.1-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -252,6 +252,10 @@ jt-glogarch が作成し、あなた自身の Graylog セッションで作成�
 ### AI 脅威ハンティング（v1.55.0 以降、既定では無効）
 
 手動または毎日、決まった検索で、直近 24 時間に現れ、その前の 7 日間にはなかったアカウント、ログイン元、プログラム、イベントアクション、IDS シグネチャを探します。LLM サーバーがさらに調べ、人が確認すべき項目を理由とログへのリンク付きで示します。インシデントの作成や設定の変更は行いません。
+
+### ファイアウォール向けブロックリスト（v1.56.0 以降、既定では無効）
+
+秘密の URL でアドレスのテキストリストを提供し、FortiGate、PAN-OS、OPNsense、pfSense などのファイアウォールが読み取ります。ブロックを行うのはファイアウォール側のルールです。AI 分析はアドレスを提案でき、人が承認したものだけがリストに載り、すべての項目に終了時刻があります。内部アドレス、公開 DNS、保護対象、自サイトのアドレスは登録できません。jt-glogarch はファイアウォールのアカウントを保持しません。設定手順は [BLOCKLIST.md](BLOCKLIST.md)（英語）をご覧ください。
 
 ### 文章から相関ルールを作成（v1.54.0 以降）
 

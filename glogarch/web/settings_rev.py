@@ -35,6 +35,7 @@ FORCE_HEADER = "X-JT-Overwrite"
 
 _TI = ("ti_enabled", "ti_feeds", "ti_refresh_hours")
 _SIGMA_LIB = ("sigma_library_enabled", "sigma_library_package", "sigma_library_auto_update")
+_BLOCK = ("block_enabled", "block_hours", "block_ai_propose", "block_protected", "block_readers")
 _MAPS = ("field_map", "sigma_field_map")
 
 # form -> (settings attribute, only these keys, all but these keys)
@@ -48,8 +49,9 @@ FORMS: dict[str, tuple[str, tuple, tuple]] = {
     "servers": ("servers", (), ()),
     "opensearch": ("opensearch", (), ()),
     "import": ("import_config", (), ()),
-    "security": ("security", (), _TI + _SIGMA_LIB + _MAPS),
+    "security": ("security", (), _TI + _SIGMA_LIB + _MAPS + _BLOCK + ("block_token_hash",)),
     "ti": ("security", _TI, ()),
+    "block": ("security", _BLOCK, ()),
     "sigmalib": ("security", _SIGMA_LIB, ()),
     "fieldmap": ("security", ("field_map",), ()),
     "sigmamap": ("security", ("sigma_field_map",), ()),
@@ -68,6 +70,7 @@ LOADS: dict[str, tuple[str, ...]] = {
     "/api/config/import-defaults": ("import",),
     "/api/security/overview": ("security", "fieldmap"),
     "/api/security/ti": ("ti",),
+    "/api/security/blocks": ("block",),
     "/api/security/sigma-library": ("sigmalib",),
     "/api/security/sigma": ("sigmamap",),
 }
@@ -86,6 +89,7 @@ SAVES: dict[str, str] = {
     "/api/security/settings": "security",
     "/api/security/fieldmap": "fieldmap",
     "/api/security/ti/settings": "ti",
+    "/api/security/blocks/settings": "block",
     "/api/security/sigma-library/settings": "sigmalib",
     "/api/security/sigma-fieldmap": "sigmamap",
 }

@@ -128,6 +128,7 @@ async function entOpen(value) {
         <div class="ent-block"><h4>${esc(t('ent_timeline'))}</h4>${d.events.length ? `<div class="case-timeline ent-timeline">${d.events.map(entEvent).join('')}</div>${more}` : `<p class="text-muted fs-085">${esc(t('ent_nothing').replace('{n}', d.days))}</p>`}</div>
         <div class="sec-ai-btns"><button type="button" class="btn-secondary sec-ai-close" data-act="entClose">${icon('close', 16)} ${esc(t('btn_close'))}</button>
             ${d.incidents ? `<button type="button" class="btn-secondary" data-act="entIncidents">${icon('log', 16)} ${esc(t('risk_btn_incidents'))}</button>` : ''}
+            ${blkButton(d.entity, d.external)}
             ${/^https?:\/\//.test(d.graylog_url || '') ? `<a class="btn-secondary" href="${esc(d.graylog_url)}" target="_blank" rel="noopener noreferrer" title="${esc(d.graylog_query)}">${icon('search', 16)} ${esc(t('sec_open_graylog'))}</a>` : ''}</div>`;
     entDrawChart();
     if (!_ent.watch && window.ResizeObserver) {

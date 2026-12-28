@@ -702,6 +702,7 @@ _MSG = {
         "sec_m_last_contact": "last contact (UTC)",
         "sec_br_retro": "In the archives: {n} address(es) on a threat list were contacted (checked {t}).",
         "sec_br_hunt": "The AI threat hunt suggests {n} thing(s) to check (Security, tab AI verdicts):",
+        "sec_br_blocks": "The AI proposes blocking {n} address(es); a person decides (Security, tab Block list):",
         "sec_m_baseline": "messages in the 24 h before it stopped",
         "sec_det_volume_anomaly": "Unusual message volume",
         "sec_m_rate": "per hour now", "sec_m_usual": "usual per hour at this time",
@@ -889,6 +890,7 @@ _MSG = {
         "sec_m_last_contact": "最近一次連線（UTC）",
         "sec_br_retro": "歸檔比對：曾連線到 {n} 個威脅清單上的位址（{t} 比對）。",
         "sec_br_hunt": "AI 威脅獵捕建議查看 {n} 項（資安事件頁的「AI 研判」頁籤）：",
+        "sec_br_blocks": "AI 建議封鎖 {n} 個位址，等待人員決定（資安事件頁的「封鎖清單」頁籤）：",
         "sec_m_baseline": "筆（停止前 24 小時）",
         "sec_det_volume_anomaly": "記錄量異常",
         "sec_m_rate": "筆/小時（目前）", "sec_m_usual": "筆/小時（這個時段平常）",
@@ -1078,6 +1080,7 @@ _MSG = {
         "sec_m_last_contact": "最後の接続（UTC）",
         "sec_br_retro": "アーカイブとの照合：脅威リストのアドレス {n} 件への接続がありました（{t} に照合）。",
         "sec_br_hunt": "AI 脅威ハンティングが確認を勧める項目：{n} 件（セキュリティページの「AI の判定」タブ）：",
+        "sec_br_blocks": "AI がブロックを提案しているアドレス：{n} 件。担当者の判断待ちです（セキュリティページの「ブロックリスト」タブ）：",
         "sec_m_baseline": "件（停止前の 24 時間）",
         "sec_det_volume_anomaly": "レコード量の異常",
         "sec_m_rate": "件/時（現在）", "sec_m_usual": "件/時（この時間帯の通常）",
@@ -1581,6 +1584,8 @@ def format_security_briefing(d: dict, server: str) -> tuple[str, str]:
                             factors=_t("sec_br_factors", items=sep.join(why)) if why else ""))
     if d.get("lookback"):
         lines += ["", _t("sec_br_retro", n=d["lookback"]["found"], t=d["lookback"]["at"])]
+    if d.get("blocks"):
+        lines += ["", _t("sec_br_blocks", n=d["blocks"]["total"])] + ["• " + _plain(x, 60) for x in d["blocks"]["values"]]
     if d.get("hunt"):                   # titles written by the model from log data: plain text
         lines += ["", _t("sec_br_hunt", n=d["hunt"]["findings"])] + [
             "• " + _plain(str(x), 120) for x in d["hunt"]["titles"]]

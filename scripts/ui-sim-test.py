@@ -412,6 +412,10 @@ async def main():
         # longer hard-coded Chinese.
         n2 = len(errs)
         await pg.evaluate("setLang('ja')")
+        tips = await pg.evaluate("() => [...document.querySelectorAll('[data-tooltip][data-i18n]')]"
+                                 ".map(e => [e.dataset.tooltip, t(e.dataset.i18n)])")
+        old = [a for a, b in tips if a != b]
+        check("hover labels follow a change of language", bool(tips) and not old, f"{len(tips)} labels, old: {old[:3]}")
         await pg.evaluate("openReportModal()")
         await pg.wait_for_timeout(600)
         form = await pg.evaluate(
@@ -1094,6 +1098,63 @@ async def main():
         errs[n13b:] = [e for e in errs[n13b:] if "409" not in e]
         await pg.unroute("**/api/security/hunts**")
         check("no JS errors in the threat hunt", len(errs) == n13b, "; ".join(errs[n13b:])[:200])
+
+        # block list (1.56): the answers are made here, so nothing is ever put on a list a firewall may read
+        n13c = len(errs)
+        brow = {"id": 1, "value": "198.51.100.7", "status": "proposed", "state": "proposed", "origin": "ai", "reason": "<b>why</b>",
+                "incident_id": 9, "created_at": "2026-12-27T01:00:00", "created_by": "m", "approved_at": None, "approved_by": "",
+                "expires_at": None, "closed_at": None, "closed_by": ""}
+        bstate = {"proposed": [brow], "active": [], "sent": []}
+
+        async def _blocks(route):
+            u, post = route.request.url, route.request.method == "POST"
+            if "/check" in u:
+                await route.fulfill(json={"ok": True, "value": brow["value"], "addresses": 1, "until": None, "facts": {
+                    "incidents": 3, "open": 1, "verdicts": ["malicious"], "threat_intel": ["l"], "accepted": [],
+                    "logins": [{"account": "<i>bob</i>"}], "logins_total": 1}})
+            elif post:
+                bstate["sent"].append((u.rsplit("/", 1)[1], route.request.post_data_json))
+                if u.endswith("/approve"):
+                    bstate["active"] = [{**brow, "state": "active", "approved_by": "x", "approved_at": "2026-12-27T02:00:00",
+                                         "expires_at": "2026-12-30T02:00:00", "held_back": ""}]
+                    bstate["proposed"] = []
+                elif u.endswith("/close"):
+                    bstate["active"] = []
+                await route.fulfill(json={"status": "saved", "value": brow["value"]})
+            else:
+                await route.fulfill(json={
+                    "enabled": True, "hours": 24, "hours_choices": [1, 24, 72, 168], "ai_propose": True, "protected": [],
+                    "readers": [], "has_url": True, "ai_ready": True, "active": bstate["active"], "proposed": bstate["proposed"],
+                    "proposal_days": 7, "ended": [{**brow, "id": 5, "state": "expired"}], "ended_total": 1,
+                    "reads": [{"ip": "192.0.2.1", "first_at": "2026-12-27T00:00:00", "last_at": "2026-12-27T01:00:00",
+                               "entries": 0, "reads": 12}]})
+        await pg.route("**/api/security/blocks**", _blocks)
+        await pg.click('#sec-tabs .arch-tab[data-arg=blocks]')
+        check("block list: a proposal waits, its reason escaped, and the tab says how many",
+              await _until(pg, "() => (document.querySelector('#blk-body [data-act=blkApprove]') !== null)"
+                               " && document.getElementById('blk-body').innerText.includes('<b>why</b>')"
+                               " && document.querySelector('#sec-tabs .blk-n').textContent === '1'"
+                               " && !/undefined|NaN|null/.test(document.getElementById('blk-body').innerText)"))
+        await pg.click('#blk-body [data-act=blkApprove]')
+        check("block list: the dialog says who signs in from there before anyone may approve",
+              await _until(pg, "() => document.querySelectorAll('#blk-facts .blk-warn').length === 1"
+                               " && document.getElementById('blk-facts').innerText.includes('<i>bob</i>')"
+                               " && !document.getElementById('blk-go').disabled"))
+        await pg.click('#sec-block-content .custom-select-trigger')
+        await pg.click('#sec-block-content .custom-select [data-value="72"]')       # a real click: fails when the list is cut off
+        check("block list: a dropdown inside a dialog can be used", await pg.evaluate("document.getElementById('blk-hours').value === '72'"))
+        await pg.click('#blk-go')
+        check("block list: approving sends the chosen time and moves the address to the list",
+              await _until(pg, "() => document.querySelector('#blk-body [data-act=blkRelease]') !== null"
+                               " && document.querySelector('#sec-tabs .blk-n') === null")
+              and bstate["sent"] == [("approve", {"hours": 72})], str(bstate["sent"]))
+        await pg.click('#blk-body [data-act=blkRelease]')
+        await pg.click('#global-confirm-modal button >> nth=0')
+        check("block list: an address can be taken off",
+              await _until(pg, "() => document.querySelector('#blk-body [data-act=blkRelease]') === null")
+              and bstate["sent"][-1][0] == "close")
+        await pg.unroute("**/api/security/blocks**")
+        check("no JS errors in the block list", len(errs) == n13c, "; ".join(errs[n13c:])[:200])
 
         # blind spots (1.52): the answer is made here, so nothing is asked of Graylog
         n14 = len(errs)

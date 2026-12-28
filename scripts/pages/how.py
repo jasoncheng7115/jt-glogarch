@@ -42,6 +42,7 @@ def arch():
     # callers
     d.box(40, 20, 180, 60, "ext", L("Administrators", "管理者", "管理者"), L("browser, Graylog account", "瀏覽器，Graylog 帳號", "ブラウザ、Graylog アカウント"))
     d.box(250, 20, 180, 60, "ext", L("Capture agent", "擷取代理程式", "キャプチャーエージェント"), L("on each Graylog host", "在每台 Graylog 主機", "各 Graylog ホスト上"), dash=True)
+    d.box(460, 20, 180, 60, "ext", L("Firewalls", "防火牆", "ファイアウォール"), L("read the block list", "讀取封鎖名單", "ブロックリストを読み取り"), dash=True)
     d.box(680, 20, 190, 60, "ext", L("External AI", "外部 AI", "外部の AI"), L("MCP client", "MCP 用戶端", "MCP クライアント"))
     # row A: entry points
     d.box(40, 150, 180, 62, "core", L("Web UI and API", "網頁介面與 API", "Web 画面と API"), mono="FastAPI · HTTPS 8990")
@@ -82,6 +83,7 @@ def arch():
     # edges
     d.edge("M130,80 L130,150", "main", L("HTTPS 8990", "HTTPS 8990", "HTTPS 8990"), 136, 120, anchor="start")
     d.edge("M300,80 L300,98 L213,98 L213,150", "dash")
+    d.edge("M550,80 L550,98 L300,98", "dash nohead")
     d.edge("M775,80 L775,150", "", L("Graylog token", "Graylog token", "Graylog トークン"), 781, 120, anchor="start")
     d.edge("M1060,78 L1060,122", "main")
     d.edge("M1060,180 L1060,224", "main", L("proxied", "轉送", "転送"), 1066, 207, anchor="start")

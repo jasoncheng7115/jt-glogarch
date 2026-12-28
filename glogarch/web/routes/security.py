@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from glogarch.core.config import SecurityConfig
 from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, techniques_for
 from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span, rule_tags, rule_title
-from glogarch.security import investigate as inv
+from glogarch.security import blocking, investigate as inv
 from glogarch.security.entity import current_risk, entity_view, trends
 from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, split_nameless
 from glogarch.security.threat_intel import FEEDS, describe, matcher_for
@@ -482,7 +482,8 @@ def overview(request: Request):
         "enabled": cfg.enabled,
         "server": cfg.server or settings.default_server,
         "servers": [s.name for s in settings.servers],
-        "settings": cfg.model_dump(exclude={"detectors", "field_map"}),
+        "settings": cfg.model_dump(exclude={"detectors", "field_map", "block_token_hash"}),
+        "blocks_waiting": len(blocking.waiting(db)) if cfg.block_enabled else 0,
         "detectors": _detector_rows(cfg),
         "field_map": _field_map_view(cfg),
         "counts_24h": db.security_counts(now - timedelta(hours=24)),
@@ -1421,8 +1422,9 @@ async def save_settings(request: Request):
     body = await request.json() or {}
     settings = _settings(request)
     cur = settings.security.model_dump()
-    # the field map has its own endpoint (validated there)
-    merged = {**cur, **{k: v for k, v in body.items() if k in cur and k not in ("detectors", "field_map")}}
+    # the field map and the block list have their own endpoints (validated there)
+    merged = {**cur, **{k: v for k, v in body.items() if k in cur and k not in ("detectors", "field_map")
+                        and not k.startswith("block_")}}
     if "detectors" in body:
         known = {d.id for d in DETECTORS}
         dets = {}

@@ -352,6 +352,14 @@ class SecurityConfig(BaseModel):
     # 8 days on the site's Graylog, then up to 30 more and a few LLM calls. Before the briefing on purpose.
     hunt_enabled: bool = False
     hunt_cron: str = "30 6 * * *"
+    # Block list firewalls read (added 1.56, security/blocking.py), OFF by default. A person approves every
+    # address; the list's secret address is kept as its SHA-256 only.
+    block_enabled: bool = False
+    block_hours: int = 24
+    block_ai_propose: bool = False
+    block_protected: list[str] = Field(default_factory=list)
+    block_readers: list[str] = Field(default_factory=list)      # who may read the list; empty = any address
+    block_token_hash: str = ""
 
 
 LLM_KINDS = ("openai", "anthropic")

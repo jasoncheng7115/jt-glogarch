@@ -1138,6 +1138,7 @@
           <button class="arch-tab" data-act="secTab" data-arg="retro" data-i18n="sec_tab_retro" data-icon="clock">Look back</button>
           <button class="arch-tab" data-act="secTab" data-arg="identity" data-i18n="sec_tab_identity" data-icon="user">Identities</button>
           <button class="arch-tab" data-act="secTab" data-arg="ai" data-i18n="sec_tab_ai" data-icon="light_bulb">AI verdicts</button>
+          <button class="arch-tab" data-act="secTab" data-arg="blocks" data-i18n="sec_tab_blocks" data-icon="block">Block list</button>
         </div>
 
         <div id="sec-overview-panel"></div>
@@ -1241,6 +1242,17 @@
         </div>
 
         <div class="hidden" id="sec-identity-panel"></div>
+        <div class="card hidden" id="sec-blocks-panel">
+            <div class="filters sec-filters">
+                <h3 class="risk-h" data-i18n="blk_title">Block list for firewalls</h3>
+                <span class="u028" id="blk-state"></span>
+                <button class="btn-secondary sec-c-new" data-act="blkSettings"><span class="glyph-centre" data-i18n="sec_btn_settings" data-icon="settings">Settings</span></button>
+                <button class="btn-primary" id="blk-new" data-act="blkOpen" disabled><span class="glyph-centre" data-i18n="blk_btn_new" data-icon="plus">Add an address</span></button>
+            </div>
+            <p class="text-muted fs-085" data-i18n="blk_help"></p>
+            <div id="blk-settings" class="hidden blk-settings"></div>
+            <div id="blk-body"></div>
+        </div>
         <div class="hidden" id="sec-ai-panel">
             <div class="card mb15" id="hunt-card">
                 <div class="filters sec-filters">
@@ -1460,6 +1472,14 @@
                 <button class="u134" data-act="knClose" title="Close">&times;</button>
                 <h3 id="kn-modal-title"></h3>
                 <div id="kn-content"></div>
+            </div>
+        </div>
+
+        <div id="sec-block-modal" class="modal-overlay u066">
+            <div class="modal-card sec-case-pick">
+                <button class="u134" data-act="blkClose" title="Close">&times;</button>
+                <h3 id="sec-block-title"></h3>
+                <div id="sec-block-content"></div>
             </div>
         </div>
 
@@ -2056,6 +2076,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/suppress.js?v={{ version }}"></script>
     <script src="/static/js/secai.js?v={{ version }}"></script>
     <script src="/static/js/hunt.js?v={{ version }}"></script>
+    <script src="/static/js/block.js?v={{ version }}"></script>
     <script src="/static/js/blind.js?v={{ version }}"></script>
     <script src="/static/js/retro.js?v={{ version }}"></script>
     <script src="/static/js/fieldmap.js?v={{ version }}"></script>

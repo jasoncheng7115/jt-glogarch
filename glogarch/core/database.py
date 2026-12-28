@@ -634,6 +634,30 @@ CREATE TABLE IF NOT EXISTS sec_retro (
 );
 
 -- AI threat hunts (security/hunt.py, 1.55): the newest KEEP_HUNTS. marks = {finding index: {mark, note, by, at}}.
+CREATE TABLE IF NOT EXISTS sec_blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    value TEXT NOT NULL,
+    status TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    incident_id INTEGER,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    approved_at TEXT,
+    approved_by TEXT NOT NULL DEFAULT '',
+    expires_at TEXT,
+    closed_at TEXT,
+    closed_by TEXT NOT NULL DEFAULT '',
+    close_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sec_blocks_status ON sec_blocks(status, expires_at);
+CREATE TABLE IF NOT EXISTS sec_block_reads (
+    ip TEXT PRIMARY KEY,
+    first_at TEXT NOT NULL,
+    last_at TEXT NOT NULL,
+    reads INTEGER NOT NULL DEFAULT 0,
+    entries INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS sec_hunts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     server     TEXT NOT NULL DEFAULT '',
@@ -2374,6 +2398,10 @@ class ArchiveDB:
                                   (_dt_to_str(now - timedelta(days=volume_days)),))
                 self.conn.execute("DELETE FROM sec_risk_daily WHERE day < ?",
                                   ((now - timedelta(days=self.RISK_DAILY_DAYS)).strftime("%Y-%m-%d"),))
+                # a block that ended, or a proposal nobody answered, stays as long as the incidents do
+                old = _dt_to_str(now - timedelta(days=incident_days))
+                self.conn.execute("DELETE FROM sec_blocks WHERE COALESCE(closed_at, expires_at, created_at) < ?", (old,))
+                self.conn.execute("DELETE FROM sec_block_reads WHERE last_at < ?", (old,))
                 # an expired suppression stays listed for 90 days, then goes
                 self.conn.execute("DELETE FROM sec_suppressions WHERE expires_at IS NOT NULL AND expires_at < ?",
                                   (_dt_to_str(now - timedelta(days=90)),))
@@ -2544,6 +2572,118 @@ class ArchiveDB:
         return self.get_retro(r["id"]) if r else None
 
     KEEP_HUNTS = 90
+
+    # --- block list (added 1.56) ---------------------------------------------------------
+    KEEP_BLOCK_READERS = 50
+
+    def add_block(self, row: dict, max_active: int = 0) -> int | None:
+        """A proposal or an approved entry. None when an active entry is refused: the address is on the
+        list already, or the list is full (checked under the lock)."""
+        now = _dt_to_str(row["created_at"])
+        with self._lock:
+            try:
+                if row["status"] == "active" and not self._block_room(row["value"], now, max_active):
+                    return None
+                active = row["status"] == "active"
+                cur = self.conn.execute(
+                    "INSERT INTO sec_blocks (value, status, origin, reason, incident_id, created_at, created_by, "
+                    "approved_at, approved_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (row["value"], row["status"], row["origin"], row["reason"], row.get("incident_id"), now,
+                     row["created_by"], now if active else None, row["created_by"] if active else "",
+                     _dt_to_str(row["expires_at"]) if active else None))
+                if active:      # the person decided: an open proposal for the same address is answered with it
+                    self.conn.execute("UPDATE sec_blocks SET status = 'merged', closed_at = ?, closed_by = ? "
+                                      "WHERE status = 'proposed' AND value = ?", (now, row["created_by"], row["value"]))
+                self.conn.commit()
+                return cur.lastrowid
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def _block_room(self, value: str, now: str, max_active: int) -> bool:
+        have = self.conn.execute("SELECT COUNT(*), COALESCE(SUM(value = ?), 0) FROM sec_blocks "
+                                 "WHERE status = 'active' AND expires_at > ?", (value, now)).fetchone()
+        return not have[1] and (not max_active or have[0] < max_active)
+
+    def get_block(self, bid: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM sec_blocks WHERE id = ?", (int(bid),)).fetchone()
+        return dict(r) if r else None
+
+    def list_blocks(self, status: str = "", limit: int = 5000) -> list[dict]:
+        w, a = (" WHERE status = ?", (status,)) if status else ("", ())
+        return [dict(r) for r in self.conn.execute(
+            f"SELECT * FROM sec_blocks{w} ORDER BY id DESC LIMIT ?", (*a, int(limit)))]  # nosec B608 - fixed text, bound values
+
+    def active_blocks(self, now: datetime) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM sec_blocks WHERE status = 'active' AND expires_at > ? ORDER BY expires_at", (_dt_to_str(now),))]
+
+    def block_known(self, value: str, now: datetime, proposed_since: datetime, closed_since: datetime) -> bool:
+        """Whether this address is blocked, proposed and waiting, or was turned down or released by a person lately."""
+        return self.conn.execute(
+            "SELECT 1 FROM sec_blocks WHERE value = ? AND ((status = 'active' AND expires_at > ?) OR "
+            "(status = 'proposed' AND created_at > ?) OR (status IN ('rejected', 'released') AND closed_at > ?)) LIMIT 1",
+            (value, _dt_to_str(now), _dt_to_str(proposed_since), _dt_to_str(closed_since))).fetchone() is not None
+
+    def approve_block(self, bid: int, by: str, now: datetime, expires: datetime, proposed_since: datetime,
+                      max_active: int = 0) -> bool:
+        with self._lock:
+            try:
+                r = self.conn.execute("SELECT value FROM sec_blocks WHERE id = ? AND status = 'proposed' AND created_at > ?",
+                                      (int(bid), _dt_to_str(proposed_since))).fetchone()
+                if r is None or not self._block_room(r["value"], _dt_to_str(now), max_active):
+                    return False
+                self.conn.execute("UPDATE sec_blocks SET status = 'active', approved_at = ?, approved_by = ?, "
+                                  "expires_at = ? WHERE id = ?", (_dt_to_str(now), by, _dt_to_str(expires), int(bid)))
+                self.conn.commit()
+                return True
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def close_block(self, bid: int, by: str, now: datetime, reason: str = "") -> str:
+        """A proposal is rejected, an entry on the list released; "" when it had ended already."""
+        with self._lock:
+            try:
+                for was, to in (("proposed", "rejected"), ("active", "released")):
+                    if self.conn.execute("UPDATE sec_blocks SET status = ?, closed_at = ?, closed_by = ?, close_reason = ? "
+                                         "WHERE id = ? AND status = ? AND (status = 'proposed' OR expires_at > ?)",
+                                         (to, _dt_to_str(now), by, reason, int(bid), was, _dt_to_str(now))).rowcount:
+                        self.conn.commit()
+                        return to
+                return ""
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def move_block_end(self, bid: int, now: datetime, expires: datetime) -> bool:
+        with self._lock:
+            try:
+                n = self.conn.execute("UPDATE sec_blocks SET expires_at = ? WHERE id = ? AND status = 'active' "
+                                      "AND expires_at > ?", (_dt_to_str(expires), int(bid), _dt_to_str(now))).rowcount
+                self.conn.commit()
+                return n > 0
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def note_block_read(self, ip: str, reads: int, entries: int, now: datetime) -> None:
+        with self._lock:
+            try:
+                at = _dt_to_str(now)
+                self.conn.execute(
+                    "INSERT INTO sec_block_reads (ip, first_at, last_at, reads, entries) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(ip) DO UPDATE SET last_at = excluded.last_at, reads = reads + excluded.reads, "
+                    "entries = excluded.entries", (ip, at, at, reads, entries))
+                self.conn.execute("DELETE FROM sec_block_reads WHERE ip NOT IN (SELECT ip FROM sec_block_reads "
+                                  "ORDER BY last_at DESC LIMIT ?)", (self.KEEP_BLOCK_READERS,))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def block_reads(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT * FROM sec_block_reads ORDER BY last_at DESC")]
 
     def add_hunt(self, row: dict, result: dict) -> int:
         with self._lock:

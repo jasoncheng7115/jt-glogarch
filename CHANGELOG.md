@@ -2,6 +2,24 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.56.1] - 2026-12-27
+
+### Fixed
+- **Security analysis after a restart:** the next run is now counted from the last one. Each restart, and each save of the security settings, started the interval again, so a site with a long interval that restarted often had long times without an analysis. A run that is overdue starts one minute after the service.
+- **Hover labels of tabs and buttons** follow a change of language; they kept the language the page was opened in.
+
+## [1.56.0] - 2026-12-27
+
+### Added
+- **Block list for firewalls** (Security Incidents → Block list, off by default). jt-glogarch offers a text list of addresses at a secret URL. A firewall reads it at its own interval, and a rule on the firewall does the blocking. jt-glogarch does not sign in to the firewall and stores no account for it. Setup for FortiGate, PAN-OS, OPNsense and pfSense: [BLOCKLIST.md](BLOCKLIST.md).
+- **A person decides.** An address gets on the list from the page, from an incident's AI analysis or from the view of one source. With its own switch, the AI analysis can propose the outside address of an incident it calls malicious with high confidence; nothing is blocked until a person approves. Before approving, the dialog lists the incidents, AI verdicts, threat intelligence and accounts that signed in from that address.
+- **Every entry ends**, after 1 hour to 90 days. Private and reserved addresses, the site's own networks and servers, registered assets, common public DNS servers, the firewalls that read the list and the addresses you protect are refused, and are checked again each time the list is read.
+- The page shows which firewall read the list, when, and how many entries it got. Approving, refusing, removing and changing an entry are kept in the system's action log.
+
+### Fixed
+- **Drop-down lists inside dialogs** are no longer cut off at the edge of the dialog.
+- **Security Incidents in English and Japanese:** the tabs and the filter row stay on one line at a window width of 1,440 px.
+
 ## [1.55.1] - 2026-12-27
 
 ### Fixed

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from glogarch.core.config import Settings
 from glogarch.core.database import ArchiveDB
+from glogarch.security import blocking
 from glogarch.security.detectors import rule_title
 from glogarch.security.digest import server_name
 from glogarch.security.entity import current_risk, trends
@@ -90,8 +91,10 @@ def build_briefing(settings: Settings, db: ArchiveDB, now: datetime | None = Non
         if at and at >= since and back["found"] else None
     last = next((h for h in db.list_hunts(5) if h["status"] == "ok" and h["findings"]
                  and _at(h, "ran_at") >= since), None)
+    blocks = blocking.waiting(db, now) if settings.security.block_enabled else []
     return {
         "lookback": lookback,
+        "blocks": {"total": len(blocks), "values": [b["value"] for b in blocks[:LIST]]} if blocks else None,
         "hunt": {"findings": last["findings"], "titles": [
             f["title"] for f in db.get_hunt(last["id"])["result"]["findings"][:LIST]]} if last else None,
         "since": since.isoformat(), "until": now.isoformat(), "hours": HOURS,

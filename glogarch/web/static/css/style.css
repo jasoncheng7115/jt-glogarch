@@ -2243,8 +2243,8 @@ a.al-link-btn:hover { border-color: var(--accent); }
 /* The "acting as" line is one sentence: not a stacked flex column. */
 .al-matched { white-space: nowrap; font-size: 0.9em; }
 /* Four tabs on a phone: scroll sideways instead of wrapping a character per line. */
-@media (min-width: 769px) { #al-tabs, #ops-tabs { flex-wrap: wrap; } }   /* no overflow here: overflow-x alone also gives a vertical scrollbar */
-#al-tabs .arch-tab, #ops-tabs .arch-tab { white-space: nowrap; flex: 0 0 auto; }
+@media (min-width: 769px) { #al-tabs, #ops-tabs, #sec-tabs { flex-wrap: wrap; } #sec-tabs { column-gap: 0; } :root #sec-tabs .arch-tab { padding-left: 10px; padding-right: 10px; } }   /* no overflow here: overflow-x alone also gives a vertical scrollbar */
+#al-tabs .arch-tab, #ops-tabs .arch-tab, #sec-tabs .arch-tab { white-space: nowrap; flex: 0 0 auto; }
 
 /* Toolbar: one row, everything on the same centre line. */
 .al-toolbar { padding-top: 14px; padding-bottom: 14px; }
@@ -2339,7 +2339,7 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .sec-ctx-waf { color: var(--text-label); }
 .sec-det-blocked-l { display: block; margin-top: 6px; }
 .sec-det-blocked-l span { display: block; margin-bottom: 2px; }
-.sec-filters .custom-select { width: auto; min-width: 160px; max-width: 220px; flex: 0 0 auto; }
+.sec-filters .custom-select { width: auto; min-width: 140px; max-width: 220px; flex: 0 0 auto; }
 .sec-table td.sec-status { white-space: nowrap; }
 .sec-actions a.btn-sm { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .sec-actions { white-space: nowrap; }
@@ -3221,7 +3221,7 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-st-closed { background: var(--hover-bg); color: var(--text-muted); }
 /* filters on one line with the export menu at the end, every control one height */
 .sec-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.sec-f-q { flex: 1 1 220px; min-width: 180px; max-width: 340px; height: var(--h-control, 36px); box-sizing: border-box; }
+.sec-f-q { flex: 1 1 160px; min-width: 160px; max-width: 340px; height: var(--h-control, 36px); box-sizing: border-box; }
 .sec-total { white-space: nowrap; }
 .sec-export { position: relative; margin-left: auto; }
 .sec-export-btn { height: var(--h-control, 36px); display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
@@ -4074,6 +4074,22 @@ td .tgl-switch + .rule-mode { display: flex; }
 .hunt-cur td { font-weight: 600; }
 .hunt-hist { max-height: 340px; overflow-y: auto; }
 .hunt-leads .sec-actions .inv-open { margin-left: 0; }
+
+/* Block list (1.56) */
+.blk-n { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; font-size: 0.75em; line-height: 18px; text-align: center; background: var(--warning); color: #1a1a1a; }
+.blk-warn { color: var(--warning); }
+.blk-note { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 12px; font-size: 0.9em; }
+.blk-note svg, .blk-facts svg { flex: none; margin-top: 3px; }
+.blk-settings { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 0 0 14px; }
+.blk-facts { list-style: none; margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.9em; }
+.blk-facts li { display: flex; gap: 6px; padding: 2px 0; overflow-wrap: anywhere; }
+.blk-reason { max-height: 140px; overflow-y: auto; overflow-wrap: anywhere; font-size: 0.9em; }
+#blk-value[readonly] { background: var(--hover-bg); color: var(--text-muted); cursor: default; }
+.blk-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.blk-url code { overflow-wrap: anywhere; min-width: 0; }
+.inv-box > .hunt-hist { margin-top: 6px; }
+.blk-guide { margin: 8px 0 0; padding-left: 20px; }
+.blk-guide li { margin: 6px 0; overflow-wrap: anywhere; }
 
 @media (max-width: 1250px) { .sai-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .inv-res > div { grid-template-columns: 1fr; gap: 0; } }

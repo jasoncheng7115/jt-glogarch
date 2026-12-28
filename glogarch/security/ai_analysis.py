@@ -493,6 +493,11 @@ async def analyze_incident(settings, db, incident_id: int, *, lang: str = "en",
         inv.end(inc["id"])
     row["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     row["id"] = db.add_security_analysis(row)
+    try:
+        from glogarch.security.blocking import propose
+        propose(settings, db, db.get_security_incident(inc["id"]) or inc, row)
+    except Exception as e:                      # the analysis itself is stored and valid
+        log.warning("Could not check whether to propose a block", incident=inc["id"], error=str(e)[:200])
     return db.get_security_analysis(row["id"])
 
 

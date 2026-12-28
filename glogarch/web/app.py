@@ -276,6 +276,7 @@ def create_app() -> FastAPI:
     from glogarch.web.routes.security_retro import router as security_retro_router
     from glogarch.web.routes.security_corr import router as security_corr_router
     from glogarch.web.routes.security_hunt import router as security_hunt_router
+    from glogarch.web.routes.security_block import list_router as block_list_router, router as security_block_router
     from glogarch.web.routes.security_ai import router as security_ai_router
     from glogarch.web.routes.ai import router as ai_router, mcp_router
 
@@ -289,6 +290,8 @@ def create_app() -> FastAPI:
     app.include_router(security_router, prefix="/api")
     app.include_router(security_corr_router, prefix="/api")
     app.include_router(security_hunt_router, prefix="/api")
+    app.include_router(security_block_router, prefix="/api")
+    app.include_router(block_list_router)               # read by firewalls: its secret address is the credential
     app.include_router(security_blind_router, prefix="/api")
     app.include_router(security_retro_router, prefix="/api")
     app.include_router(security_ai_router, prefix="/api")

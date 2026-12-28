@@ -1600,6 +1600,31 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 - [ ] Start a check, watch the progress, compare two sources of the list with a Graylog search
 - [ ] Both themes, three languages and 390 px: the panel and the five rows in Settings
 
+### Security analysis after a restart, hover labels (v1.56.1)
+
+- [ ] `pytest tests/test_security_incidents.py -k "restart or registered"`: the next analysis counts from the last run, an overdue
+      one starts a minute after the service, and the job is registered even when the last run cannot be read
+- [ ] `scripts/ui-sim-test.py`: a tab's hover label follows a change of language
+- [ ] Restart the service with an interval of 120 minutes: Security Incidents → "Next run" stays where it was
+
+### Block list for firewalls (v1.56.0)
+**Automated**
+
+- [ ] `pytest tests/test_security_block.py`: off by default, a reason and an end time are required, refused addresses (private,
+      own, asset, server, public DNS, reader, requester, protected, networks that are too large), an entry ends by itself, an
+      address protected later leaves the list, switched off gives the placeholders only, a database error is a 503 and never a
+      shorter list, wrong address and reader get 404, the AI only proposes the incident's own address, the secret stays out of
+      the access log
+- [ ] `scripts/ui-sim-test.py`: a proposal and its number on the tab, the facts in the dialog, a dropdown inside a dialog with a
+      real click, approve, take off
+
+**Manual**
+
+- [ ] Make the URL, read it with `curl -k` from an allowed and from another address. Approve an address and read again
+- [ ] With a real firewall: the entry arrives, traffic is blocked, and it is gone after "Take off the list"
+- [ ] Protect an address that is on the list: it is marked and no longer served
+- [ ] Both themes, three languages and 390 px. A read-only account sees the page without buttons that change anything
+
 ### AI threat hunt (v1.55.0)
 **Automated**
 

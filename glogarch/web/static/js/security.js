@@ -165,6 +165,7 @@ async function secLoadOverview() {
     if (btn) btn.disabled = _sec.running;
     const lastErr = last && last.errors && last.errors.length ? last.errors[0] : '';
     if (last && last.status === 'error' && lastErr) secMsg(t('sec_last_error') + jobNote(lastErr), 'err');
+    blkBadge(d.blocks_waiting);
     secRenderCoverage();
     if (!document.getElementById('sec-settings').classList.contains('hidden')) secRenderSettings();
 }
@@ -779,7 +780,7 @@ function secRenderAi(id, d) {
     document.getElementById('sec-ai-content').innerHTML = `${head}
         <p class="text-muted fs-08">${esc(t('sec_ai_advisory'))}</p>
         ${unavailable}${running}${body}${hist}
-        <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="secCloseAi">${icon('close', 16)} ${esc(t('btn_close'))}</button>${chat}
+        <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="secCloseAi">${icon('close', 16)} ${esc(t('btn_close'))}</button>${chat}${i ? blkButton(i.entity, i.external, id) : ''}
             <button class="btn-primary" data-act="secAnalyze" ${d.running || d.unavailable ? 'disabled' : ''}>${icon('refresh', 16)} ${esc(t(latest ? 'sec_ai_reanalyze' : 'sec_ai_analyze'))}</button>
         </div>`;
 }

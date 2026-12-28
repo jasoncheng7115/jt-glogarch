@@ -1144,10 +1144,18 @@ class ArchiveScheduler:
         if not cfg.enabled:
             return False
         minutes = max(5, min(int(cfg.interval_minutes or 15), 1440))
+        # counted from the last run: a restart or a settings save must not put the analysis off by a whole
+        # interval again (what arrives in between could fall outside the next run's window)
+        first = {}
+        try:
+            last = self.db.list_security_runs(limit=1)
+            first = {"next_run_time": self._next_run_after([last[0]["started_at"] if last else None], minutes / 60)}
+        except Exception as e:      # still registered, a full interval from now
+            log.warning("The time of the last security analysis could not be read", error=str(e))
         self.scheduler.add_job(
             self._run_security_analysis, trigger=IntervalTrigger(minutes=minutes),
             id=self.SECURITY_JOB_ID, replace_existing=True, max_instances=1,
-            coalesce=True, misfire_grace_time=600)
+            coalesce=True, misfire_grace_time=600, **first)
         return True
 
     DIGEST_JOB_ID = "internal-security-digest"
