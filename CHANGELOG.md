@@ -2,6 +2,98 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.63.0] - 2026-12-29
+
+### Changed
+- **Failed logins followed by a success are now judged by account and order.** The detection only counted failures and successes of one address, so a person at work and a service with an old password on the same machine looked like a guessed password, always at level high. It now reads when each account first and last failed and succeeded. For an address inside the network: an account that first got in after five or more failures stays high; one that had logged in from there in the 3 days before is medium; an address where several accounts failed first is medium; when the accounts that failed are not the ones that logged in, it is medium; when the failing account had already logged in before its failures added up to five, it is low, or medium when it has more failures than successes. An address outside the network stays high. If every success came before the first failure, nothing is recorded.
+- The detection is now called "Login failed, then succeeded, from the same address".
+- **Login notifications say what they mean**: the count reads "12 failed logins", the accounts that failed and those that succeeded are listed, and a sentence explains the likely cause and what to check. The incident list, the correlation page and the AI analysis use the same facts. An address inside the network is labelled "Source", marked internal, instead of "Attacker".
+- Incidents of the kinds "low" and "medium" are recorded but not sent at the default notification level (high). To receive them, lower the level in the security settings.
+
+### Fixed
+- Host, user and device names were read for only the 12 highest findings of a run, so a new incident could be sent without names. New incidents now come first, up to 20 are read, and names found earlier are kept when a later run has none.
+
+### Upgrade
+- Existing incidents, their status and their level stay as they are. No setting changes.
+
+## [1.62.1] - 2026-12-29
+
+### Fixed
+- **Web scanner (through the WAF): the ATT&CK technique is now T1595.003 Wordlist Scanning** instead of T1595.002 Vulnerability Scanning. The detection counts how many different paths one client asked for, which is what T1595.003 describes; T1595.002 is about checking software and versions for a known weakness. The technique is worked out when an incident is shown, so earlier incidents show the corrected one too. Which incidents are recorded, their severity and the thresholds do not change.
+- The AI analysis is told the difference, and names T1595.002 only when the requests or the WAF rule names show probing for a known weakness.
+
+## [1.62.0] - 2026-12-29
+
+### Added
+- **Graylog Ops → Refused messages and Field check: pin several fields at once.** Tick the fields and confirm once per index set. The question lists every field with the type it will get. As before, a change applies at the next index rotation.
+- **Pin as decimal number.** A field that arrives both as whole numbers and as decimals is offered this type instead of string, so number comparisons keep working.
+- **The reason of other write failures.** The table shows what OpenSearch answered, up to three different reasons per row. Two of them now have a name of their own:
+  - A field that got two types at the same moment. This happens right after an index rotation, when messages with a whole number and with a decimal create the same field together. It can be pinned from the same table.
+  - A single value longer than 32,766 bytes.
+  - Failures counted before the update keep no reason; the table says so.
+- **Sender of a refused message**: when only two or three sources send a field at all, they are listed, with that explanation. Before, the page said the sender could not be told.
+
+### Fixed
+- Graylog Ops → Performance: when a measurement was already running as the page opened, "Measure now" stayed disabled until the next interval. It is available again shortly after the measurement ends.
+
+## [1.61.0] - 2026-12-29
+
+### Added
+- **MISP as a threat-intelligence source** (System Settings → MISP, off by default). The addresses, networks, domains and file hashes of the published events are read once a day and used like the public lists: listed sources are marked and score higher, and the look back in the archives checks them too. The mark names the MISP event.
+  - It needs a read-only API key; a key that can change data is refused. A MISP whose certificate this host does not trust can be accepted by its SHA-256 fingerprint.
+  - By default it takes indicators of the last 90 days that MISP marks for detection. Events can be left out by a text in their title.
+  - Nothing about this site is sent to MISP, and MISP event titles are not sent to an LLM outside the private network. If a download fails or shrinks sharply, the previous list stays.
+- **Field mapping: requests the WAF calls ordinary**. Some WAF products log every request, ordinary ones included. The new query names those records; the default recognises the value `Normal` of Imperva.
+
+### Changed
+- **Web scan through the WAF counts what is worth judging.** One page of a modern web application loads dozens of scripts, styles and images, so a few visits to a site whose WAF logs every request looked like a scan.
+  - Static files (scripts, styles, images, fonts, icons) no longer count, unless the WAF refused the request or the address carries parameters.
+  - Requests the WAF itself calls ordinary no longer count towards the severity. A source with many ordinary requests and little else is recorded as low, which is not notified at the default threshold.
+  - Requests the WAF refused count as before. The thresholds are unchanged. The incident and the notification say how many of the requests were ordinary.
+- The AI analysis is told which requests were ordinary and that a page of a web application asks for many paths.
+
+### Fixed
+- On the settings pages, button labels no longer break into two lines beside a long message or on a phone.
+
+## [1.60.0] - 2026-12-29
+
+### Added
+- **Rule upkeep** (Security Incidents → Rule upkeep). Every detection, Sigma rule and correlation rule with its incidents of the last 30 days, how many of them people called harmless, the last match and the time its query takes. Rules that deserve a look come first, with the reason: the query fails, most answers were harmless, 100 incidents or more, a slow query, observed for 14 days and ready for a decision, or no match so far. The numbers open the incidents, the names open the rule. It reads jt-glogarch's own records only.
+- **Query time**: the coverage panel has a column for it, and the Sigma and correlation lists show it below the last result. It is measured from the first analysis after the update.
+- **Threat hunt: three more looks**. DNS names that are asked for often and were not asked for in the 7 days before, accounts that changed settings or accounts for the first time in 7 days, and accounts that signed in to send mail for the first time in 7 days. DNS names use the field mapping.
+
+### Changed
+- A threat hunt makes up to 9 more searches than before.
+
+## [1.59.0] - 2026-12-29
+
+### Added
+- **jt-ipam beside the asset list** (jt-ipam settings → Assets, off by default). The device and Wazuh agent lists are read once a day:
+  - The asset list shows the device type and whether the Wazuh agent is active. *From jt-ipam* lists the devices the asset list does not name, with a criticality suggested from the device type; only what is ticked is added.
+  - *Blind spots* names devices in use that send no logs, and important assets without a working Wazuh agent.
+  - The page of one source or subject shows its device and agent.
+- **Detection: Wazuh raised a high importance alert** (off by default). Wazuh alerts of level 12 or higher, per host; three different rules on one host are rated high. The query and the host field can be changed in the field mapping.
+- **Known vulnerabilities from Wazuh** (Security settings, off by default). Follows Wazuh's vulnerability alerts in Graylog, found and solved, and keeps the open critical and high ones per host. The page of a host lists them.
+- **Risk ranking**: a host with open critical vulnerabilities counts 1.3 times (high ones 1.15 times), and a host that jt-ipam marks as reachable from the internet counts 1.3 times. The ranking names both as reasons.
+
+### Changed
+- Where jt-ipam records are already added to incidents, hosts it marks as reachable from the internet rank higher after this update.
+- *Blind spots* makes 12 searches instead of 11.
+
+## [1.58.0] - 2026-12-29
+
+### Added
+- **Five more detections of unusual behaviour** (Security settings, all off by default):
+  - *Service account logged in interactively*: a login at the console or over remote desktop with an account listed as a service account. The new field "Service accounts" takes one name per line, and `*` stands for any text.
+  - *Account used administrator rights for the first time*: sudo, an administrator login on a firewall, Windows special privileges, or a member added to a Windows security group, by an account that did none of these in the last 90 days. The site is learned for 14 days first.
+  - *Account opened far more files than usual*, *Far more DNS queries than usual*, *Far more data sent out than usual*: the number of different files, the number of queries, or the MB sent to external addresses is far above the usual amount at this time of day. Traffic between internal addresses is not counted.
+- **Field mapping for the new detections**: use of administrator rights, file access, DNS queries, interactive logins and the number of bytes sent. The Windows, FortiGate and Sophos presets fill in the ones that differ.
+- When a detection cannot work, the coverage panel says why: no service account is listed, the connection records have no number of bytes, or that field is stored as text and cannot be added up.
+- ATT&CK: the tactics Collection and Exfiltration, and the techniques of the new detections.
+
+### Changed
+- Blind spots also looks for records of administrator rights, file access and DNS queries. A check makes 11 searches instead of 8.
+
 ## [1.57.1] - 2026-12-28
 
 ### Changed

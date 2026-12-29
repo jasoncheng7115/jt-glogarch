@@ -24,7 +24,10 @@ import ipaddress
 import re
 from dataclasses import dataclass
 
-from glogarch.security.detectors import AUTH_FAIL, AUTH_OK, PROBES, TRAFFIC, WAF_BLOCKED, Probe
+from glogarch.security.detectors import (
+    ADMIN_USE, AUTH_FAIL, AUTH_OK, DNS_QUERY, FILE_ACCESS, INTERACTIVE, PROBES, TRAFFIC, WAF_BLOCKED,
+    WAF_NORMAL, WAZUH_IMPORTANT, Probe,
+)
 
 FIELD_RE = re.compile(r"[A-Za-z0-9_.@-]{1,100}")
 MAX_QUERY = 500
@@ -38,6 +41,8 @@ SPEC: dict[str, tuple[str, str]] = {
     "q_web_attack": ("query", PROBES["waf_peer"].query),
     # which of those the WAF refused (1.35; read together with q_web_attack)
     "q_waf_blocked": ("query", WAF_BLOCKED),
+    # which of those the WAF itself calls ordinary requests (1.61)
+    "q_waf_normal": ("query", WAF_NORMAL),
     "f_peer": ("fields", ",".join(PROBES["auth_fail_peer"].fields)),
     "f_account": ("field", "user_name"),
     "f_host": ("field", "source"),
@@ -53,16 +58,34 @@ SPEC: dict[str, tuple[str, str]] = {
     "q_traffic": ("query", TRAFFIC),
     "f_net_src": ("field", "source_ip"),
     "f_net_dst": ("field", "destination_ip"),
+    # 1.58: bytes the source SENT (`network_bytes` counts both directions, downloads included)
+    "f_net_bytes": ("field", "network_bytes_tx"),
+    "q_interactive": ("query", INTERACTIVE),
+    "q_admin": ("query", ADMIN_USE),
+    # Windows names who used the rights in another field than who logged in
+    "f_admin_account": ("field", "user_name"),
+    "q_file": ("query", FILE_ACCESS),
+    "f_file_path": ("field", "file_path"),
+    "q_dns": ("query", DNS_QUERY),
+    "f_dns_client": ("field", "source_ip"),
+    "f_dns_name": ("field", "vendor_dns_query"),
+    # 1.59
+    "q_wazuh": ("query", WAZUH_IMPORTANT),
+    "f_agent": ("field", "agent_name"),
 }
 KEYS = tuple(SPEC)
 
 # Which keys belong to which group of the page, and the query a group's fields
 # are looked for under (detect()).
 GROUPS = {
-    "auth": ("q_auth_failure", "q_auth_success", "f_peer", "f_account", "f_host"),
+    "auth": ("q_auth_failure", "q_auth_success", "q_interactive", "f_peer", "f_account", "f_host"),
+    "admin": ("q_admin", "f_admin_account"),
     "ids": ("q_ids_passed", "f_ids_signature", "f_ids_severity", "f_ids_peer"),
-    "waf": ("q_web_attack", "q_waf_blocked", "f_waf_peer", "f_uri", "f_vhost", "f_status"),
-    "net": ("q_traffic", "f_net_src", "f_net_dst"),
+    "waf": ("q_web_attack", "q_waf_blocked", "q_waf_normal", "f_waf_peer", "f_uri", "f_vhost", "f_status"),
+    "net": ("q_traffic", "f_net_src", "f_net_dst", "f_net_bytes"),
+    "file": ("q_file", "f_file_path"),
+    "dns": ("q_dns", "f_dns_client", "f_dns_name"),
+    "wazuh": ("q_wazuh", "f_agent"),
     "other": ("f_category",),
 }
 
@@ -77,26 +100,34 @@ PRESETS: tuple[dict, ...] = (
     {"id": "win_beats", "name": "Windows (Winlogbeat)", "groups": {
         "auth": {"q_auth_failure": "winlogbeat_winlog_event_id:(4625 OR 4771)",
                  "q_auth_success": "winlogbeat_winlog_event_id:4624",
+                 "q_interactive": "winlogbeat_winlog_event_id:4624 AND "
+                                  "winlogbeat_winlog_event_data_LogonType:(2 OR 7 OR 10 OR 11)",
                  "f_peer": "winlogbeat_winlog_event_data_IpAddress",
                  "f_account": "winlogbeat_winlog_event_data_TargetUserName",
-                 "f_host": "winlogbeat_winlog_computer_name"}}},
+                 "f_host": "winlogbeat_winlog_computer_name"},
+        "admin": {"q_admin": "winlogbeat_winlog_event_id:(4672 OR 4728 OR 4732 OR 4756)",
+                  "f_admin_account": "winlogbeat_winlog_event_data_SubjectUserName"}}},
     {"id": "win_nxlog", "name": "Windows (NXLog, GELF)", "groups": {
         "auth": {"q_auth_failure": "EventID:(4625 OR 4771)", "q_auth_success": "EventID:4624",
-                 "f_peer": "IpAddress", "f_account": "TargetUserName", "f_host": "source"}}},
+                 "q_interactive": INTERACTIVE,
+                 "f_peer": "IpAddress", "f_account": "TargetUserName", "f_host": "source"},
+        "admin": {"q_admin": "EventID:(4672 OR 4728 OR 4732 OR 4756)", "f_admin_account": "SubjectUserName"}}},
     {"id": "fortigate", "name": "Fortinet FortiGate (key=value)", "groups": {
         "auth": {"q_auth_failure": "(type:event AND action:login AND status:failed) OR logid:0101039426",
                  "q_auth_success": "(type:event AND action:login AND status:success) OR logid:0101039424",
                  "f_peer": "srcip,remip", "f_account": "user", "f_host": "devname"},
         "ids": {"q_ids_passed": "type:utm AND subtype:ips AND action:(detected OR pass_session)",
                 "f_ids_signature": "attack", "f_ids_severity": "severity", "f_ids_peer": "srcip"},
-        "net": {"q_traffic": "type:traffic", "f_net_src": "srcip", "f_net_dst": "dstip"}}},
+        "net": {"q_traffic": "type:traffic", "f_net_src": "srcip", "f_net_dst": "dstip",
+                "f_net_bytes": "sentbyte"}}},
     {"id": "sophos", "name": "Sophos Firewall (key=value)", "groups": {
         "auth": {"q_auth_failure": "log_type:Event AND status:Failed AND message:login",
                  "q_auth_success": "log_type:Event AND log_subtype:Authentication AND status:Successful",
                  "f_peer": "src_ip", "f_account": "user_name", "f_host": "device_name"},
         "ids": {"q_ids_passed": "log_type:IDP AND log_subtype:Detect",
                 "f_ids_signature": "signature_msg", "f_ids_severity": "rule_priority", "f_ids_peer": "src_ip"},
-        "net": {"q_traffic": "log_type:Firewall", "f_net_src": "src_ip", "f_net_dst": "dst_ip"},
+        "net": {"q_traffic": "log_type:Firewall", "f_net_src": "src_ip", "f_net_dst": "dst_ip",
+                "f_net_bytes": "sent_bytes"},
         "waf": {"q_web_attack": "log_type:WAF AND httpstatus:403", "q_waf_blocked": "httpstatus:403",
                 "f_waf_peer": "sourceip", "f_uri": "url", "f_vhost": "server", "f_status": "httpstatus"}}},
     {"id": "suricata", "name": "Suricata EVE (JSON)", "groups": {
@@ -164,6 +195,7 @@ class FieldMap:
     q_ids_passed: str
     q_web_attack: str
     q_waf_blocked: str
+    q_waf_normal: str
     peer: tuple[str, ...]
     account: str
     host: str
@@ -178,6 +210,17 @@ class FieldMap:
     q_traffic: str
     net_src: str
     net_dst: str
+    net_bytes: str
+    q_interactive: str
+    q_admin: str
+    admin_account: str
+    q_file: str
+    file_path: str
+    q_dns: str
+    dns_client: str
+    dns_name: str
+    q_wazuh: str
+    agent: str
 
     @classmethod
     def from_config(cls, stored: dict | None) -> "FieldMap":
@@ -187,22 +230,32 @@ class FieldMap:
         v = {k: clean.get(k, SPEC[k][1]) for k in KEYS}
         return cls(q_auth_failure=v["q_auth_failure"], q_auth_success=v["q_auth_success"],
                    q_ids_passed=v["q_ids_passed"], q_web_attack=v["q_web_attack"],
-                   q_waf_blocked=v["q_waf_blocked"], peer=_split(v["f_peer"]), account=v["f_account"], host=v["f_host"],
+                   q_waf_blocked=v["q_waf_blocked"], q_waf_normal=v["q_waf_normal"],
+                   peer=_split(v["f_peer"]), account=v["f_account"], host=v["f_host"],
                    ids_signature=v["f_ids_signature"], ids_severity=v["f_ids_severity"],
                    ids_peer=v["f_ids_peer"], waf_peer=_split(v["f_waf_peer"]),
                    uri=v["f_uri"], vhost=v["f_vhost"], status=v["f_status"],
                    category=v["f_category"],
-                   q_traffic=v["q_traffic"], net_src=v["f_net_src"], net_dst=v["f_net_dst"])
+                   q_traffic=v["q_traffic"], net_src=v["f_net_src"], net_dst=v["f_net_dst"],
+                   net_bytes=v["f_net_bytes"], q_interactive=v["q_interactive"], q_admin=v["q_admin"],
+                   admin_account=v["f_admin_account"], q_file=v["q_file"], file_path=v["f_file_path"],
+                   q_dns=v["q_dns"], dns_client=v["f_dns_client"], dns_name=v["f_dns_name"],
+                   q_wazuh=v["q_wazuh"], agent=v["f_agent"])
 
     def values(self) -> dict[str, str]:
         return {"q_auth_failure": self.q_auth_failure, "q_auth_success": self.q_auth_success,
                 "q_ids_passed": self.q_ids_passed, "q_web_attack": self.q_web_attack,
-                "q_waf_blocked": self.q_waf_blocked, "f_peer": ",".join(self.peer), "f_account": self.account, "f_host": self.host,
+                "q_waf_blocked": self.q_waf_blocked, "q_waf_normal": self.q_waf_normal,
+                "f_peer": ",".join(self.peer), "f_account": self.account, "f_host": self.host,
                 "f_ids_signature": self.ids_signature, "f_ids_severity": self.ids_severity,
                 "f_ids_peer": self.ids_peer, "f_waf_peer": ",".join(self.waf_peer),
                 "f_uri": self.uri, "f_vhost": self.vhost, "f_status": self.status,
                 "f_category": self.category,
-                "q_traffic": self.q_traffic, "f_net_src": self.net_src, "f_net_dst": self.net_dst}
+                "q_traffic": self.q_traffic, "f_net_src": self.net_src, "f_net_dst": self.net_dst,
+                "f_net_bytes": self.net_bytes, "q_interactive": self.q_interactive, "q_admin": self.q_admin,
+                "f_admin_account": self.admin_account, "q_file": self.q_file, "f_file_path": self.file_path,
+                "q_dns": self.q_dns, "f_dns_client": self.dns_client, "f_dns_name": self.dns_name,
+                "q_wazuh": self.q_wazuh, "f_agent": self.agent}
 
     def field(self, name: str, ids: bool = False) -> str:
         """A GIM field name as this site spells it (fields the map does not
@@ -212,7 +265,9 @@ class FieldMap:
                 "client_ip": self.waf_peer[0], "alert_signature": self.ids_signature,
                 "alert_severity": self.ids_severity, "uri": self.uri, "vhost": self.vhost,
                 "http_response_code": self.status, "event_category": self.category,
-                "destination_ip": self.net_dst}.get(name, name)
+                "destination_ip": self.net_dst, "network_bytes_tx": self.net_bytes,
+                "file_path": self.file_path, "vendor_dns_query": self.dns_name,
+                "agent_name": self.agent}.get(name, name)
 
     def probes(self) -> dict[str, Probe]:
         """detectors.PROBES with this site's queries and fields. Metric keys stay
@@ -242,12 +297,20 @@ class FieldMap:
                                  (a, f"{p[0]}_geolocation", f"{p[0]}_country_code"), (("count", None),)),
             "net_destinations": mk(P["net_destinations"], self.q_traffic, (self.net_src, self.net_dst),
                                    (("count", None),)),
+            "interactive_hosts": mk(P["interactive_hosts"], self.q_interactive, (a, h), (("count", None),)),
+            "admin_hosts": mk(P["admin_hosts"], self.q_admin, (self.admin_account, h), (("count", None),)),
+            "file_accounts": mk(P["file_accounts"], self.q_file, (a,), (("count", None), ("card", self.file_path))),
+            "dns_clients": mk(P["dns_clients"], self.q_dns, (self.dns_client,),
+                              (("count", None), ("card", self.dns_name))),
+            "net_outbound": mk(P["net_outbound"], self.q_traffic, (self.net_src, self.net_dst),
+                               (("sum", self.net_bytes), ("count", None))),
+            "wazuh_agents": mk(P["wazuh_agents"], self.q_wazuh, (self.agent,), (("count", None), ("card", "rule_id"))),
         }
 
-    def exclude_default(self, exclude: str) -> str:
+    def exclude_default(self, exclude: str, detector: str = "") -> str:
         """A detector's default exclusion names the account field (machine accounts)."""
         if exclude.startswith("user_name:"):
-            return f"{self.account}:" + exclude[len("user_name:"):]
+            return f"{self.admin_account if detector == 'account_first_admin' else self.account}:" + exclude[len("user_name:"):]
         return exclude
 
 
@@ -269,9 +332,14 @@ HINTS = {
     "f_uri": re.compile(r"(uri|url|path)", re.I),
     "f_vhost": re.compile(r"(vhost|virtual_?host|server_?name|http_?host|^domain$|^site$)", re.I),
     "f_status": re.compile(r"(status|response_?code|resp_?code)", re.I),
+    "f_net_bytes": re.compile(r"(byte|octet)", re.I),
+    "f_file_path": re.compile(r"(path|file|object_?name)", re.I),
+    "f_dns_name": re.compile(r"(query|qname|question|rrname|domain)", re.I),
+    "f_agent": re.compile(r"agent.*name|^(source|host|hostname)$", re.I),
 }
+HINTS["f_admin_account"] = HINTS["f_account"]
 _SEV_WORDS = {"critical", "high", "medium", "low", "info", "informational"}
-ADDRESS_KEYS = ("f_peer", "f_ids_peer", "f_waf_peer", "f_net_src", "f_net_dst")
+ADDRESS_KEYS = ("f_peer", "f_ids_peer", "f_waf_peer", "f_net_src", "f_net_dst", "f_dns_client")
 SAMPLE_SOURCES = 8
 SAMPLE_PER_SOURCE = 15
 MAX_CANDIDATES = 6
@@ -313,7 +381,7 @@ def candidates(messages: list[dict], key: str) -> list[tuple[str, int, list[str]
         elif key == "f_ids_severity" and not numeric:
             # text severities are read too (engine.SEVERITY_WORDS)
             ok = bool(hint.search(f)) and all(str(v).strip().lower() in _SEV_WORDS for v in vals)
-        elif key in ("f_ids_severity", "f_status"):
+        elif key in ("f_ids_severity", "f_status", "f_net_bytes"):
             ok = numeric and bool(hint.search(f))
         else:
             ok = ips < 0.5 * len(vals) and not numeric and bool(hint.search(f))
@@ -354,6 +422,7 @@ async def detect(ctx, group: str, fm: FieldMap) -> dict:
     # the blocked query only means something among the WAF events
     # (`event_action:blocked` alone is every firewall drop too)
     vals["q_waf_blocked"] = f"({vals['q_web_attack']}) AND ({vals['q_waf_blocked']})"
+    vals["q_waf_normal"] = f"({vals['q_web_attack']}) AND ({vals['q_waf_normal']})"
     qkeys = [k for k in GROUPS[group] if SPEC[k][0] == "query"]
     fkeys = [k for k in GROUPS[group] if SPEC[k][0] != "query"]
     tr = _timerange({"range_from": f"now-{DETECT_DAYS}d", "range_to": "now"})

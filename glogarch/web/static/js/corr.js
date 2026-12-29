@@ -36,7 +36,7 @@ function _corrRow(r) {
     const det = `corr:${r.id}`;
     const last = r.last_run_at
         ? (r.last_error ? `<span class="pk-err fs-08">${esc(jobNote(r.last_error))}</span>`
-            : `${esc(t('corr_last').replace('{n}', formatNumber(r.last_count || 0)))}<div class="text-muted fs-08">${esc(secUtc(r.last_run_at))}</div>${r.last_note ? sigmaNote(r.last_note) : ''}`)
+            : `${esc(t('corr_last').replace('{n}', formatNumber(r.last_count || 0)))}<div class="text-muted fs-08">${esc(secUtc(r.last_run_at))}</div>${secTook(r.last_ms, r.last_queries)}${r.last_note ? sigmaNote(r.last_note) : ''}`)
         : '<span class="text-muted">—</span>';
     const btn = (act, args, ic, tip) => `<button type="button" class="btn-sm btn-secondary sec-ic" data-act="${act}" data-args="${esc(JSON.stringify(args))}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon(ic, 15)}</button>`;
     return `<tr>
@@ -435,7 +435,7 @@ async function _btObserved(det) {
     const d = await fetchJSON(`${API}/security/rule-observed?detector=${encodeURIComponent(det)}`);
     if (!d || d.error) { _btPut(det, 'obs', `<span class="pk-err">${esc(d && d.error || '')}</span>`); return; }
     const obs = d.mode === 'observe';
-    const rows = d.rows.map(r => `<tr><td><code>${esc(r.entity)}</code></td><td>${secStats(r.metrics)}</td><td>${secDT(r.first_seen)}</td><td>${secDT(r.last_seen)}</td>
+    const rows = d.rows.map(r => `<tr><td><code>${esc(r.entity)}</code></td><td>${secStats(r.metrics, true, det)}</td><td>${secDT(r.first_seen)}</td><td>${secDT(r.last_seen)}</td>
         <td>${/^https?:\/\//.test(r.graylog_url || '') ? `<a class="btn-sm btn-secondary sec-ic" href="${esc(r.graylog_url)}" target="_blank" rel="noopener noreferrer" title="${esc(t('sec_open_graylog'))}" aria-label="${esc(t('sec_open_graylog'))}">${icon('search', 15)}</a>` : ''}</td></tr>`).join('');
     _btPut(det, 'obs', `<div class="bt-h"><strong>${esc(t(obs ? 'rule_m_observe' : 'rule_m_active'))}</strong><span class="text-muted">${esc(t(obs ? 'rule_m_observe_d' : 'rule_m_active_d'))}</span>
             <button type="button" class="btn-sm ${obs ? 'btn-primary' : 'btn-secondary'} sec-c-new" data-act="ruleSetMode" data-args="${esc(JSON.stringify([det, obs ? 'active' : 'observe']))}">${icon(obs ? 'bell' : 'eye', 14)} ${esc(t(obs ? 'rule_btn_live' : 'rule_btn_observe'))}</button></div>

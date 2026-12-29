@@ -362,11 +362,13 @@ class Runner:
         return {"incidents": out}
 
     async def _a_threat_intel(self, v, rng):
-        from glogarch.security.threat_intel import describe, matcher_for
+        from glogarch.security.threat_intel import matcher_for
         ti = matcher_for(self.ctx.settings, self.ctx.db)
         if ti is None:
             return {"note": "no threat-intelligence list is enabled"}
-        return {"lists": [f"{d['name']}: {d['about']}" for d in describe(ti.match(v))]}
+        listed = ti.describe(v)
+        events = [f"{e['date']} {e['title']}" for d in listed for e in d.get("events", [])]
+        return {"lists": [f"{d['name']}: {d['about']}" for d in listed], **({"misp_events": events} if events else {})}
 
     async def _a_address_record(self, v, rng):
         from glogarch.integrations import ipam

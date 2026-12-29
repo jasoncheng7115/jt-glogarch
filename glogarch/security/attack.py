@@ -29,7 +29,9 @@ TACTICS: tuple[tuple[str, str], ...] = (
     ("TA0112", "Defense Impairment"),
     ("TA0006", "Credential Access"),
     ("TA0008", "Lateral Movement"),
+    ("TA0009", "Collection"),
     ("TA0011", "Command and Control"),
+    ("TA0010", "Exfiltration"),
     ("TA0040", "Impact"),
 )
 
@@ -42,8 +44,13 @@ TECHNIQUES: dict[str, tuple[str, tuple[str, ...]]] = {
     "T1021": ("Remote Services", ("TA0008",)),
     "T1595": ("Active Scanning", ("TA0043",)),
     "T1595.002": ("Active Scanning: Vulnerability Scanning", ("TA0043",)),
+    "T1595.003": ("Active Scanning: Wordlist Scanning", ("TA0043",)),
     "T1190": ("Exploit Public-Facing Application", ("TA0001",)),
     "T1071": ("Application Layer Protocol", ("TA0011",)),
+    "T1071.004": ("Application Layer Protocol: DNS", ("TA0011",)),
+    "T1098": ("Account Manipulation", ("TA0003", "TA0004")),
+    "T1039": ("Data from Network Shared Drive", ("TA0009",)),
+    "T1048": ("Exfiltration Over Alternative Protocol", ("TA0010",)),
     "T1498": ("Network Denial of Service", ("TA0040",)),
     # T1562 was revoked by T1685 in v19; kept so a Sigma rule still tagged attack.t1562 shows a name
     "T1562": ("Impair Defenses", ("TA0112",)),
@@ -58,7 +65,9 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     "account_multi_host": ("T1110",),
     # failures then a success: the guessed account is now a valid account in use
     "auth_success_after_fail": ("T1110", "T1078"),
-    "waf_scanner": ("T1595.002",),
+    # judged by how many different paths one client asked for, which is .003; .002 (vulnerability
+    # scanning) means checking software and versions for a known hole, which a path count does not show
+    "waf_scanner": ("T1595.003",),
     # logs that stop: possibly logging turned off to hide (also a broken forwarder)
     "source_silent": ("T1685",),     # v19: T1685 covers interfering with logging pipelines and SIEM ingestion
     # a valid account used from somewhere new: possibly stolen credentials
@@ -70,7 +79,14 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     "impossible_travel": ("T1078",),
     "new_destination": ("T1071",),
     "archive_lookback": ("T1071",),
+    # 1.58
+    "service_interactive": ("T1078",),
+    "account_first_admin": ("T1078", "T1098"),      # rights used, or given by a group change
+    "mass_file_access": ("T1039",),
+    "dns_volume": ("T1071.004",),
+    "outbound_volume": ("T1048",),
     # ids_alert_passed: by signature, see IDS_RULES
+    # wazuh_alert (1.59): none, Wazuh's own rule says which (shown with the incident)
 }
 
 # (pattern on the signature, technique). Every match counts; order is display order.
@@ -106,6 +122,17 @@ def techniques_for(detector: str, entity: str = "", tags: list | None = None) ->
     else:
         ids = list(DETECTOR_TECHNIQUES.get(detector, ()))
     return [_info(t) for t in dict.fromkeys(ids)]
+
+
+def incident_techniques(inc: dict) -> list[dict]:
+    """The techniques of one stored or found incident. Failed and successful logins from an internal
+    address that do not look like a guessed password (security/logins.py) are not evidence of one."""
+    from glogarch.security.detectors import rule_tags
+    from glogarch.security.logins import NOT_A_GUESS
+    m = inc.get("metrics") or {}
+    if m.get("login_kind") in NOT_A_GUESS and not inc.get("external"):
+        return []
+    return techniques_for(str(inc.get("detector") or ""), str(inc.get("entity") or ""), rule_tags(m))
 
 
 def detector_technique_ids(detector: str) -> list[str]:

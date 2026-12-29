@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from glogarch.core.config import IpamConfig
 from glogarch.core.config_writer import reconcile_secret, update_config
 from glogarch.integrations import ipam as I
+from glogarch.integrations import ipam_assets as IA
 from glogarch.utils.logging import get_logger
 from glogarch.web.routes.api import _audit, _config_path, _db, _mask, _settings
 
@@ -33,7 +34,7 @@ def _public(cfg: IpamConfig) -> dict:
 def _status(db) -> dict:
     st, _ = db.ipam_get("status")
     subs, _ = db.ipam_get("subnets")
-    return {**(st or {}), "subnets": len(subs or [])}
+    return {**(st or {}), "subnets": len(subs or []), "assets": db.ipam_get("assets_status")[0]}
 
 
 @router.get("/ipam")
@@ -111,7 +112,7 @@ async def ipam_save(request: Request):
     if sched is not None:
         sched.apply_ipam_schedule()
     _audit(request, "ipam_settings_saved",
-           f"enabled={new.enabled} url={new.url} internal={new.use_internal} enrich={new.use_enrich} "
+           f"enabled={new.enabled} url={new.url} internal={new.use_internal} enrich={new.use_enrich} assets={new.use_assets} "
            f"chat={new.use_chat} external_llm={new.allow_external_llm}")
     return {"ok": True, "config": _public(new), "status": _status(_db(request))}
 
@@ -119,8 +120,18 @@ async def ipam_save(request: Request):
 @router.post("/ipam/refresh")
 async def ipam_refresh(request: Request):
     settings = _settings(request)
-    if not (I.ready(settings.ipam) and settings.ipam.use_internal):
-        return JSONResponse({"error": "Tick Connect to jt-ipam and Internal networks, then Save first"}, status_code=400)
-    st = await I.refresh_subnets(settings, _db(request))
-    _audit(request, "ipam_subnets_refreshed", f"count={st.get('count')} error={st.get('error', '')[:100]}")
-    return {"ok": not st.get("error"), "status": _status(_db(request))}
+    cfg, db = settings.ipam, _db(request)
+    if not (I.ready(cfg) and (cfg.use_internal or cfg.use_assets)):
+        return JSONResponse({"error": "Tick Connect to jt-ipam and Internal networks or Assets, then Save first"}, status_code=400)
+    errors = []
+    if cfg.use_internal:
+        st = await I.refresh_subnets(settings, db)
+        errors.append(st.get("error"))
+        _audit(request, "ipam_subnets_refreshed", f"count={st.get('count')} error={(st.get('error') or '')[:100]}")
+    if cfg.use_assets:
+        st = await IA.refresh_assets(settings, db)
+        parts = [st.get(k) or {} for k in ("devices", "agents")]
+        errors += [p.get("error") for p in parts]
+        _audit(request, "ipam_assets_refreshed", " ".join(
+            f"{k}={p.get('count')} error={(p.get('error') or '')[:80]}" for k, p in zip(("devices", "agents"), parts)))
+    return {"ok": not any(errors), "status": _status(db)}

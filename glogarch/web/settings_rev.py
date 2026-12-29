@@ -42,6 +42,7 @@ _MAPS = ("field_map", "sigma_field_map")
 FORMS: dict[str, tuple[str, tuple, tuple]] = {
     "ai": ("ai", (), ()),
     "ipam": ("ipam", (), ()),
+    "misp": ("misp", (), ()),
     "websearch": ("web_search", (), ()),
     "cve": ("cve_lookup", (), ()),
     "ops": ("ops", (), ()),
@@ -61,6 +62,7 @@ FORMS: dict[str, tuple[str, tuple, tuple]] = {
 LOADS: dict[str, tuple[str, ...]] = {
     "/api/ai/status": ("ai",),
     "/api/ipam": ("ipam",),
+    "/api/misp": ("misp",),
     "/api/web-search": ("websearch",),
     "/api/cve-lookup": ("cve",),
     "/api/ops": ("ops",),
@@ -79,6 +81,7 @@ LOADS: dict[str, tuple[str, ...]] = {
 SAVES: dict[str, str] = {
     "/api/ai/settings": "ai",
     "/api/ipam/config": "ipam",
+    "/api/misp/config": "misp",
     "/api/web-search/config": "websearch",
     "/api/cve-lookup/config": "cve",
     "/api/ops/settings": "ops",

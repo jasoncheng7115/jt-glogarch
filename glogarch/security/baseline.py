@@ -13,6 +13,10 @@ different (`metrics`), so a reader can judge it.
 * `impossible_travel`: two places too far apart for the time between the logins.
 * `new_destination`: an important server (asset list: critical or high) connecting to an
   external network it had not used.
+* `service_interactive` (1.58): an account of security.service_accounts logging in at a keyboard
+  or over remote desktop. No history: such an account is not meant to do it at all.
+* `account_first_admin` (1.58): an account using administrator rights without having used them
+  in the last ADMIN_MEMORY_DAYS days.
 
 All are off by default and say nothing until enough history exists: a detection that starts
 by reporting everything as new only teaches people to ignore it. What a run sees becomes
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import ipaddress
 import math
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from glogarch.security.engine import build_query, is_external, lucene_quote
@@ -55,7 +60,13 @@ MAX_DEST_KNOWN = 500         # the internet has no list of usual destinations
 MAX_SOURCES = 200
 SMALL_NET = 16               # addresses of a small network in the asset list are taken one by one
 
-KIND_LOGIN, KIND_HOST, KIND_GEO, KIND_DEST = "login", "host", "geo", "dest"
+# account_first_admin
+ADMIN_LEARN_DAYS = 14
+ADMIN_MEMORY_DAYS = 90
+ADMIN_GAP_DAYS = 7           # not watched for longer than this: learn again
+_BUILT_IN = re.compile(r"(system|local service|network service|anonymous logon|dwm-\d+|umfd-\d+)", re.I)
+
+KIND_LOGIN, KIND_HOST, KIND_GEO, KIND_DEST, KIND_ADMIN = "login", "host", "geo", "dest", "admin"
 _IMPORTANT = ("critical", "high")
 
 
@@ -345,10 +356,94 @@ def destinations(db, server: str, by_src: dict, now: datetime, *, fm, min_count:
     return out
 
 
+MAX_SERVICE_ACCOUNTS = 1000
+
+
+def normalize_accounts(values) -> list[str]:
+    """The stored form of security.service_accounts: one name per entry, no repeats (upper and
+    lower case are the same). Raises ValueError naming the first bad entry."""
+    out: dict[str, str] = {}
+    for v in values or []:
+        v = str(v).strip()
+        if not v:
+            continue
+        if len(v) > 200 or any(ord(c) < 32 for c in v):
+            raise ValueError(f"Not an account name: {v[:80]}")
+        if not v.replace("*", "").replace("?", "").strip():
+            raise ValueError(f"The name {v[:20]} would match every account")
+        out.setdefault(v.casefold(), v)
+        if len(out) > MAX_SERVICE_ACCOUNTS:
+            raise ValueError(f"At most {MAX_SERVICE_ACCOUNTS} service accounts")
+    return list(out.values())
+
+
+def service_match(patterns: list[str]):
+    """account -> is it one of security.service_accounts? `*` stands for any text, upper and lower
+    case are the same, and DOMAIN\\name or name@domain also matches by its name part."""
+    alts = [re.escape(p.strip()).replace(r"\*", ".*") for p in patterns or [] if p and p.strip()]
+    if not alts:
+        return lambda a: False
+    rx = re.compile("(?:" + "|".join(alts) + ")", re.I)
+
+    def match(acct: str) -> bool:
+        bare = acct.rsplit("\\", 1)[-1].split("@", 1)[0]
+        return bool(rx.fullmatch(acct) or rx.fullmatch(bare))
+    return match
+
+
+def _by_account(rows) -> dict[str, list[tuple[str, int]]]:
+    out: dict[str, list[tuple[str, int]]] = {}
+    for (acct, host), n in rows:
+        out.setdefault(acct, []).append((host, n))
+    return {a: sorted(v, key=lambda x: -x[1]) for a, v in out.items()}
+
+
+def service_logins(rows, *, fm, assets: list[dict], accounts: list[str], min_count: int = 1,
+                   exclude: str = "") -> list[dict]:
+    from glogarch.security.risk import match_asset
+    is_service, out = service_match(accounts), []
+    for acct, items in _by_account(rows).items():
+        total = sum(n for _, n in items)
+        if total < min_count or not is_service(acct):
+            continue
+        important = any((match_asset(h, assets) or {}).get("criticality") in _IMPORTANT for h, _ in items)
+        out.append(_finding("service_interactive", acct, fm.account, "high" if important else "medium",
+                            {"count": total, "login_hosts": [h for h, _ in items[:5]]}, None,
+                            build_query(f"({fm.q_interactive}) AND {fm.account}:{lucene_quote(acct)}", exclude)))
+    return out
+
+
+def first_admin(db, server: str, rows, now: datetime, *, fm, min_count: int = 1, exclude: str = "") -> list[dict]:
+    """Learning is per site, not per account: an account never seen here before is what this
+    detection is for. The row ("", "") says since when and until when the site was watched."""
+    by = {a: v for a, v in _by_account(rows).items() if not _BUILT_IN.fullmatch(a)}
+    known, _ = db.baseline_history(server, KIND_ADMIN, ["", *sorted(by)])
+    mark = known.pop(("", ""), None)
+    if mark is None or mark[1] < now - timedelta(days=ADMIN_GAP_DAYS):
+        db.reset_baseline(server, KIND_ADMIN, "", "", now)
+        return []
+    if mark[0] > now - timedelta(days=ADMIN_LEARN_DAYS):
+        return []
+    last: dict[str, datetime] = {}
+    for (a, _), seen in known.items():
+        last[a] = max(seen[1], last.get(a, datetime.min))
+    out = []
+    for acct, items in by.items():
+        total, before = sum(n for _, n in items), last.get(acct)
+        if total < min_count or before is not None and before >= now - timedelta(days=ADMIN_MEMORY_DAYS):
+            continue
+        m = {"count": total, "admin_hosts": [h for h, _ in items[:5]]}
+        if before is not None:
+            m["last_admin"] = _local(before).strftime("%Y-%m-%d %H:%M")
+        out.append(_finding("account_first_admin", acct, fm.admin_account, "medium", m, None,
+                            build_query(f"({fm.q_admin}) AND {fm.admin_account}:{lucene_quote(acct)}", exclude)))
+    return out
+
+
 # --- one run ----------------------------------------------------------------------
 
 def decide_and_record(db, server: str, groups: dict, t_from: datetime, now: datetime, *, fm,
-                      assets: list[dict], nets=None, exclude: str = "") -> list[dict]:
+                      assets: list[dict], nets=None, exclude: str = "", service_accounts=()) -> list[dict]:
     """`groups` = RunResult.groups: {detector: {"rows": [((values), count)], "min_count", "exclude"}}.
     Findings of every baseline detection that ran, then its rows become history."""
     out: list[dict] = []
@@ -380,4 +475,12 @@ def decide_and_record(db, server: str, groups: dict, t_from: datetime, now: date
         by_src = dest_rows(n["rows"], nets)
         out += destinations(db, server, by_src, now, fm=fm, min_count=n["min_count"], exclude=ex(n))
         db.record_baseline(server, KIND_DEST, [(s, net) for s, v in by_src.items() for net in v], now)
+    s = groups.get("service_interactive")
+    if s:
+        out += service_logins(s["rows"], fm=fm, assets=assets, accounts=list(service_accounts),
+                              min_count=s["min_count"], exclude=ex(s))
+    a = groups.get("account_first_admin")
+    if a:
+        out += first_admin(db, server, a["rows"], now, fm=fm, min_count=a["min_count"], exclude=ex(a))
+        db.record_baseline(server, KIND_ADMIN, [("", ""), *(k for k, _ in a["rows"])], now)
     return out

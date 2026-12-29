@@ -6,11 +6,12 @@ jt-ipam serves MCP as stateless streamable HTTP: one JSON-RPC POST per call, the
 `X-Auth-Token` (measured on jt-ipam 1.0.25: initialize -> serverInfo, tools/list -> 100 tools
 with a read-only key, tools/call -> one text content holding JSON, 0.2-1 s per call).
 
-Three uses, each with its own switch:
+Four uses, each with its own switch:
   * internal networks: jt-ipam's subnets (list_subnets, synced daily) count as internal, so an
     address in a company's own public range is not "external";
   * incident enrichment: get_ip_detail for the addresses of a run's findings (host, device,
     owner, customer, switch port...), cached, capped per run, never fatal;
+  * assets (1.59): devices and Wazuh agents beside the asset list, see ipam_assets.py;
   * AI chat tools: the read tools picked in the AI settings.
 
 Only tools in ALLOWED are ever called, whatever the key permits; a key whose tool list shows a
@@ -37,6 +38,7 @@ class IpamError(Exception):
 
 
 ENRICH_TOOLS = ("list_subnets", "get_ip_detail", "check_ip_exposure")
+ASSET_TOOLS = ("list_devices", "list_wazuh_agents")      # 1.59, integrations/ipam_assets.py
 # The recommended set for incident work (default): who an address is now and at the time, how
 # exposed it is, names and MACs to addresses, the internet-facing services, ARP/IP anomalies.
 # The optional ones overlap these (search_ip, switch_port_for_ip, get_subnet_detail, list_nat,
@@ -47,7 +49,7 @@ CHAT_DEFAULT = ("get_ip_detail", "investigate_ip", "get_ip_history", "check_ip_e
 CHAT_OPTIONAL = ("wazuh_missing_agents", "mac_history", "search_ip", "switch_port_for_ip", "list_subnets",
                  "get_subnet_detail", "list_nat", "recent_ip_changes", "list_arp", "list_fdb",
                  "list_dhcp_ranges", "list_devices", "get_device", "list_vms", "dns_resolve")
-ALLOWED = frozenset(ENRICH_TOOLS + CHAT_DEFAULT + CHAT_OPTIONAL)
+ALLOWED = frozenset(ENRICH_TOOLS + ASSET_TOOLS + CHAT_DEFAULT + CHAT_OPTIONAL)
 # Tools that change data. jt-ipam hides them for a read-only key; their annotations carry no
 # readOnlyHint (measured 1.0.25), so: jt-ipam's own MUTATING_TOOLS plus any name starting with a
 # change verb. impact_prepare_scenario only validates ("nothing saved") and is not one.
@@ -347,12 +349,13 @@ def llm_is_external(llm_cfg) -> bool:
 
 
 def strip_for_llm(settings, external_llm: bool, obj):
-    """jt-ipam data leaves for an LLM outside the private network only when allowed: drop every
-    'ipam' key from a dict/list tree when it may not."""
-    if not external_llm or getattr(settings.ipam, "allow_external_llm", False):
+    """What may not leave for an LLM outside the private network is dropped from a dict/list tree: every
+    'ipam' key unless allowed, and always the titles of MISP events (shared under sharing rules of their own)."""
+    if not external_llm:
         return obj
     if isinstance(obj, dict):
-        return {k: strip_for_llm(settings, external_llm, v) for k, v in obj.items() if k != "ipam"}
+        drop = {"misp_events"} if getattr(settings.ipam, "allow_external_llm", False) else {"misp_events", "ipam"}
+        return {k: strip_for_llm(settings, external_llm, v) for k, v in obj.items() if k not in drop}
     if isinstance(obj, list):
         return [strip_for_llm(settings, external_llm, v) for v in obj]
     return obj

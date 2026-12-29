@@ -14,9 +14,11 @@ from datetime import datetime, timedelta
 from glogarch.core.config import Settings
 from glogarch.core.database import ArchiveDB
 from glogarch.security.detectors import rule_title
+from glogarch.integrations.ipam_assets import inventory
 from glogarch.security.risk import match_asset, score_entities, split_nameless
 from glogarch.security.runner import parse_db_ts
-from glogarch.security.threat_intel import describe, matcher_for
+from glogarch.security.threat_intel import matcher_for
+from glogarch.security.vulns import host_vulns
 
 RISK_DAYS = 30          # the window of the score that is recorded and shown by default
 KEEP_ENTITIES = 500     # recorded per day, highest first
@@ -32,7 +34,7 @@ def current_risk(settings: Settings, db: ArchiveDB, now: datetime | None = None,
     now = now or datetime.utcnow()
     incs = db.security_incidents_since(now - timedelta(days=days), limit=20000)
     ranked = score_entities(split_nameless(incs)[0], db.list_security_assets(), db.latest_security_verdicts([i["id"] for i in incs]),
-                            limit=limit, ti=matcher_for(settings, db), now=now)
+                            limit=limit, ti=matcher_for(settings, db), now=now, vulns=host_vulns(settings, db))
     return ranked, incs
 
 
@@ -112,6 +114,28 @@ def timeline(incidents: list[dict], analyses: dict[int, list[dict]], cases: dict
     return out
 
 
+def _host(settings: Settings, db: ArchiveDB, name: str, inv, vulns,
+          ours: bool = False) -> dict | None:
+    """What jt-ipam and Wazuh know about a host: device type, agent, open vulnerabilities (1.59)."""
+    import ipaddress
+    try:
+        outside = ipaddress.ip_address(name).is_global and not ours
+        kind = "ip"
+    except ValueError:
+        kind, outside = "host", True
+    out = inv.describe(kind, name) if inv else {}
+    # an account name is no host and an attacker's address is not ours: "no agent" is said of a device jt-ipam
+    # knows, an asset, or an internal address
+    if out.get("agent") == "none" and outside and not out.get("device"):
+        out = {}
+    v = vulns.of(name) if vulns else None
+    if v:
+        server = settings.get_server(settings.security.server or None).name
+        out = {**out, "vulns": {**v, "since": (db.vuln_state(server) or {}).get("since", ""),
+                                "list": db.host_vuln_list(server, v["host"])}}
+    return out if any(out.values()) else None
+
+
 def entity_view(settings: Settings, db: ArchiveDB, value: str, now: datetime | None = None,
                 days: int = 90) -> dict:
     now = now or datetime.utcnow()
@@ -120,10 +144,12 @@ def entity_view(settings: Settings, db: ArchiveDB, value: str, now: datetime | N
     # the stored spelling (an account is matched whatever its letter case)
     name = incs[0]["entity"] if incs else value
     assets, ti = db.list_security_assets(), matcher_for(settings, db)
+    inv = inventory(settings, db)
+    vulns = host_vulns(settings, db, inv)
     ids = [i["id"] for i in incs]
     recent = [i for i in incs if (parse_db_ts(i.get("last_seen")) or datetime.min) >= now - timedelta(days=RISK_DAYS)]
     scored = score_entities([{**i, "entity": name} for i in recent], assets, db.latest_security_verdicts(ids),
-                            limit=1, ti=ti, now=now, closed_only=True)
+                            limit=1, ti=ti, now=now, closed_only=True, vulns=vulns)
     row = scored[0] if scored else None
     from_sources, accounts = db.entity_logins(value)
     cases = db.cases_for_incidents(ids)
@@ -151,8 +177,9 @@ def entity_view(settings: Settings, db: ArchiveDB, value: str, now: datetime | N
         "external": incs[0].get("external") if incs else None,
         "max_severity": row["max_severity"] if row else None,
         "asset": {k: asset.get(k) for k in ("id", "kind", "value", "name", "criticality", "owner", "notes")} if asset else None,
-        "threat_intel": describe(ti.match(name)) if ti else [],
+        "threat_intel": ti.describe(name) if ti else [],
         "ipam": m.get("ipam"), "person": person,
+        "host": _host(settings, db, name, inv, vulns, ours=bool(asset)),
         "login_sources": from_sources, "login_accounts": accounts,
         "events": events[:MAX_EVENTS], "events_total": len(events),
         "recent": incs,          # for the caller's Graylog link; not part of the answer

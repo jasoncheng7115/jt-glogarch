@@ -65,7 +65,7 @@ def start_values(settings, db, text: str, by: str) -> R.LookBack:
 def start_feeds(settings, db, by: str, wait: bool = False) -> R.LookBack:
     from glogarch.security.threat_intel import matcher_for
     m = matcher_for(settings, db)
-    if m is None or not (m.ips or m.nets):
+    if not m:
         raise NotReady("No threat-intelligence list is enabled and downloaded")
     return start(settings, db, R.LookBack("feeds", R.Wanted(matcher=m), by=by), wait=wait)
 
@@ -73,7 +73,7 @@ def start_feeds(settings, db, by: str, wait: bool = False) -> R.LookBack:
 def _work(settings, db, lb: R.LookBack) -> None:
     try:
         fm = FieldMap.from_config(settings.security.field_map)
-        res = R.run(lb, index_of(settings), db.list_archives_for_search(), src_fields=(fm.net_src, *fm.peer),
+        res = R.run(lb, index_of(settings), db.list_archives_for_search(), src_fields=(fm.net_src, *fm.peer, fm.dns_client),
                     account_fields=(fm.account,), yield_cb=_give_way)
         lb.result = res
         if lb.mode == "feeds" and not res["cancelled"]:
@@ -113,6 +113,15 @@ def hosts_to_report(res: dict, reported: dict[str, str], internal) -> tuple[list
     return [{"host": h, **d} for h, d in ranked], seen
 
 
+def _query(fm, host: str, listed: list[str], kinds: dict[str, str]) -> str:
+    """The search in Graylog behind one finding."""
+    ips = [f'"{x}"' for x in listed if kinds.get(x) == "ip"][:5]
+    where = [f"{fm.net_dst}:({' OR '.join(ips)})"] if ips else []
+    if any(kinds.get(x) == "domain" for x in listed):
+        where.append(f"_exists_:{fm.dns_name}")
+    return f'{fm.net_src}:"{host}"' + (f" AND ({' OR '.join(where)})" if len(where) > 1 else "".join(f" AND {w}" for w in where))
+
+
 async def _report(settings, db, server: str, res: dict, before: dict) -> tuple[dict, int]:
     from glogarch.security.engine import is_external
     from glogarch.security.runner import _ipam_nets, notify_decision
@@ -121,11 +130,12 @@ async def _report(settings, db, server: str, res: dict, before: dict) -> tuple[d
     nets = _ipam_nets(settings, db)
     hosts, seen = hosts_to_report(res, before, lambda v: is_external(v, nets) is False)
     fm = FieldMap.from_config(cfg.field_map)
+    kinds = {v["value"]: v["kind"] for v in res["values"]}
     findings = [{"detector": DETECTOR, "entity": h["host"], "entity_field": fm.net_src, "external": False,
                  "severity": "high" if h["allowed"] else "medium",
                  "metrics": {"count": h["count"], "allowed_contacts": h["allowed"], "listed": h["listed"][:5],
                              "listed_total": len(h["listed"]), "last_contact": h["last"]},
-                 "query": f'{fm.net_src}:"{h["host"]}" AND {fm.net_dst}:(' + " OR ".join(f'"{x}"' for x in h["listed"][:5]) + ")"}
+                 "query": _query(fm, h["host"], h["listed"], kinds)}
                 for h in hosts[:MAX_HOSTS]]
     if len(hosts) > MAX_HOSTS:
         log.warning("More hosts contacted listed addresses than are reported at once", hosts=len(hosts), reported=MAX_HOSTS)

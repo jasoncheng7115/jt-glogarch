@@ -558,6 +558,10 @@
 
 /* Save / Test inside the card they act on, under a hairline */
 .card-actions { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* a long result beside the buttons takes the rest of the row, or the row below: labels never break */
+.u106, .u109 { flex-wrap: wrap; }
+.u106 > button, .u109 > button { flex: none; white-space: nowrap; }
+.u106 > span[id$="-result"] { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 
 /* jt-ipam connection card */
 .ipam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
@@ -2332,6 +2336,11 @@ td.al-loading { text-align: center; padding: 34px 12px; color: var(--text-muted)
 .sec-tag-int { opacity: 0.8; }
 .sec-entity { min-width: 145px; }
 .sec-entity code { word-break: normal; overflow-wrap: anywhere; }
+.sec-login-note { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 8px; background: var(--hover-bg);
+    overflow-wrap: anywhere; line-height: 1.5; font-size: 0.875rem; }
+.sec-login-note svg { flex: none; margin-top: 3px; color: var(--text-muted); }
+.sec-inc-table tr.sec-has-note > td { border-bottom: 0; }
+.sec-inc-table tr.sec-note-row > td { padding-top: 0; }
 .sec-ctx-box { margin-top: 4px; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .sec-ctx .sep { margin: 0 5px; color: var(--text-muted); }
 .sec-ctx-v { white-space: nowrap; }
@@ -2632,6 +2641,17 @@ a.sec-attack:hover { color: var(--accent); border-color: var(--accent); }
 .asset-crit-high { color: var(--warning); }
 .asset-crit-medium { color: var(--accent); }
 .asset-crit-low { color: var(--text-muted); }
+.agent-chip { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 0.8em; border: 1px solid currentColor; white-space: nowrap; }
+.agent-ok { color: var(--success-text); }
+.agent-bad { color: var(--danger-text); }
+.agent-none { color: var(--text-muted); }
+.asset-sugg { max-height: 420px; overflow-y: auto; }
+.asset-sugg thead th { position: sticky; top: 0; background: var(--card-bg); }
+.asset-sugg-bar { margin: 8px 0 12px; }
+.asset-sugg-more { margin-top: 8px; }
+.agent-of { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.blind-dev { padding: 2px 0; }
+details > .blind-dev { padding-left: 14px; }
 .asset-tag { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; padding: 0 6px; border-radius: 4px; font-size: 0.75em; border: 1px solid currentColor; white-space: nowrap; }
 .risk-score-cell { min-width: 220px; }
 .risk-score-cell summary { cursor: pointer; display: flex; align-items: center; gap: 8px; list-style: none; }
@@ -3416,8 +3436,8 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 /* a panel opened from the status card drops down into place, so it visibly unfolds */
 @keyframes sec-drop { from { opacity: 0; transform: translateY(-14px); clip-path: inset(0 0 100% 0); }
                       to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
-#sec-settings:not(.hidden), #sec-coverage:not(.hidden), #sec-blind:not(.hidden), #sec-attack:not(.hidden) { animation: sec-drop 0.32s cubic-bezier(.2, .7, .2, 1); transform-origin: top; }
-@media (prefers-reduced-motion: reduce) { #sec-settings, #sec-coverage, #sec-blind, #sec-attack { animation: none !important; } }
+#sec-settings:not(.hidden), #sec-coverage:not(.hidden), #sec-blind:not(.hidden), #sec-upkeep:not(.hidden), #sec-attack:not(.hidden) { animation: sec-drop 0.32s cubic-bezier(.2, .7, .2, 1); transform-origin: top; }
+@media (prefers-reduced-motion: reduce) { #sec-settings, #sec-coverage, #sec-blind, #sec-upkeep, #sec-attack { animation: none !important; } }
 /* Security settings, grouped, field titles on one line */
 .sec-set { display: flex; flex-direction: column; margin-top: 6px; }
 .sec-set-g { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; border-top: 1px solid var(--line); }
@@ -3679,6 +3699,14 @@ td .fp-verify { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 .ops-act { text-align: right; white-space: nowrap; width: 1%; }
 .ops-sources { min-width: 220px; }
 .ops-table { width: 100%; }
+.ops-sel { width: 1%; white-space: nowrap; padding-right: 2px; }
+.ops-sel input { display: block; margin: 2px 0 0; }
+.ops-pickbar { margin: 0 0 10px; }
+.ops-pin-ask { display: block; text-align: left; }
+.ops-pin-list { margin: 8px 0; padding-left: 20px; }
+.ops-pin-note { display: block; margin-top: 6px; }
+.ops-kind { min-width: 150px; }
+.ops-pin-list li { overflow-wrap: anywhere; }
 #ops-body p + .table-wrap { margin-top: 10px; }
 /* a number column lines up on its last digit, header included, in every table */
 table th.num, table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -4137,3 +4165,16 @@ td .tgl-switch + .rule-mode { display: flex; }
 .retro-smps { margin-top: 8px; }
 .retro-smp { font-family: monospace; font-size: 0.85em; word-break: break-all; padding: 3px 0; border-top: 1px solid var(--border); }
 @media (max-width: 900px) { .blind-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* rule upkeep (1.60) */
+.upk-sum { margin: 4px 0 10px; }
+.upk-fs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.upk-f { padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); font-size: 0.88em; cursor: pointer; }
+.upk-f:hover, .upk-f.is-on { border-color: var(--accent); }
+.upk-f.is-on { box-shadow: inset 0 0 0 1px var(--accent); }
+.upk-f b { font-variant-numeric: tabular-nums; }
+.upk-st { color: var(--text-muted); font-size: 0.88em; }
+.upk-st-on { color: var(--success); }
+.upk-st-obs { color: var(--warning); }
+.upk-a { display: inline-block; margin: 1px 6px 1px 0; padding: 0 9px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.8em; line-height: 1.6; white-space: nowrap; color: var(--warning); cursor: help; }
+.upk-a-error { color: var(--danger-text); }
+.upk-a-decide, .upk-a-quiet { color: var(--text-muted); }

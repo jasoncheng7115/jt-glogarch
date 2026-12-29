@@ -27,7 +27,7 @@ BAD=$(grep -rnE "(^|[^0-9.])v?${VER//./\\.}([^0-9]|$)" \
     --include='*.js' \
     --include='*.css' \
     --include='*.toml' \
-    --exclude-dir=zap --exclude-dir=.playwright --exclude-dir=.git \
+    --exclude-dir=zap --exclude-dir=zap-report --exclude-dir=.playwright --exclude-dir=.git \
     --exclude-dir=contrib \
     . 2>/dev/null \
     | grep -v 'glogarch/__init__.py' \

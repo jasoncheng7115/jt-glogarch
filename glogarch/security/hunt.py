@@ -6,7 +6,8 @@ A detection needs a threshold; the first login of a new account or a program tha
 Three stages:
 
 1. LOOKS, fixed searches written here: the RAREST accounts, login sources, programs, event actions and IDS
-   signatures of the last 24 hours, kept when the 7 days before them do not have them, and addresses that
+   signatures of the last 24 hours, the most queried DNS names and the accounts that changed settings or sent
+   mail (1.60), kept when the 7 days before them do not have them, and addresses that
    failed on several accounts without reaching a detection's threshold. What an open incident already names is
    left out. No LLM. Nothing left = the hunt ends here.
 2. The model follows up on those leads with the same fixed menu as an incident investigation
@@ -40,6 +41,7 @@ HOURS = 24
 BEFORE_DAYS = 7
 MIN_BEFORE_DAYS = 2             # days with events before the 24 hours; with fewer everything would be new
 RARE_N = 50                     # rarest values read per look
+TOP_N = 150                     # most queried DNS names read: a new one that matters is asked for often
 PER_LOOK = 8                    # leads kept per look
 SPREAD_MIN = 3                  # accounts one address failed on
 ROUNDS = 3
@@ -56,6 +58,7 @@ class Look:
     about: str                  # for the model
     query: str
     field: str
+    top: bool = False           # the most frequent values instead of the rarest
 
 
 def looks(fm: FieldMap) -> list[Look]:
@@ -71,7 +74,23 @@ def looks(fm: FieldMap) -> list[Look]:
         Look("actions", "kind of event action, not seen in the 7 days before", "_exists_:event_action", "event_action"),
         Look("signatures", "IDS signature, not seen in the 7 days before",
              f"_exists_:{fm.ids_signature}", fm.ids_signature),
+        # the rarest DNS names are different ones every day; one a program here depends on is asked for often
+        Look("dns_names", "DNS name asked for often, not asked for in the 7 days before",
+             f"({fm.q_dns}) AND _exists_:{fm.dns_name}", fm.dns_name, top=True),
+        Look("settings", "account that changed settings or accounts, not seen doing so in the 7 days before",
+             f"{fm.category}:(configuration OR iam)", fm.account),
+        Look("mail_senders", "account that signed in to send mail, not seen doing so in the 7 days before",
+             "vendor_mail_authenticated:true", fm.account),
     ]
+
+
+# leads that are neither an address nor an account nor a host: only `seen_with` can look them up
+NAMED = ("programs", "actions", "signatures", "dns_names")
+
+
+def _worth(lk: Look, v: str) -> bool:
+    """A reverse lookup or a bare host name says nothing about where a program connects to."""
+    return lk.id != "dns_names" or ("." in v.strip(".") and not v.rstrip(".").lower().endswith(".arpa"))
 
 
 def _iso(d: datetime) -> str:
@@ -100,10 +119,11 @@ class Collector:
 
     async def _new(self, lk: Look) -> tuple[list[dict], str]:
         """(values of the last 24 hours the days before do not have, a note)"""
-        rows = await self._agg(lk.query, {"field": lk.field, "limit": RARE_N},
-                               [{"function": "count", "sort": "asc"}, {"function": "max", "field": "timestamp"}],
+        n = TOP_N if lk.top else RARE_N
+        rows = await self._agg(lk.query, {"field": lk.field, "limit": n},
+                               [{"function": "count", "sort": "desc" if lk.top else "asc"}, {"function": "max", "field": "timestamp"}],
                                self.start, self.now)
-        vals = {str(r[0]): r for r in rows if len(str(r[0])) <= 200}
+        vals = {str(r[0]): r for r in rows if len(str(r[0])) <= 200 and _worth(lk, str(r[0]))}
         if not vals:
             return [], ""
         before = self.start - timedelta(days=BEFORE_DAYS)
@@ -112,7 +132,7 @@ class Collector:
         if sum(1 for d in days if d[1]) < MIN_BEFORE_DAYS:
             return [], "Not enough earlier logs to compare with"
         ors = " OR ".join(lucene_quote(v) for v in vals)
-        old = await self._agg(f"({lk.query}) AND {lk.field}:({ors})", {"field": lk.field, "limit": RARE_N},
+        old = await self._agg(f"({lk.query}) AND {lk.field}:({ors})", {"field": lk.field, "limit": n},
                               [{"function": "count"}], before, self.start)
         # an analysed field groups by its lower-case form in both answers, so compare without case
         seen = {str(r[0]).lower() for r in old}
@@ -166,14 +186,14 @@ class Runner(inv.Runner):
         out = {k: (kinds, d.replace("BEFORE the incident", "BEFORE these 24 hours"))
                for k, (kinds, d) in super().menu().items() if k != "activity_after"}
         if self.fields:
-            out["seen_with"] = (("name",), "ONLY for a program, event action or IDS signature of the leads: how often, "
+            out["seen_with"] = (("name",), "ONLY for a program, event action, IDS signature or DNS name of the leads: how often, "
                                            "on which hosts, with which accounts and addresses, and its newest messages")
         return out
 
     async def _a_seen_with(self, v, rng):
         fld = self.fields.get(v.lower())
         if fld is None:
-            raise ValueError("Only for a program, event action or IDS signature of the leads")
+            raise ValueError("Only for a program, event action, IDS signature or DNS name of the leads")
         fm, q = self.fm, f"{fld}:{lucene_quote(v)}"
         res: dict = {"events": await self._n(q, rng)}
         for name, f in (("hosts", fm.host), ("accounts", fm.account), ("sources", fm.peer[0]),
@@ -388,7 +408,7 @@ async def _follow(settings, db, cfg, ctx, now, col, res, row, ask, limits, lang,
     language = LANG_NAMES.get(lang, LANG_NAMES["en"])
     ip_ok = ipam.ready(settings.ipam) and settings.ipam.use_enrich and \
         (not external or settings.ipam.allow_external_llm)
-    fields = {lk.id: lk.field for lk in looks(col.fm) if lk.id in ("programs", "actions", "signatures")}
+    fields = {lk.id: lk.field for lk in looks(col.fm) if lk.id in NAMED}
     runner = Runner({"id": 0, "server": row["server"]}, ctx, (col.start, now), ipam_ok=ip_ok, now=now,
                     fields={r["value"].lower(): fields[r["look"]] for r in res["leads"] if r["look"] in fields})
     got = await inv.investigate(

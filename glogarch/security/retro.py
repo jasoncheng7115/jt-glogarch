@@ -7,7 +7,9 @@ messages by then. The archives still have them. Two questions, one procedure:
 
 * `values`: does anything in the archives mention these?
 * `feeds`: did an address of this site contact one that is on the enabled threat-intelligence lists now?
-  Only destinations count here: listed addresses knocking from outside are ordinary Internet noise.
+  Only destinations count here: listed addresses knocking from outside are ordinary Internet noise. The
+  domains and file hashes a MISP lists (1.61) are looked for in the fields that hold a queried or visited
+  name and a file hash.
 
 The index (`archive/ioc_index.py`) names the archives; those are then read, within a time and file limit,
 for what the index does not keep: when, how often, which internal addresses and accounts, allowed or
@@ -43,6 +45,7 @@ KEEP_COUNTERS = 2000         # distinct sources counted per value
 _SRC = ("source_ip", "src_ip", "srcip", "sourceip", "src", "client_ip", "clientip", "source_address")
 _ACCOUNT = ("user_name", "username", "user", "account", "srcuser")
 _ACTION = ("event_action", "action", "vendor_event_action", "event_outcome", "event_status", "flow_status")
+_OURS = re.compile(r"(?:^|_)(?:src|source|client|sender|local)(?:_|$|host|name)", re.I)    # a name of the asking side
 _BLOCKED = re.compile(r"\b(?:den(?:y|ied)|block(?:ed)?|drop(?:ped)?|reject(?:ed)?|refused?|prevent(?:ed)?|quarantined?)\b", re.I)
 _ALLOWED = re.compile(r"\b(?:allow(?:ed)?|accept(?:ed)?|pass(?:ed)?|permit(?:ted)?|success(?:ful)?|close|start|built)\b", re.I)
 
@@ -115,10 +118,10 @@ class _Finder:
 
     def __init__(self, w: Wanted):
         self.w = w
-        self.tokens = {X.token(k): k for k in w.names}
+        self.tokens = {X.token(k): k for k in (w.matcher.names if w.matcher else w.names)}
         self.nets4 = [(int(n.network_address), int(n.broadcast_address)) for n in w.nets if n.version == 4]
         self.nets6 = [n for n in w.nets if n.version == 6]
-        self.kinds = ("4d", "6") if w.matcher else ("4", "6", "t")
+        self.kinds = ("4d", "6", "t") if w.matcher else ("4", "6", "t")
         if w.matcher:
             m = w.matcher
             self.listed4 = {int(ipaddress.ip_address(a)) for a in m.ips if ":" not in a}
@@ -149,6 +152,9 @@ class _Finder:
                     out.add(str(a))
         if self.tokens and blobs.get("t"):
             arr = X.unpack_tokens(blobs["t"])
+            if len(self.tokens) * 16 > len(arr):        # a list of many names: one pass over the archive's
+                out.update(self.tokens[h] for h in arr if h in self.tokens)
+                return out
             for h, name in self.tokens.items():
                 i = bisect_left(arr, h)
                 if i < len(arr) and arr[i] == h:
@@ -213,12 +219,16 @@ def _mentions(msg: dict, roles: dict[str, str], values: set[str], names: dict[st
         role = roles.get(k)
         if role is None:
             role = roles[k] = X.role_of(k)
-        if role == "skip" or (dst_only and role != "dst"):
+        if role == "skip":
+            continue
+        if dst_only and role != "dst" and not (names and (role == "hash" or role == "host" and not _OURS.search(k))):
             continue
         for s in v if isinstance(v, list) else (v,):
             if not isinstance(s, str) or not s:
                 continue
             if s in values:
+                if dst_only and role != "dst" and s not in names:
+                    continue                # a listed address counts as a destination only
                 if s not in names or names[s] == "domain" or role != "text":
                     out.add(s)
                 continue
@@ -226,7 +236,7 @@ def _mentions(msg: dict, roles: dict[str, str], values: set[str], names: dict[st
                 out.update(x for x in X._V4_TEXT.findall(s) if x in values)
             elif ":" in s and len(s) <= 45 and (b := X.v6(s)):
                 a = str(ipaddress.IPv6Address(b))
-                if a in values:
+                if a in values and (role == "dst" or not dst_only):
                     out.add(a)
             elif names:
                 if role in ("host", "dst"):
@@ -298,7 +308,8 @@ def run(lb: LookBack, index: X.ArchiveIndex, archives: list, *, src_fields=(), a
     for v, ids in found.items():
         for i in ids:
             of.setdefault(i, set()).add(v)
-    names, dst_only = lb.wanted.names, lb.wanted.matcher is not None
+    dst_only = lb.wanted.matcher is not None
+    names = {v: k for v in found if (k := lb.wanted.matcher.names.get(v))} if dst_only else lb.wanted.names
     detail = {v: _Detail(v, names.get(v, "ip")) for v in found}
     srcs = tuple(dict.fromkeys((*src_fields, *_SRC)))
     accs = tuple(dict.fromkeys((*account_fields, *_ACCOUNT)))
@@ -343,7 +354,7 @@ def run(lb: LookBack, index: X.ArchiveIndex, archives: list, *, src_fields=(), a
     absent = [] if dst_only else sorted((set(names) | {str(ipaddress.IPv4Address(n)) for n in lb.wanted.v4}
                                          | {str(ipaddress.IPv6Address(b)) for b in lb.wanted.v6}) - hit)
     spans = [rows[i] for i in covered]
-    return {"mode": lb.mode, "values": out, "absent": absent, "found": seen_values, "asked": len(names) + len(lb.wanted.v4) + len(lb.wanted.v6)
+    return {"mode": lb.mode, "values": out, "absent": absent, "found": seen_values, "asked": len(lb.wanted.names) + len(lb.wanted.v4) + len(lb.wanted.v6)
             + len(lb.wanted.nets), "archives": len(rows), "covered": len(covered),
             "incomplete": sum(bool(have[i]["incomplete"]) for i in covered),
             "to_read": len(order), "read": len(read), "failed": failed,

@@ -1107,6 +1107,7 @@
                     <button class="btn-secondary btn-sm" data-act="secToggleSettings" data-i18n="sec_btn_settings" data-icon="settings">Settings</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleCoverage" data-i18n="sec_btn_coverage" data-icon="eye">Coverage</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleBlind" data-i18n="sec_btn_blind" data-icon="eye_closed">Blind spots</button>
+                    <button class="btn-secondary btn-sm" data-act="secToggleUpkeep" data-i18n="sec_btn_upkeep" data-icon="task">Rule upkeep</button>
                     <button class="btn-secondary btn-sm" data-act="secToggleAttack" data-i18n="sec_btn_attack" data-icon="shield">ATT&amp;CK</button>
                     <button class="btn-primary btn-sm" id="sec-run-btn" data-act="secRunNow" data-i18n="sec_btn_run" data-icon="refresh">Run now</button>
                 </div>
@@ -1118,6 +1119,7 @@
         <div class="card mb15 hidden" id="sec-settings"></div>
         <div class="card mb15 hidden" id="sec-coverage"></div>
         <div class="card mb15 hidden" id="sec-blind"></div>
+        <div class="card mb15 hidden" id="sec-upkeep"></div>
         <div class="card mb15 hidden" id="sec-attack"></div>
 
         <div id="sec-ai-modal" class="modal-overlay u066">
@@ -1299,7 +1301,7 @@
                     </select>
                     <span class="u028" id="sec-r-total"></span>
                 </div>
-                <p class="text-muted fs-085" data-i18n="risk_help">Entities behind the open incidents, ranked. Each incident adds its severity weight (low 1, medium 3, high 8), times 1.5 for an external source, times the asset's criticality (medium 1.5, high 2, critical 3) and times the AI verdict (malicious 1.5, benign 0.3). What was last seen a while ago counts less (half after 7 days), a closed incident counts 0.3. Click a score to see how it was counted, a name to see everything recorded about it.</p>
+                <p class="text-muted fs-085" data-i18n="risk_help">Entities behind the open incidents, ranked. Each incident adds its severity weight (low 1, medium 3, high 8), times 1.5 for an external source, times the asset's criticality (medium 1.5, high 2, critical 3) and times the AI verdict (malicious 1.5, benign 0.3). A host reachable from the internet according to jt-ipam counts 1.3 times, one with open critical vulnerabilities 1.3 times (high 1.15), when those are switched on. What was last seen a while ago counts less (half after 7 days), a closed incident counts 0.3. Click a score to see how it was counted, a name to see everything recorded about it.</p>
                 <p class="text-muted fs-085 risk-sig" id="sec-r-sig" hidden></p>
                 <div class="table-wrap">
                 <table class="sec-table">
@@ -1321,7 +1323,8 @@
                 <div class="filters sec-filters">
                     <h3 class="risk-h" data-i18n="asset_title">Assets</h3>
                     <span class="u028" id="sec-a-total"></span>
-                    <button class="btn-secondary btn-sm sec-c-new" data-act="assetImportForm" data-i18n="asset_btn_import" data-icon="upload">Import</button>
+                    <button class="btn-secondary btn-sm sec-c-new hidden" id="sec-a-suggest" data-act="assetSuggest"></button>
+                    <button class="btn-secondary btn-sm" id="sec-a-import" data-act="assetImportForm" data-i18n="asset_btn_import" data-icon="upload">Import</button>
                     <button class="btn-primary btn-sm" data-act="assetForm" data-i18n="asset_btn_new" data-icon="plus">New asset</button>
                 </div>
                 <p class="text-muted fs-085" data-i18n="asset_help">What matters at this site. An incident whose source or subject is an asset (an address, a network it belongs to, a host or an account) is marked with it, scores higher by its criticality, and the AI analysis is told about it.</p>
@@ -1334,6 +1337,7 @@
                         <th data-i18n="asset_th_name">Name</th>
                         <th data-i18n="asset_th_crit">Criticality</th>
                         <th data-i18n="asset_th_owner">Owner</th>
+                        <th class="hidden" id="sec-a-known" data-i18n="asset_th_known">jt-ipam / Wazuh</th>
                         <th></th>
                     </tr></thead>
                     <tbody id="sec-a-tbody"></tbody>
@@ -1975,6 +1979,21 @@
             </div>
         </div>
 
+        <!-- MISP connection (1.61) -->
+        <div class="section">
+            <h2 data-i18n="misp_title" data-icon="warning">MISP Connection</h2>
+            <div class="text-muted fs-085 mb8" data-i18n="misp_desc"></div>
+            <div class="form-card">
+                <div id="settings-misp-form"></div>
+                <div class="u106 card-actions">
+                    <button class="btn-primary" data-act="saveMispConfig" data-i18n="btn_save" data-icon="check">Save</button>
+                    <button class="btn-secondary" data-act="testMispConfig" data-i18n="btn_test" data-icon="play">Test</button>
+                    <button class="btn-secondary" data-act="refreshMisp" data-i18n="misp_refresh" data-icon="refresh">Sync now</button>
+                    <span id="settings-misp-result"></span>
+                </div>
+            </div>
+        </div>
+
         <!-- Web search through mcp_searxng (1.40) -->
         <div class="section">
             <h2 data-i18n="ws_title" data-icon="globe">Web Search (mcp_searxng)</h2>
@@ -2079,6 +2098,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/hunt.js?v={{ version }}"></script>
     <script src="/static/js/block.js?v={{ version }}"></script>
     <script src="/static/js/blind.js?v={{ version }}"></script>
+    <script src="/static/js/upkeep.js?v={{ version }}"></script>
     <script src="/static/js/retro.js?v={{ version }}"></script>
     <script src="/static/js/fieldmap.js?v={{ version }}"></script>
     <script src="/static/js/identity.js?v={{ version }}"></script>

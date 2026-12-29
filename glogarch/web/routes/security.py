@@ -13,12 +13,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from glogarch.core.config import SecurityConfig
-from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, techniques_for
-from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span, rule_tags, rule_title
+from glogarch.integrations.ipam_assets import inventory, suggestions
+from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, incident_techniques, techniques_for
+from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span, rule_title
 from glogarch.security import blocking, investigate as inv
 from glogarch.security.entity import current_risk, entity_view, trends
 from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, split_nameless
-from glogarch.security.threat_intel import FEEDS, describe, matcher_for
+from glogarch.security.threat_intel import FEEDS, matcher_for
 from glogarch.security.runner import parse_db_ts
 from glogarch.security.coverage import detector_rows as _detector_rows, recent_coverage
 from glogarch.utils.logging import get_logger
@@ -122,7 +123,7 @@ def _with_link(request: Request, inc: dict) -> dict:
                                              inc.get("query", ""), inc.get("first_seen"),
                                              inc.get("last_seen"), inc.get("detector", ""), inc.get("metrics"))
     m = inc.get("metrics") or {}
-    inc["attack"] = techniques_for(inc.get("detector", ""), inc.get("entity", ""), rule_tags(m))
+    inc["attack"] = incident_techniques(inc)
     title = rule_title(str(inc.get("detector", "")), m)
     if title:
         inc["detector_title"] = title
@@ -174,7 +175,7 @@ def list_incidents(request: Request, status: str = "", severity: str = "", detec
     assets = db.list_security_assets()
     ti = matcher_for(_settings(request), db)
     for r in rows:
-        r["threat_intel"] = describe(ti.match(r["entity"])) if ti else []
+        r["threat_intel"] = ti.describe(r["entity"]) if ti else []
         a = match_asset(r["entity"], assets)
         r["asset"] = {k: a[k] for k in ("id", "name", "criticality", "value", "kind")} if a else None
         r["ai"] = verdicts.get(r["id"])
@@ -213,7 +214,7 @@ def _export_rows(request: Request, status: str, severity: str, detector: str, q:
         out.append([r["id"], r["severity"], title, r["entity"], r["entity_field"],
                     {1: "yes", 0: "no"}.get(r.get("external"), ""), r["first_seen"], r["last_seen"], r["runs"],
                     r["peak_count"], r["status"], r.get("status_by") or "",
-                    " ".join(t["id"] for t in techniques_for(r["detector"], r["entity"], rule_tags(m))),
+                    " ".join(t["id"] for t in incident_techniques(r)),
                     (verdicts.get(r["id"]) or {}).get("verdict") or "",
                     " ".join(f"#{c['id']}" for c in cases.get(r["id"], [])), r["query"]])
     return out
@@ -531,7 +532,7 @@ def summary(request: Request, days: int = 14):
         d["count"] += 1
         if rule_title(key, m):
             d["title"] = rule_title(key, m)
-        for te in techniques_for(key, i.get("entity", ""), rule_tags(m)):
+        for te in incident_techniques(i):
             t = tech_count.setdefault(te["id"], {**te, "count": 0})
             t["count"] += 1
     counts = db.open_security_counts()
@@ -954,7 +955,23 @@ def _asset_input(body: dict) -> tuple[dict, str | None]:
 
 @router.get("/security/assets")
 def list_assets(request: Request):
-    return {"assets": _db(request).list_security_assets()}
+    db = _db(request)
+    assets, known = db.list_security_assets(), inventory(_settings(request), db)
+    if known is None:
+        return {"assets": assets}
+    # what jt-ipam knows about each (1.59): device type and Wazuh agent
+    return {"assets": [{**a, "known": known.describe(a["kind"], a["value"])} for a in assets],
+            "ipam": True, "suggested": len(suggestions(known, assets))}
+
+
+@router.get("/security/assets/suggestions")
+def asset_suggestions(request: Request):
+    """Devices of jt-ipam that the asset list does not name. Nothing is added here."""
+    db = _db(request)
+    known = inventory(_settings(request), db)
+    if known is None:
+        return JSONResponse({"error": "No jt-ipam device list yet: tick Assets in the jt-ipam settings"}, status_code=400)
+    return {"items": suggestions(known, db.list_security_assets())}
 
 
 @router.post("/security/assets")
@@ -976,10 +993,30 @@ async def save_asset(request: Request):
     return {"id": rid}
 
 
+def _import_items(request: Request, items: list):
+    if len(items) > 2000:
+        return JSONResponse({"error": "At most 2000 lines at a time"}, status_code=400)
+    db = _db(request)
+    have = {(a["kind"], a["value"].lower()) for a in db.list_security_assets()}
+    saved, errors = 0, []
+    for n, it in enumerate(items, 1):
+        data, err = _asset_input(it) if isinstance(it, dict) else ({}, "Unknown asset kind")
+        if err:
+            errors.append(f"line {n}: {err}")
+        elif (data["kind"], data["value"].lower()) not in have:      # one added meanwhile keeps what was typed
+            db.upsert_security_asset(**data)
+            saved += 1
+    _audit(request, "security_assets_imported", f"saved={saved} errors={len(errors)}")
+    return {"saved": saved, "errors": errors[:50]}
+
+
 @router.post("/security/assets/import")
 async def import_assets(request: Request):
-    """One asset per line: kind,value,name,criticality,owner (name onwards optional)."""
+    """One asset per line: kind,value,name,criticality,owner (name onwards optional); or `items`, the
+    same as a list of objects (the suggestions page: a name may contain a comma)."""
     body = await request.json() or {}
+    if isinstance(body.get("items"), list):
+        return _import_items(request, body["items"])
     lines = [ln for ln in str(body.get("text") or "").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     if len(lines) > 2000:
         return JSONResponse({"error": "At most 2000 lines at a time"}, status_code=400)
@@ -1056,9 +1093,11 @@ def entity(request: Request, value: str = "", days: int = 90):
 
 @router.get("/security/ti")
 def ti_status(request: Request):
+    from glogarch.integrations import misp
     cfg = _settings(request).security
     st = _db(request).ti_status()
-    return {"enabled": cfg.ti_enabled, "refresh_hours": cfg.ti_refresh_hours,
+    return {"misp": {"on": misp.ready(_settings(request).misp), **misp.status(_db(request))},
+            "enabled": cfg.ti_enabled, "refresh_hours": cfg.ti_refresh_hours,
             "feeds": [{"id": f, "name": d["name"], "about": d["about"], "url": d["url"],
                        "selected": f in cfg.ti_feeds, **{k: (st.get(f) or {}).get(k) for k in
                                                         ("refreshed_at", "count", "error", "tried_at")}}
@@ -1476,6 +1515,11 @@ async def save_settings(request: Request):
         new.own_addresses = await asyncio.to_thread(normalize_own, new.own_addresses)     # up to seconds for a long list
     except ValueError as e:
         return JSONResponse({"error": f"Own addresses: {e}"}, status_code=400)
+    from glogarch.security.baseline import normalize_accounts
+    try:
+        new.service_accounts = normalize_accounts(new.service_accounts)
+    except ValueError as e:
+        return JSONResponse({"error": f"Service accounts: {e}"}, status_code=400)
     new.digest_cron = (new.digest_cron or "").strip() or old.digest_cron
     from glogarch.security.digest import digest_cron_problem
     if digest_cron_problem(new.digest_cron):
@@ -1503,7 +1547,8 @@ async def save_settings(request: Request):
            f"ai_auto={new.ai_auto}/{new.ai_auto_min_severity}/{new.ai_auto_max_per_run} "
            f"ai_investigate={new.ai_investigate}/{new.ai_investigate_rounds} "
            f"digest={new.digest_enabled}/{new.digest_cron} briefing={new.briefing_enabled}/{new.briefing_cron} "
-           f"hunt={new.hunt_enabled}/{new.hunt_cron} own_addresses={len(new.own_addresses)}")
+           f"hunt={new.hunt_enabled}/{new.hunt_cron} own_addresses={len(new.own_addresses)} "
+           f"service_accounts={len(new.service_accounts)} vulnerabilities={new.use_wazuh_vulns}")
     return {"status": "saved", "registered": registered}
 
 

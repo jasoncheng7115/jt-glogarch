@@ -34,10 +34,10 @@ from glogarch.ai import llm
 from glogarch.ai.chat import LANG_NAMES, data_block, language_rule
 from glogarch.ai.graylog_tools import Ctx, _count, _sample, _top_values
 from glogarch.security.fieldmap import FieldMap
-from glogarch.security.attack import techniques_for
-from glogarch.security.detectors import rule_tags, silent_baseline
+from glogarch.security.attack import incident_techniques
+from glogarch.security.detectors import silent_baseline
 from glogarch.security.risk import match_asset
-from glogarch.security.threat_intel import describe, matcher_for
+from glogarch.security.threat_intel import matcher_for
 from glogarch.security.engine import EMPTY, lucene_quote
 from glogarch.security.runner import parse_db_ts
 from glogarch.utils.logging import get_logger
@@ -72,10 +72,33 @@ _BREAKDOWN = {
     "impossible_travel": ("source_ip", "source", "source_ip_country_code"),
     "new_destination": ("destination_ip", "destination_port", "event_action", "source"),
     "archive_lookback": ("destination_ip", "destination_port", "event_action", "source"),
+    "service_interactive": ("source", "source_ip", "event_action"),
+    "account_first_admin": ("source", "event_action", "source_ip"),
+    "mass_file_access": ("event_action", "source", "source_ip", "file_path"),
+    "dns_volume": ("vendor_dns_query", "event_action", "source"),
+    "outbound_volume": ("destination_ip", "destination_port", "event_action", "source"),
+    "wazuh_alert": ("rule_description", "rule_mitre_id", "data_srcip", "data_dstuser"),
 }
 
 # What a detection measured, for detections whose metrics do not explain themselves.
 _EXPLAIN = {
+    "auth_success_after_fail": ("One address failed to log in and logged in successfully afterwards. metrics.count = failed "
+                                "logins, metrics.success = successful ones, metrics.login_failed / login_ok = the accounts "
+                                "with their numbers. metrics.login_kind: guessed = login_account failed login_run times "
+                                "before its first success and had no success from this address in the 3 days before; usual "
+                                "= the same, but it had logged in from this address in those days (a typing mistake or a "
+                                "changed password is more likely); spray = many accounts failed and one got in; mixed = "
+                                "the account got in before it had failed 5 times (a stored old password is more likely); "
+                                "other = the accounts that failed are not the ones that got in. Empty = the accounts are "
+                                "not named in the records."),
+    "waf_scanner": ("One client asked for many different paths. metrics.count = all its requests in the WAF log, "
+                    "metrics.blocked / metrics.passed = refused / let through by the WAF, metrics.ordinary = requests let "
+                    "through that say nothing about an attack: static files (css, js, pictures, fonts) and requests the "
+                    "WAF itself calls ordinary. Some WAF products log every request, so a value like Normal in "
+                    "alert_signature means no rule matched. A browser that opens a few pages of a single-page website "
+                    "easily asks for dozens of different paths; only count minus ordinary supports a scan. "
+                    "Trying many paths is ATT&CK T1595.003 (Wordlist Scanning); name T1595.002 (Vulnerability "
+                    "Scanning) only when the requests or the WAF rule names show probing for a known weakness."),
     "volume_anomaly": ("The entity sent far more messages than it usually does at this time of day. metrics.rate = "
                        "messages per hour now, metrics.usual = the median per hour at the same time on previous days "
                        "(metrics.days days), metrics.ratio = rate / usual. A volume change alone is not an attack: "
@@ -98,8 +121,27 @@ _EXPLAIN = {
     "new_destination": ("A server the site rated critical or high connected to metrics.new_destinations, external "
                         "networks it had not used in the previous 30 days (it uses metrics.known_destinations others). "
                         "A software update or a cloud service that changed its addresses looks the same."),
+    "service_interactive": ("The site listed this account as one used by programs, and it logged in at a keyboard or "
+                            "over remote desktop on metrics.login_hosts. An administrator maintaining that program "
+                            "looks the same."),
+    "account_first_admin": ("The account used administrator rights (sudo, an administrator login on a firewall, Windows "
+                            "special privileges, or adding a member to a security group) on metrics.admin_hosts, and had "
+                            "not done so in the previous 90 days (metrics.last_admin = the last time before, when known). "
+                            "A new administrator looks the same."),
+    "mass_file_access": ("The account opened metrics.files_now different files per hour; the usual number at this time of "
+                         "day is metrics.files_usual (median of metrics.days days). A backup, an indexer or a virus scan "
+                         "run under the account looks the same."),
+    "dns_volume": ("The host asked metrics.dns_now DNS queries per hour (metrics.dns_names different names); the usual "
+                   "number at this time of day is metrics.dns_usual. Many different, long, random-looking names under one "
+                   "domain point to data carried in DNS; many repeats of one name point to a retrying program."),
+    "outbound_volume": ("The host sent metrics.out_now MB per hour to external addresses; the usual amount at this time of "
+                        "day is metrics.out_usual MB. metrics.destinations = where most of it went. An off-site backup or "
+                        "a large upload looks the same."),
+    "wazuh_alert": ("The Wazuh agent on this host raised metrics.count alerts that Wazuh itself rated level 12 or higher, "
+                    "from metrics.card_rule_id different rules. The rule descriptions say what Wazuh saw; judge them, not "
+                    "the level alone: some rules are rated high by default and match ordinary administration."),
     "archive_lookback": ("After a threat-intelligence list was updated, the ARCHIVES were searched: this host contacted "
-                         "metrics.listed, addresses that are on a list today (metrics.allowed_contacts of the contacts "
+                         "metrics.listed, addresses, domains or file hashes that are on a list today (metrics.allowed_contacts of the contacts "
                          "were allowed, the last one at metrics.last_contact UTC). The contact may be older than what "
                          "the log server still holds, so finding no events there does not mean it did not happen; and an "
                          "address can have changed hands since."),
@@ -210,15 +252,17 @@ async def collect_evidence(inc: dict, ctx: Ctx, window_minutes: int) -> dict:
     }
     ev["incident"]["external"] = {1: True, 0: False}.get(inc.get("external"), inc.get("external"))
     ti = matcher_for(ctx.settings, ctx.db)
-    listed = ti.match(str(inc.get("entity") or "")) if ti else []
+    listed = ti.describe(str(inc.get("entity") or "")) if ti else []
     if listed:
-        ev["incident"]["threat_intel"] = [f"{d['name']}: {d['about']}" for d in describe(listed)]
+        ev["incident"]["threat_intel"] = [f"{d['name']}: {d['about']}" for d in listed]
+        events = [f"{e['date']} {e['title']}" for d in listed for e in d.get("events", [])]
+        if events:
+            ev["incident"]["misp_events"] = events
     a = match_asset(str(inc.get("entity") or ""), ctx.db.list_security_assets())
     if a:
         ev["incident"]["asset"] = {k: a[k] for k in ("kind", "value", "name", "criticality", "owner")}
     ev["incident"]["mitre_attack"] = [{"id": t["id"], "name": t["name"]}
-                                      for t in techniques_for(inc.get("detector", ""), str(inc.get("entity") or ""),
-                                                             rule_tags(inc.get("metrics")))]
+                                      for t in incident_techniques(inc)]
     try:
         from glogarch.security.known_benign import for_incident
         kb = for_incident(ctx.settings, ctx.db, inc)

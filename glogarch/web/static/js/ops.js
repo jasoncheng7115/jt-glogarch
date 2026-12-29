@@ -1,9 +1,9 @@
 /* jt-glogarch — Cluster Ops (1.42): Graylog write failures and who most likely sent them, fields
    typed differently in different indices, field counts per index set. Reads only; the one change
-   (pin a field as string) is made as the signed-in Graylog user after a confirmation. */
+   (pin fields to a type every value fits in) is made as the signed-in Graylog user after a confirmation. */
 'use strict';
 
-const _ops = {server: '', data: null, loginUser: '', pending: null, busy: false};
+const _ops = {server: '', data: null, loginUser: '', pending: null, busy: false, sel: new Set()};
 const OPS_TABS = ['overview', 'perf', 'arrival', 'refused', 'fields', 'setup'];
 
 // one task per tab; the address keeps the tab, so a notification can link straight to it
@@ -74,13 +74,15 @@ function _opsWho(s) {
 }
 
 function _opsSources(r) {
+    if (r.kind === 'type_change') return `<span class="text-muted fs-085">${esc(t('ops_tc_help'))}</span>`;
     const inf = r.inference;
     if (!inf) return `<span class="text-muted fs-085">${esc(t('ops_not_inferred'))}</span>`;
-    const why = {same_value: t('ops_why_same_value'), same_shape: t('ops_why_same_shape'), only_sender: t('ops_why_only_sender')};
+    const why = {same_value: t('ops_why_same_value'), same_shape: t('ops_why_same_shape'), only_sender: t('ops_why_only_sender'), one_of_few: t('ops_why_one_of_few')};
     let h = '';
     if ((inf.sources || []).length) {
         h = inf.sources.slice(0, 4).map(s => `<div class="ops-src"><span class="ops-src-head">${_opsConf(s.confidence)}<span class="ops-who">${_opsWho(s)}</span></span>
             <span class="ops-src-sample text-muted fs-085" title="${esc(why[s.why] || '')}">${esc(t('ops_sample'))} <code>${esc(String(s.sample ?? ''))}</code></span></div>`).join('');
+        if (inf.sources[0].why === 'one_of_few') h += `<div class="text-muted fs-085">${esc(t('ops_why_one_of_few'))}</div>`;
     } else {
         h = `<div class="ops-src">${_opsConf('unknown')} <span class="text-muted fs-085">${esc(inf.senders ? t('ops_unknown_help').replace('{n}', formatNumber(inf.senders)) : t('ops_unknown_none'))}</span></div>`;
     }
@@ -114,16 +116,18 @@ function _opsRender() {
     if (btn) btn.disabled = _ops.busy || d.running;
 
     const rows = d.fields.map((r, i) => `<tr title="${esc(_opsDays(r))}">
+        <td class="ops-sel">${r.pinned || !r.can_pin ? '' : _opsPick('r', r.index_set_id, r.field, r.pin_type)}</td>
         <td><code>${esc(r.field)}</code><div class="text-muted fs-085" title="${esc(t('ops_col_type'))}"><code>${esc(r.ftype)}</code> · ${esc(r.index_set_title || '')}</div></td>
         <td>${(r.samples || []).slice(0, 2).map(v => `<code class="ops-val">${esc(v)}</code>`).join('')}</td>
         <td class="num">${formatNumber(r.today)}</td>
         <td class="num">${formatNumber(r.total)}</td>
         <td class="ops-when">${_opsWhen(r.last_at)}</td>
         <td class="ops-sources">${_opsSources(r)}</td>
-        <td class="ops-act">${r.pinned ? _opsPinned() : r.can_pin ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPin" data-args="${esc(JSON.stringify([i]))}">${icon('lock', 13)} ${esc(t('ops_pin_btn'))}</button>` : ''}</td>
+        <td class="ops-act">${r.pinned ? _opsPinned(r.pinned) : r.can_pin ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPin" data-args="${esc(JSON.stringify([i]))}">${icon('lock', 13)} ${esc(_opsPinLabel(r.pin_type))}</button>` : ''}</td>
       </tr>`).join('');
     const other = d.other.map(r => `<tr title="${esc(_opsDays(r))}">
-        <td>${esc(t('ops_kind_' + r.kind))}</td><td>${esc(r.index_set_title || '')}</td>
+        <td class="ops-kind">${esc(t('ops_kind_' + r.kind))}${r.field ? `<div><code>${esc(r.field)}</code></div>` : ''}<div class="text-muted fs-085">${esc(r.index_set_title || '')}</div></td>
+        <td>${_opsReasons(r)}</td>
         <td class="num">${formatNumber(r.today)}</td><td class="num">${formatNumber(r.total)}</td>
         <td class="ops-when">${_opsWhen(r.last_at)}</td></tr>`).join('');
 
@@ -131,10 +135,13 @@ function _opsRender() {
     const sets = fc ? (fc.index_sets || []) : [];
     const logSets = sets.filter(s => s.fields !== null);
     const conflicts = fc ? (fc.conflicts || []) : [];
+    const one = logSets.length === 1 ? logSets[0] : null;
+    const isPinned = x => { const p = one && (one.pinned || {})[x.field]; return p === 'string' || (p === 'double' && x.pin_type === 'double') ? p : ''; };
     const conflictRows = conflicts.map(x => `<tr>
+        <td class="ops-sel">${one && x.can_pin && !isPinned(x) ? _opsPick('c', one.id, x.field, x.pin_type) : ''}</td>
         <td><code>${esc(x.field)}</code></td><td>${x.types.map(tp => `<code>${esc(tp)}</code>`).join(' / ')}</td>
         <td>${x.failing ? `<span class="ops-chip ops-lv-over">${esc(t('ops_failing_now'))}</span>` : `<span class="text-muted fs-085">${esc(t('ops_not_failing'))}</span>`}</td>
-        <td>${logSets.length === 1 && (logSets[0].pinned || {})[x.field] === 'string' ? _opsPinned() : logSets.length === 1 && x.types.includes('string') ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPinConflict" data-args="${esc(JSON.stringify([x.field]))}">${icon('lock', 13)} ${esc(t('ops_pin_btn'))}</button>` : ''}</td></tr>`).join('');
+        <td class="ops-act">${isPinned(x) ? _opsPinned(isPinned(x)) : one && x.can_pin ? `<button type="button" class="btn-sm btn-secondary" data-act="opsPinConflict" data-args="${esc(JSON.stringify([x.field]))}">${icon('lock', 13)} ${esc(_opsPinLabel(x.pin_type))}</button>` : ''}</td></tr>`).join('');
     const setRows = sets.map(s => `<tr>
         <td>${esc(s.title || s.index_prefix)} <span class="text-muted fs-085"><code>${esc(s.index_prefix || '')}</code></span></td>
         <td class="num">${s.fields === null ? '' : formatNumber(s.fields)}</td>
@@ -146,21 +153,21 @@ function _opsRender() {
     document.getElementById('ops-failures').innerHTML = `
       <div class="card mb15">
         <h3>${icon('warning', 18)} ${esc(t('ops_failures_title'))}</h3>
-        ${d.fields.length ? `<div class="table-wrap"><table class="ops-table"><thead><tr>
-            <th>${esc(t('ops_col_field_type'))}</th><th>${esc(t('ops_col_value'))}</th>
+        ${d.fields.length ? `${_opsPickBar('r')}<div class="table-wrap"><table class="ops-table"><thead><tr>
+            <th class="ops-sel">${_opsPickAll('r', rows)}</th><th>${esc(t('ops_col_field_type'))}</th><th>${esc(t('ops_col_value'))}</th>
             <th class="num">${esc(t('ops_col_today'))}</th><th class="num">${esc(t('ops_col_7d'))}</th><th>${esc(t('ops_col_last'))}</th>
             <th>${esc(t('ops_col_sender'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
             : `<p class="text-muted">${esc(t('ops_no_failures'))}</p>`}
         ${d.other.length ? `<h4>${esc(t('ops_other_title'))}</h4><div class="table-wrap"><table class="ops-table"><thead><tr>
-            <th>${esc(t('ops_col_kind'))}</th><th>${esc(t('ops_col_index_set'))}</th><th class="num">${esc(t('ops_col_today'))}</th>
+            <th>${esc(t('ops_col_kind_set'))}</th><th>${esc(t('ops_col_reason'))}</th><th class="num">${esc(t('ops_col_today'))}</th>
             <th class="num">${esc(t('ops_col_7d'))}</th><th>${esc(t('ops_col_last'))}</th></tr></thead><tbody>${other}</tbody></table></div>` : ''}
         ${_opsMore(t('ops_failures_help'))}
       </div>`;
     document.getElementById('ops-fields').innerHTML = `
       <div class="card mb15">
         <h3>${icon('info', 18)} ${esc(t('ops_conflicts_title'))}</h3>
-        ${!fc ? `<p class="text-muted">${esc(t('ops_not_checked'))}</p>` : conflicts.length ? `<div class="table-wrap"><table class="ops-table"><thead><tr>
-            <th>${esc(t('ops_col_field'))}</th><th>${esc(t('ops_col_types'))}</th><th>${esc(t('ops_col_state'))}</th><th></th></tr></thead>
+        ${!fc ? `<p class="text-muted">${esc(t('ops_not_checked'))}</p>` : conflicts.length ? `${_opsPickBar('c')}<div class="table-wrap"><table class="ops-table"><thead><tr>
+            <th class="ops-sel">${_opsPickAll('c', conflictRows)}</th><th>${esc(t('ops_col_field'))}</th><th>${esc(t('ops_col_types'))}</th><th>${esc(t('ops_col_state'))}</th><th></th></tr></thead>
             <tbody>${conflictRows}</tbody></table></div>` : `<p class="text-muted">${esc(t('ops_no_conflicts'))}</p>`}
         ${_opsMore(t('ops_conflicts_help').replace('{d}', c.infer_days))}
       </div>
@@ -189,6 +196,7 @@ function _opsRender() {
           <span id="ops-settings-result"></span></div>
         ${_opsMore(t('ops_settings_help'))}
       </div>`;
+    _opsPickShow();
     _opsOverview();
 }
 
@@ -262,34 +270,105 @@ async function opsSaveSettings() {
     if (o2) o2.textContent = t('ops_saved');
 }
 
-function opsPin(i) {
-    const r = _ops.data.fields[i];
-    if (!r) return;
-    _opsConfirmPin(r.field, r.index_set_id, r.index_set_title, r.ftype);
+// One line per reason: OpenSearch's own words, because the page has no name for this kind
+function _opsReasons(r) {
+    if ((r.samples || []).length) return r.samples.slice(0, 3).map(v => `<code class="ops-val">${esc(v)}</code>`).join('');
+    const known = {field_limit: 'ops_reason_field_limit', node_unavailable: 'ops_reason_node', too_long: 'ops_reason_too_long'}[r.kind];
+    return `<span class="text-muted fs-085">${esc(t(known || 'ops_reason_none'))}</span>`;
 }
 
-function _opsPinned() {
-    return `<span class="ops-pinned" title="${esc(t('ops_pinned_tip'))}">${icon('lock', 13)} ${esc(t('ops_pinned'))}</span>`;
+const _opsPinLabel = tp => t(tp === 'double' ? 'ops_pin_btn_num' : 'ops_pin_btn');
+
+function opsPin(i) {
+    const r = _ops.data.fields[i];
+    if (r) _opsConfirmPin(r.index_set_id, [{field: r.field, type: r.pin_type}], r.ftype);
+}
+
+function _opsPinned(tp) {
+    return `<span class="ops-pinned" title="${esc(t('ops_pinned_tip'))}">${icon('lock', 13)} ${esc(t(tp === 'double' ? 'ops_pinned_num' : 'ops_pinned'))}</span>`;
 }
 
 function opsPinConflict(field) {
     const s = ((_ops.data.fields_check || {}).index_sets || []).filter(x => x.fields !== null)[0];
-    if (!s) return;
-    _opsConfirmPin(field, s.id, s.title || s.index_prefix, '');
+    const x = ((_ops.data.fields_check || {}).conflicts || []).find(c => c.field === field);
+    if (s && x) _opsConfirmPin(s.id, [{field, type: x.pin_type}], x.types.join(' / '));
 }
 
-function _opsConfirmPin(field, setId, setTitle, ftype) {
-    const msg = t('ops_pin_confirm').replace('{f}', field).replace('{s}', setTitle || '').replace('{t}', ftype || '?');
-    showConfirm(esc(t('ops_pin_btn')), esc(msg).replace(/\n/g, '<br>'), () => _opsDoPin(field, setId));
+// ---- several fields at once. `where`: 'r' = refused table, 'c' = conflicts table; the ticks survive a redraw
+function _opsPick(where, setId, field, tp) {
+    const key = JSON.stringify([where, setId, field, tp]);
+    return `<input type="checkbox" class="ops-pick" data-key="${esc(key)}" data-act-change="opsPickChange" data-act-self aria-label="${esc(field)}" ${_ops.sel.has(key) ? 'checked' : ''}>`;
 }
 
-async function _opsDoPin(field, setId) {
+function _opsPickAll(where, rows) {
+    return rows.includes('ops-pick') ? `<input type="checkbox" data-where="${where}" data-act-change="opsPickAll" data-act-self aria-label="${esc(t('ops_pick_all'))}" title="${esc(t('ops_pick_all'))}">` : '';
+}
+
+function _opsPickBar(where) {
+    return `<div class="ops-pickbar is-hidden" data-where="${where}"><button type="button" class="btn-sm btn-primary" data-act="opsPinPicked" data-args="${esc(JSON.stringify([where]))}">${icon('lock', 13)} <span></span></button></div>`;
+}
+
+const _opsPicks = where => [...document.querySelectorAll('.ops-pick')].filter(e => JSON.parse(e.dataset.key)[0] === where);
+
+function opsPickChange(el) {
+    _ops.sel[el.checked ? 'add' : 'delete'](el.dataset.key);
+    _opsPickShow();
+}
+
+function opsPickAll(el) {
+    _opsPicks(el.dataset.where).forEach(e => { e.checked = el.checked; _ops.sel[el.checked ? 'add' : 'delete'](e.dataset.key); });
+    _opsPickShow();
+}
+
+function _opsPickShow() {
+    document.querySelectorAll('.ops-pickbar').forEach(bar => {
+        const all = _opsPicks(bar.dataset.where), n = all.filter(e => e.checked).length;
+        bar.classList.toggle('is-hidden', !n);
+        bar.querySelector('span').textContent = t('ops_pin_picked').replace('{n}', formatNumber(n));
+        const head = document.querySelector(`input[data-act-change=opsPickAll][data-where=${bar.dataset.where}]`);
+        if (head) { head.checked = !!n && n === all.length; head.indeterminate = !!n && n < all.length; }
+    });
+}
+
+function opsPinPicked(where) {
+    const bySet = new Map();
+    _opsPicks(where).filter(e => e.checked).forEach(e => {
+        const [, setId, field, type] = JSON.parse(e.dataset.key);
+        const list = bySet.get(setId) || bySet.set(setId, []).get(setId);
+        if (!list.some(x => x.field === field)) list.push({field, type});
+    });
+    // one index set per confirmation: the next one is asked after the first is done
+    const jobs = [...bySet];
+    const next = () => { const j = jobs.shift(); if (j) _opsConfirmPin(j[0], j[1], '', jobs.length ? next : null); };
+    next();
+}
+
+function _opsSetTitle(setId) {
+    const s = ((_ops.data.fields_check || {}).index_sets || []).find(x => x.id === setId)
+        || _ops.data.fields.map(r => ({id: r.index_set_id, title: r.index_set_title})).find(x => x.id === setId);
+    return (s && (s.title || s.index_prefix)) || '';
+}
+
+function _opsConfirmPin(setId, fields, ftype, then) {
+    const s = _opsSetTitle(setId), num = fields.some(x => x.type === 'double'), str = fields.some(x => x.type !== 'double');
+    const what = tp => t(tp === 'double' ? 'ops_pin_as_num' : 'ops_pin_as_str');
+    const list = fields.slice(0, 12).map(x => `<li><code>${esc(x.field)}</code> ${icon('arrow_right', 12)} ${esc(what(x.type))}</li>`).join('')
+        + (fields.length > 12 ? `<li>${esc(t('ops_pin_more').replace('{n}', formatNumber(fields.length - 12)))}</li>` : '');
+    const notes = [ftype && t('ops_pin_now').replace('{t}', ftype), t('ops_pin_when'), str && t('ops_pin_str_note'), num && t('ops_pin_num_note')];
+    const html = `<span class="ops-pin-ask">${esc(t('ops_pin_confirm').replace('{s}', s))}<ul class="ops-pin-list">${list}</ul>`
+        + notes.filter(Boolean).map(x => `<span class="ops-pin-note">${esc(x)}</span>`).join('') + '</span>';
+    showConfirm(esc(t('ops_pin_title')), html, () => _opsDoPin(setId, fields, then));
+}
+
+async function _opsDoPin(setId, fields, then) {
     const r = await fetchJSON(`${API}/ops/pin-string`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({server: _ops.server, field, index_set_id: setId})});
-    if (r.need_signin) { _opsOpenSignin(r.error, () => _opsDoPin(field, setId)); return; }
-    if (r.error) { showConfirm(esc(t('ops_pin_btn')), esc(r.error)); return; }
-    showConfirm(esc(t('ops_pin_btn')), esc(t('ops_pin_done').replace('{f}', field).replace('{s}', r.index_set || '')));
-    opsReload();
+        body: JSON.stringify({server: _ops.server, fields, index_set_id: setId})});
+    if (r.need_signin) { _opsOpenSignin(r.error, () => _opsDoPin(setId, fields, then)); return; }
+    if (r.error) { showConfirm(esc(t('ops_pin_title')), esc(r.error)); opsReload(); return; }
+    _ops.sel.clear();
+    await opsReload();
+    if (then) then();
+    else showConfirm(esc(t('ops_pin_title')), esc(t('ops_pin_done').replace('{n}', formatNumber(fields.length)).replace('{s}', r.index_set || '')));
 }
 
 function _opsOpenSignin(why, after) {

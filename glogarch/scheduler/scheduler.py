@@ -1328,12 +1328,31 @@ class ArchiveScheduler:
         except Exception as e:
             log.warning("Threat-intel refresh failed", error=str(e))
             return
-        if cfg.retro_auto and cfg.archive_index:
+        self._look_back_after_lists()
+
+    LOOK_BACK_TRIES = 20
+    LOOK_BACK_WAIT_SEC = 60
+
+    def _look_back_after_lists(self) -> None:
+        """The automatic look back in the archives, once a list was read (while it is turned on).
+        Another one may be running, asked for on the page or after the other list: wait for it."""
+        import time
+        from glogarch.security.retro_run import Busy, start_feeds
+        cfg = get_settings().security
+        if not (cfg.retro_auto and cfg.archive_index):
+            return
+        for n in range(self.LOOK_BACK_TRIES):
             try:
-                from glogarch.security.retro_run import start_feeds
                 start_feeds(get_settings(), self.db, by="", wait=True)
+                return
+            except Busy as e:
+                if n == self.LOOK_BACK_TRIES - 1:
+                    log.warning("The look back after the list refresh was skipped", error=str(e))
+                    return
+                time.sleep(self.LOOK_BACK_WAIT_SEC)
             except Exception as e:
                 log.warning("The look back after the list refresh failed", error=str(e))
+                return
 
     def _apply_ti_schedule(self, cfg) -> None:
         try:
@@ -1478,16 +1497,24 @@ class ArchiveScheduler:
     IPAM_JOB_ID = "internal-ipam-refresh"
 
     def _run_ipam_refresh(self) -> None:
-        """Internal job (only while jt-ipam's internal-networks use is on): read its subnets."""
+        """Internal job (only while a use that needs a list is on): jt-ipam's subnets, devices, agents."""
         from glogarch.integrations.ipam import refresh_subnets
+        from glogarch.integrations.ipam_assets import refresh_assets
         try:
             res = asyncio.run(refresh_subnets(get_settings(), self.db))
             log.info("jt-ipam subnets refreshed", result={k: res.get(k) for k in ("count", "error", "skipped")})
         except Exception as e:
             log.warning("jt-ipam subnet refresh failed", error=str(e))
+        try:
+            res = asyncio.run(refresh_assets(get_settings(), self.db))
+            if not res.get("skipped"):
+                log.info("jt-ipam devices and agents refreshed",
+                         result={k: (res.get(k) or {}).get("count") for k in ("devices", "agents")})
+        except Exception as e:
+            log.warning("jt-ipam device refresh failed", error=str(e))
 
     def apply_ipam_schedule(self) -> bool:
-        """(Re)register the daily jt-ipam subnet sync from the CURRENT settings (at start and
+        """(Re)register the daily jt-ipam sync from the CURRENT settings (at start and
         after the jt-ipam settings are saved). Returns whether a job is registered."""
         from glogarch.integrations.ipam import ready
         try:
@@ -1495,14 +1522,52 @@ class ArchiveScheduler:
         except Exception as e:  # JobLookupError: nothing registered yet
             log.debug("No jt-ipam job to remove", error=str(e))
         cfg = get_settings().ipam
-        if not (ready(cfg) and cfg.use_internal):
+        # the use whose last attempt is oldest decides: one just switched on is read now
+        keys = [k for k, on in (("status", cfg.use_internal), ("assets_status", cfg.use_assets)) if on]
+        if not (ready(cfg) and keys):
             return False
-        status, _ = self.db.ipam_get("status")
-        last = [(status or {}).get("tried_at")] if (status or {}).get("tried_at") else []
+        tried = [(self.db.ipam_get(k)[0] or {}).get("tried_at") for k in keys]
+        last = [min(tried)] if all(tried) else []
         self.scheduler.add_job(
             self._run_ipam_refresh, trigger=IntervalTrigger(hours=24), id=self.IPAM_JOB_ID,
             replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
             next_run_time=self._next_run_after(last, 24))
+        return True
+
+    MISP_JOB_ID = "internal-misp-sync"
+
+    def _run_misp_sync(self) -> None:
+        """Internal job (only while a MISP is connected): read its indicators."""
+        import time
+        from glogarch.integrations.misp import sync
+        for _ in range(self.LOOK_BACK_TRIES):
+            res = asyncio.run(sync(get_settings(), self.db))
+            if not res.get("busy"):
+                break
+            time.sleep(15)              # one started on the page, or with the settings before a change
+        if res.get("skipped") or res.get("error"):
+            return                      # the error is logged and kept for the page
+        log.info("MISP indicators read", result={k: res.get(k) for k in ("count", "rows", "events", "seconds")})
+        self._look_back_after_lists()
+
+    def apply_misp_schedule(self, soon: bool = False) -> bool:
+        """(Re)register the MISP sync from the CURRENT settings (at start and after they are saved).
+        `soon`: read now, whatever was read before (other settings, or the first time)."""
+        from glogarch.integrations.misp import FEED, ready
+        try:
+            self.scheduler.remove_job(self.MISP_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No MISP job to remove", error=str(e))
+        cfg = get_settings().misp
+        if not ready(cfg):
+            return False
+        hours = max(1, min(int(cfg.refresh_hours or 24), 168))
+        st = self.db.ti_status().get(FEED) or {}
+        last = [max(filter(None, (st.get("tried_at"), st.get("refreshed_at"))), default=None)]
+        self.scheduler.add_job(
+            self._run_misp_sync, trigger=IntervalTrigger(hours=hours), id=self.MISP_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
+            next_run_time=datetime.now().astimezone() + timedelta(seconds=1) if soon else self._next_run_after(last, hours))
         return True
 
     def start(self) -> None:
@@ -1518,6 +1583,10 @@ class ArchiveScheduler:
             self.apply_ipam_schedule()
         except Exception as e:
             log.warning("Failed to register the jt-ipam subnet sync", error=str(e))
+        try:
+            self.apply_misp_schedule()
+        except Exception as e:
+            log.warning("Failed to register the MISP sync", error=str(e))
         try:
             self.apply_identity_schedule()
         except Exception as e:

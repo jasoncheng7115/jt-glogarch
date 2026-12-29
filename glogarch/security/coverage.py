@@ -19,7 +19,7 @@ def detector_rows(cfg: SecurityConfig) -> list[dict]:
     for d in DETECTORS:
         s = cfg.detectors.get(d.id) or {}
         p = probes[d.probe]
-        default_ex = fm.exclude_default(d.exclude)
+        default_ex = fm.exclude_default(d.exclude, d.id)
         out.append({
             "id": d.id,
             "enabled": bool(s.get("enabled", d.default_enabled)),
@@ -49,7 +49,9 @@ def recent_coverage(db, hours: int = 24) -> tuple[list[dict], bool, str | None]:
         for c in r.get("coverage") or []:
             m = merged.setdefault((c.get("probe"), c.get("field")),
                                   {"probe": c.get("probe"), "field": c.get("field"), "events": 0, "missing": 0,
-                                   "error": "", "ok_runs": 0, "err_runs": 0})
+                                   "error": "", "ok_runs": 0, "err_runs": 0, "ms": []})
+            if c.get("ms") is not None:         # runs before 1.60 did not measure it
+                m["ms"].append(int(c["ms"]))
             if c.get("error"):
                 m["err_runs"] += 1
                 m["error"] = c["error"]
@@ -61,5 +63,6 @@ def recent_coverage(db, hours: int = 24) -> tuple[list[dict], bool, str | None]:
     for m in merged.values():
         if m["ok_runs"]:
             m["error"] = ""
-        out.append({k: m[k] for k in ("probe", "field", "events", "missing", "error")})
+        out.append({k: m[k] for k in ("probe", "field", "events", "missing", "error")}
+                   | {"ms": round(sum(m["ms"]) / len(m["ms"])) if m["ms"] else None})
     return out, bool(runs), (runs[0].get("finished_at") if runs else None)

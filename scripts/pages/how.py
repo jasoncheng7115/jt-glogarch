@@ -77,8 +77,8 @@ def arch():
     d.box(940, 326, 240, 58, "ext", L("OpenSearch or Data Node", "OpenSearch 或 Data Node", "OpenSearch または Data Node"), L("scan per shard · _bulk", "逐分片掃描・_bulk", "シャードごとの走査・_bulk"))
     d.box(940, 428, 240, 58, "ext", L("LLM servers", "LLM 伺服器", "LLM サーバー"), L("OpenAI-compatible · Claude API", "OpenAI 相容・Claude API", "OpenAI 互換・Claude API"))
     d.box(940, 530, 240, 58, "ext", L("Notification channels", "通知管道", "通知チャネル"), L("Telegram · Slack · e-mail …", "Telegram・Slack・Email…", "Telegram・Slack・メール…"))
-    d.box(940, 632, 240, 58, "ext", L("Public feeds", "公開來源", "公開フィード"), L("SigmaHQ · 8 address lists", "SigmaHQ・8 份位址清單", "SigmaHQ・アドレスリスト 8 種"), dash=True)
-    d.box(940, 734, 240, 58, "ext", L("jt-ipam", "jt-ipam", "jt-ipam"), L("hosts, networks · read-only MCP", "主機與網段・唯讀 MCP", "ホストとネットワーク・読み取り専用 MCP"), dash=True)
+    d.box(940, 632, 240, 58, "ext", L("Public feeds, MISP", "公開來源與 MISP", "公開フィード・MISP"), L("SigmaHQ · 8 address lists", "SigmaHQ・8 份位址清單", "SigmaHQ・アドレスリスト 8 種"), dash=True)
+    d.box(940, 734, 240, 58, "ext", L("jt-ipam", "jt-ipam", "jt-ipam"), L("devices, networks · read-only MCP", "裝置與網段・唯讀 MCP", "機器とネットワーク・読み取り専用 MCP"), dash=True)
     d.box(940, 836, 240, 58, "ext", L("Web search, CVE records", "網路搜尋、CVE 紀錄", "Web 検索・CVE 記録"), L("mcp_searxng · NVD · KEV · MSRC", "mcp_searxng・NVD・KEV・MSRC", "mcp_searxng・NVD・KEV・MSRC"), dash=True)
     # edges
     d.edge("M130,80 L130,150", "main", L("HTTPS 8990", "HTTPS 8990", "HTTPS 8990"), 136, 120, anchor="start")
@@ -129,10 +129,10 @@ def arch():
         card_list("◷", t("Internal jobs", "內部排程", "内部ジョブ"), t("besides your own schedules", "您自己的排程以外", "ご自身のスケジュール以外"),
                   [t("Daily disk outlook check; Data Node certificate renewal at 04:45", "每日磁碟預估檢查；每日 04:45 更新 Data Node 憑證",
                      "毎日のディスク見通し確認、04:45 の Data Node 証明書更新"),
-                   t("Security analysis, AI threat hunt, daily briefing, weekly summary, threat intelligence and SigmaHQ refresh, only when enabled", "資安分析、AI 威脅獵捕、每日簡報、每週摘要、威脅情資與 SigmaHQ 更新（僅在啟用時）",
-                     "セキュリティ分析・AI 脅威ハンティング・日次ブリーフィング・週次サマリー・脅威情報と SigmaHQ の更新（有効時のみ）"),
-                   t("Identity directory daily while AI chat is on; jt-ipam subnets daily when connected", "智慧問答開啟時每天重建身分對照；連接 jt-ipam 時每天同步網段",
-                     "AI チャット有効時は ID 対応を毎日作成、jt-ipam 接続時はサブネットを毎日同期"),
+                   t("Security analysis, AI threat hunt, daily briefing, weekly summary, threat intelligence, MISP and SigmaHQ refresh, only when enabled", "資安分析、AI 威脅獵捕、每日簡報、每週摘要、威脅情資、MISP 與 SigmaHQ 更新（僅在啟用時）",
+                     "セキュリティ分析・AI 脅威ハンティング・日次ブリーフィング・週次サマリー・脅威情報・MISP・SigmaHQ の更新（有効時のみ）"),
+                   t("Identity directory daily while AI chat is on; jt-ipam subnets daily when connected, devices and agents when turned on", "智慧問答開啟時每天重建身分對照；連接 jt-ipam 時每天同步網段，啟用後也同步裝置與 agent",
+                     "AI チャット有効時は ID 対応を毎日作成、jt-ipam 接続時はサブネットを毎日同期、有効にすると機器とエージェントも同期"),
                    t("Registered at start and again whenever their settings are saved", "服務啟動時註冊，設定儲存後也會重新註冊",
                      "起動時と、設定を保存するたびに登録し直します")]),
     ]

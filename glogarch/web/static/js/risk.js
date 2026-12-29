@@ -1,7 +1,8 @@
 /* jt-glogarch — Assets and risk ranking on the Security Incidents page (added 1.25).
  * Asset names and owners are typed by people, entities come from logs: esc(). */
 
-const _risk = {assets: [], edit: null, loaded: false};
+const _risk = {assets: [], edit: null, loaded: false, ipam: false, sugg: [], suggType: '', suggOn: new Set()};
+const SUGG_SHOWN = 200;
 
 function riskInit() {
     riskLoad();
@@ -15,7 +16,13 @@ function tiAbout(f) {
 }
 
 function tiTags(list) {
-    return (list || []).map(x => ` <span class="sec-tag ti-tag" title="${esc(tiAbout(x))}">${icon('warning', 11)} ${esc(x.name)}</span>`).join('');
+    return (list || []).map(x => {
+        const ev = x.events || [], tip = ev.length ? ev.map(e => `${e.date} ${e.title}`.trim()).join('\n') : tiAbout(x);
+        const body = `${icon('warning', 11)} ${esc(x.name)}`;
+        // MISP: the event says why the value is listed
+        return ev.length ? ` <a class="sec-tag ti-tag" href="${esc(ev[0].url)}" target="_blank" rel="noopener noreferrer" title="${esc(tip)}">${body}</a>`
+            : ` <span class="sec-tag ti-tag" title="${esc(tip)}">${body}</span>`;
+    }).join('');
 }
 
 async function tiLoad() {
@@ -28,7 +35,9 @@ async function tiLoad() {
             <div class="text-muted fs-08">${esc(tiAbout(f))}</div></td>
         <td>${f.count != null && f.refreshed_at ? esc(t('ti_entries').replace('{n}', formatNumber(f.count))) : '—'}</td>
         <td>${f.refreshed_at ? esc(secUtc(f.refreshed_at)) : '—'}${f.error ? `<div class="pk-err fs-08">${esc(jobNote(f.error))}</div>` : ''}</td>
-    </tr>`).join('');
+    </tr>`).join('') + ((m => m && m.on ? `<tr><td><strong class="ti-misp">MISP</strong><div class="text-muted fs-08">${esc(t('ti_about_misp'))}</div></td>
+        <td>${m.refreshed_at ? esc(t('ti_entries').replace('{n}', formatNumber(m.count || 0))) : '—'}</td>
+        <td>${m.refreshed_at ? esc(secUtc(m.refreshed_at)) : '—'}${m.error ? `<div class="pk-err fs-08">${esc(jobNote(m.error))}</div>` : ''}</td></tr>` : '')(d.misp));
     el.innerHTML = `<div class="filters sec-filters"><h3 class="risk-h">${esc(t('ti_title'))}</h3>
             <label class="sec-chk sec-c-new"><input type="checkbox" id="ti-enabled" ${d.enabled ? 'checked' : ''}> ${esc(t('ti_enable'))}</label></div>
         <p class="text-muted fs-085">${esc(t('ti_help'))}</p>
@@ -59,6 +68,23 @@ async function tiRefresh() {
 
 function assetCritChip(c) {
     return `<span class="asset-crit asset-crit-${esc(c)}">${esc(t('asset_crit_' + c))}</span>`;
+}
+
+// what jt-ipam knows (1.59): the kind of device, and its Wazuh agent
+function devType(v) {
+    const s = t('dev_' + v);
+    return s === 'dev_' + v ? v : s;
+}
+
+function agentChip(a) {
+    if (!a || !a.agent) return '';
+    const tip = [a.agent_name, a.agent_last ? t('agent_last').replace('{t}', secUtc(a.agent_last)) : ''].filter(Boolean).join('\n');
+    return `<span class="agent-chip agent-${a.agent === 'active' ? 'ok' : a.agent === 'none' ? 'none' : 'bad'}" title="${esc(tip)}">${esc(t('agent_' + a.agent))}</span>`;
+}
+
+function assetKnown(k) {
+    const parts = [k && k.device ? esc(devType(k.device)) : '', agentChip(k)].filter(Boolean);
+    return parts.length ? `<span class="agent-of">${parts.join(' ')}</span>` : '<span class="text-muted">—</span>';
 }
 
 function assetTag(a) {
@@ -93,6 +119,8 @@ function riskFactor(f) {
     const label = {severity: t('sec_sev_' + f.v), external: t('sec_external'),
                    asset: t('risk_f_asset').replace('{c}', t('asset_crit_' + f.v)),
                    ai: 'AI ' + t('sec_ai_v_' + f.v), ti: t('risk_f_ti').replace('{f}', f.v),
+                   exposed: t('risk_f_exposed'),
+                   vulns: t('risk_f_vulns').replace('{n}', formatNumber(f.n || 0)).replace('{s}', t('vuln_' + f.v)),
                    age: t('risk_f_age'), closed: t('risk_f_closed'),
                    ai_held: t('risk_f_ai_held').replace('{v}', t('sec_ai_v_' + f.v))}[f.k] || f.k;
     return `${label} ${f.x}`;
@@ -131,6 +159,11 @@ async function assetLoad() {
     const tb = document.getElementById('sec-a-tbody');
     if (!d || d.error) { tb.innerHTML = `<tr><td colspan="6">${esc(d && d.error || '')}</td></tr>`; return; }
     _risk.assets = d.assets || [];
+    _risk.ipam = !!d.ipam;
+    document.getElementById('sec-a-known').classList.toggle('hidden', !_risk.ipam);
+    const sg = document.getElementById('sec-a-suggest');
+    sg.classList.toggle('hidden', !d.suggested);
+    sg.innerHTML = `${icon('server', 14)} ${esc(t('asset_btn_suggest').replace('{n}', formatNumber(d.suggested || 0)))}`;
     document.getElementById('sec-a-total').textContent = t('asset_total').replace('{n}', formatNumber(_risk.assets.length));
     tb.innerHTML = _risk.assets.length ? _risk.assets.map(a => `<tr>
         <td>${esc(t('asset_kind_' + a.kind))}</td>
@@ -138,8 +171,9 @@ async function assetLoad() {
         <td>${esc(a.name || '—')}${a.notes ? `<div class="text-muted fs-08">${esc(a.notes)}</div>` : ''}</td>
         <td>${assetCritChip(a.criticality)}</td>
         <td>${esc(a.owner || '—')}</td>
+        ${_risk.ipam ? `<td>${assetKnown(a.known)}</td>` : ''}
         <td class="sec-actions"><button class="btn-sm btn-secondary" data-act="assetForm" data-args="${esc(JSON.stringify([a.id]))}">${icon('edit', 14)} ${esc(t('asset_btn_edit'))}</button><button class="btn-sm btn-secondary" data-act="assetDelete" data-args="${esc(JSON.stringify([a.id]))}">${icon('trash', 14)} ${esc(t('asset_btn_delete'))}</button></td>
-    </tr>`).join('') : `<tr><td colspan="6" class="text-muted">${esc(t('asset_empty'))}</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="${_risk.ipam ? 7 : 6}" class="text-muted">${esc(t('asset_empty'))}</td></tr>`;
 }
 
 function assetForm(id) {
@@ -201,6 +235,87 @@ function assetImportForm() {
         <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="assetFormClose">${icon('close', 16)} ${esc(t('btn_cancel'))}</button>
             <button class="btn-primary" data-act="assetImport">${icon('upload', 16)} ${esc(t('asset_btn_import'))}</button></div>`;
     el.classList.remove('hidden');
+}
+
+// devices of jt-ipam that are not in the asset list: tick what matters, nothing is added by itself
+async function assetSuggest() {
+    const d = await fetchJSON(`${API}/security/assets/suggestions`);
+    if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
+    secMsg('');
+    _risk.sugg = d.items || [];
+    _risk.suggType = '';
+    _risk.suggOn = new Set();
+    const types = [...new Set(_risk.sugg.map(x => x.type))].sort((a, b) => devType(a).localeCompare(devType(b)));
+    const crits = ['critical', 'high', 'medium', 'low'].map(v => `<option value="${v}">${esc(t('asset_crit_' + v))}</option>`).join('');
+    const el = document.getElementById('sec-a-form');
+    el.innerHTML = `<p class="text-muted fs-085">${esc(t('asset_suggest_help'))}</p>
+        <div class="sec-form asset-sugg-bar">
+            <div><label>${esc(t('blind_th_type'))}</label><select id="asset-sg-type" data-act-change="assetSuggestType"><option value="">${esc(suggN(t('asset_suggest_all_types'), _risk.sugg.length))}</option>${types.map(v =>
+                `<option value="${esc(v)}">${esc(suggN(devType(v), _risk.sugg.filter(x => x.type === v).length))}</option>`).join('')}</select></div>
+            <div><label>${esc(t('asset_suggest_crit'))}</label><select id="asset-sg-crit"><option value="">${esc(t('asset_suggest_as'))}</option>${crits}</select></div>
+        </div>
+        <div id="asset-sg-list"></div>
+        <div class="sec-ai-btns"><button class="btn-secondary sec-ai-close" data-act="assetFormClose">${icon('close', 16)} ${esc(t('btn_cancel'))}</button>
+            <button class="btn-primary" id="asset-sg-add" data-act="assetSuggestAdd" disabled></button></div>`;
+    el.classList.remove('hidden');
+    if (typeof initCustomSelects === 'function') initCustomSelects();
+    assetSuggestRender();
+}
+
+function suggN(label, n) { return getLang() === 'en' ? `${label} (${formatNumber(n)})` : `${label}（${formatNumber(n)}）`; }
+
+function assetSuggestType() {
+    _risk.suggType = document.getElementById('asset-sg-type').value;
+    assetSuggestRender();
+}
+
+function assetSuggestRender() {
+    const all = _risk.sugg.map((x, n) => ({...x, n})).filter(x => !_risk.suggType || x.type === _risk.suggType);
+    const shown = all.slice(0, SUGG_SHOWN);
+    document.getElementById('asset-sg-list').innerHTML = shown.length ? `<div class="table-wrap asset-sugg"><table class="sec-table"><thead><tr>
+            <th><input type="checkbox" id="asset-sg-all" data-act-change="assetSuggestAll" title="${esc(t('asset_suggest_tick_all'))}" aria-label="${esc(t('asset_suggest_tick_all'))}" ${shown.every(x => _risk.suggOn.has(x.n)) ? 'checked' : ''}></th>
+            <th>${esc(t('asset_th_value'))}</th><th>${esc(t('asset_th_name'))}</th><th>${esc(t('blind_th_type'))}</th><th>${esc(t('asset_customer'))}</th><th>Wazuh</th><th>${esc(t('asset_th_crit'))}</th></tr></thead>
+        <tbody>${shown.map(x => `<tr><td><input type="checkbox" class="asset-sg-on" value="${x.n}" data-act-change="assetSuggestTick" aria-label="${esc(x.name)}" ${_risk.suggOn.has(x.n) ? 'checked' : ''}></td>
+            <td><code>${esc(x.value)}</code></td><td>${esc(x.name)}</td><td class="u-nowrap">${esc(devType(x.type))}</td><td>${esc(x.customer || '—')}</td><td>${agentChip(x) || '—'}</td><td>${assetCritChip(x.criticality)}</td></tr>`).join('')}</tbody></table></div>
+        ${all.length > shown.length ? `<p class="text-muted fs-085 asset-sugg-more">${esc(t('asset_suggest_more').replace('{a}', formatNumber(shown.length)).replace('{b}', formatNumber(all.length)))}</p>` : ''}`
+        : `<p class="text-muted">${esc(t('asset_suggest_none'))}</p>`;
+    assetSuggestCount();
+}
+
+function assetSuggestCount() {
+    const b = document.getElementById('asset-sg-add');
+    b.disabled = !_risk.suggOn.size;
+    b.innerHTML = `${icon('plus', 16)} ${esc(t('asset_suggest_add').replace('{n}', formatNumber(_risk.suggOn.size)))}`;
+}
+
+function assetSuggestTick() {
+    document.querySelectorAll('.asset-sg-on').forEach(c => { if (c.checked) _risk.suggOn.add(Number(c.value)); else _risk.suggOn.delete(Number(c.value)); });
+    document.getElementById('asset-sg-all').checked = [...document.querySelectorAll('.asset-sg-on')].every(c => c.checked);
+    assetSuggestCount();
+}
+
+function assetSuggestAll() {
+    const on = document.getElementById('asset-sg-all').checked;
+    document.querySelectorAll('.asset-sg-on').forEach(c => { c.checked = on; });
+    assetSuggestTick();
+}
+
+async function assetSuggestAdd() {
+    const crit = document.getElementById('asset-sg-crit').value;
+    const items = [..._risk.suggOn].map(n => _risk.sugg[n]).map(x => ({kind: x.kind, value: x.value, name: x.name,
+        criticality: crit || x.criticality, owner: x.customer}));
+    let saved = 0, errors = [];
+    for (let i = 0; i < items.length; i += 2000) {
+        const d = await fetchJSON(`${API}/security/assets/import`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({items: items.slice(i, i + 2000)})});
+        if (!d || d.error) { errors.push((d && d.error) || ''); break; }
+        saved += d.saved;
+        errors = errors.concat(d.errors.map(jobNote));
+    }
+    secMsg(t('asset_imported').replace('{n}', formatNumber(saved)) + (errors.length ? ' ' + errors.slice(0, 20).join('; ') : ''), errors.length ? 'err' : 'ok');
+    assetFormClose();
+    await assetLoad();
+    riskLoad();
 }
 
 async function assetImport() {

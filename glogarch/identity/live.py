@@ -5,7 +5,7 @@ once over the directory's identity fields, with the asker's own connection, and 
 A prefix wildcard first (jason*, Jason*, JASON*), then, only when no field holds the name, a
 case-insensitive word regex per field (measured on log4: 2-3 s per field over 7 days; Lucene
 regexes are anchored, so `/(.*[ ._\\-\\\\+])?[Jj][Aa]...([\\@ ._\\-].*)?/`); what comes back is
-checked with names.matches like everything else (sync@mail.example.com is dropped)."""
+checked with names.matches like everything else (a service mailbox such as sync@mail.example.com is dropped)."""
 from __future__ import annotations
 
 import asyncio

@@ -1490,6 +1490,51 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 
 ### Suppressions (v1.31.0)
 
+**Added in v1.61.0 (MISP intelligence, what a web scan counts)**
+
+- [ ] `tests/test_misp.py`: no connection while off; a key that can change data is refused and the check changes nothing; the key is not sent when the certificate fingerprint differs (real TLS); paging, limits, events left out by title; a failed, incomplete or sharply smaller download keeps the previous list; settings changed during a sync discard that download; event titles do not go to an external LLM; the look back checks MISP indicators; the key is masked in the settings API.
+- [ ] `tests/test_security_incidents.py`: static files do not count, except with parameters or when refused; many ordinary requests are recorded as low, enough violations keep their severity; a failed query leaves the result as before and records the error; a site without a verdict field only leaves out static files.
+- [ ] `scripts/e2e-security-test.py`, `waf_step` (real Graylog): the filter for static files really matches. A mistake in a Lucene regular expression finds nothing and reports no error, so it has to be checked on a real Graylog.
+- [ ] `scripts/ui-sim-test.py`: test, save and progress of the MISP card; the fingerprint is shown when the certificate is not trusted; button labels stay on one line.
+- [ ] Manual: connect a real MISP, compare the number of indicators and look one address up.
+
+**Added in v1.60.0 (rule upkeep, query time, three more looks of the hunt)**
+
+- [ ] `tests/test_security_upkeep.py`: every query of an analysis is timed, also one that fails; runs of earlier versions have no
+      time and do not break the average; a 1.59 database gets the new column and keeps its rules; each advice appears when it
+      should and not on a rule that is off, new or built in (no match); one answer per incident, and the person's correction
+      counts; only the last 30 days; queries shared by several detections are added up once.
+- [ ] `tests/test_security_hunt.py`: DNS names are read most asked first, reverse lookups and bare host names are left out; the
+      accounts of settings and mail; every look has its text in three languages.
+- [ ] `scripts/e2e-security-test.py` `hunt_and_time_step` (real Graylog): the times, and every search of the hunt is answered.
+- [ ] `scripts/ui-sim-test.py`: the upkeep panel, its filters, the number opens the incidents, the name opens the rule.
+- [ ] Manual: after one analysis the coverage panel shows times; both themes, three languages and 390 px.
+
+**Added in v1.59.0 (jt-ipam assets, Wazuh alerts, known vulnerabilities)**
+
+- [ ] `tests/test_security_wazuh.py`: both switches and the detection are off by default and ask nothing while off; device and
+      agent lists are read page by page, a much shorter answer or an error keeps the previous list; a name or address two
+      devices share identifies neither; suggestions leave out what the asset list names, and only what is sent is added;
+      vulnerability events are applied in order across runs (found, solved, found again), a run that is cut goes on from
+      where it stopped; an address outside is not told it has no agent.
+- [ ] `tests/test_security_blindspots.py`: 12 searches; devices without logs; important assets without a working agent.
+- [ ] `scripts/e2e-security-test.py` `wazuh_step` (real Graylog): alerts per agent and rule, vulnerability events read in parts.
+- [ ] `scripts/ui-sim-test.py`: the vulnerability switch is sent; the suggestion list shows 200 rows, its type list is
+      opened by a real click, and what is ticked is sent; names are escaped.
+- [ ] Manual, with a real jt-ipam: tick Assets, save, Sync now: the numbers match jt-ipam, and the asset list shows types.
+
+**Added in v1.58.0 (service accounts, administrator rights, files, DNS, data sent out)**
+
+- [ ] `tests/test_security_usage.py`: the five detections are off by default; names with `*`, `DOMAIN\\name` and `name@domain`
+      match, a name that would match every account is refused; first use of administrator rights learns 14 days, reports an
+      account once, remembers 90 days and learns again after a gap of 7 days; amounts are compared per hour whatever the
+      window; an account that never opened a file counts as usually 0 once the series is 7 days old, a new DNS client does
+      not; traffic between internal addresses is not counted; text bytes and missing bytes are named as the reason.
+- [ ] `scripts/e2e-security-test.py` `usage_step` (real Graylog): distinct files, DNS queries and the sum of bytes per
+      source and destination; a remote desktop login is found and a network login is not; each incident's query finds its events.
+- [ ] `scripts/ui-sim-test.py`: service accounts are sent one per line or comma, a space inside a name is kept; the five
+      detections have a name and a hint in the settings.
+
 **Added in v1.57.1 (up to 10,000 own public addresses)**
 
 - [ ] `tests/test_known_benign.py`: 10,000 entries that cannot be merged are saved, written to the configuration file, read
@@ -1879,6 +1924,16 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
 
 **Automated**
 
+- [ ] `tests/test_security_logins.py` (1.63.0): failed logins followed by a success, judged by account and order: guessed,
+      usual, several accounts, mixed, other accounts, accounts not named, list cut off, all successes first (dropped),
+      a failing query (the incident stays as before); the notification in three languages: failed logins, accounts,
+      explanation, no "attacker" for an inside address; names from logs are escaped.
+- [ ] `tests/test_security_context.py` (1.63.0): new incidents get their names first; earlier names are kept.
+- [ ] `scripts/e2e-security-test.py`: against a real Graylog an old password next to ordinary use is low, an account
+      that gets in after six failures is high, and the outside address names its account.
+- [ ] `scripts/ui-sim-test.py`: a login incident shows both account lists and the explanation, names as text.
+- [ ] `tests/test_security_attack.py` (1.62.1): the web scanner detection maps to T1595.003 (many different paths), not
+      T1595.002; the name exists in all three languages; an incident recorded by an older version shows it too.
 - [ ] `tests/test_security_attack.py` (19): every detection maps to known techniques and tactics;
       MITRE URL paths; IDS signatures by keyword (scan, exploit, web attack, malware/C2, DoS,
       brute force; INFO/POLICY map to nothing); coverage states (watched, no data, query error,
@@ -2528,3 +2583,12 @@ Save each scan report under `zap/<YYYY-MM-DD>/` (JSON + summary). **Do NOT commi
 - [ ] Live: six wrong passwords for `localadmin` show the pause with its seconds in all three languages and both themes; after the pause the right password works.
 - [ ] Live: `journalctl -u jt-glogarch` shows the version at start, the sign-ins and no colour codes.
 - [ ] `scripts/ui-sim-test.py`: the pause after too many failed sign-ins is shown with its seconds in all three languages.
+
+### Refused fields: several at once, decimal numbers, reasons (v1.62.0)
+
+- [ ] `tests/test_cluster_ops.py`: a type race is recognised in both directions as the same row, a too long value names its field, every other failure keeps a short reason without document id or secret.
+- [ ] `tests/test_cluster_ops.py`: only fields seen with number types alone are offered as decimal number; anything else is string.
+- [ ] `tests/test_cluster_ops.py`: a list with one bad entry is refused before anything is sent; when Graylog refuses one field, those set before it are recorded and shown as pinned.
+- [ ] `scripts/ui-sim-test.py`: tick boxes, select all, one question per index set and the pinned label, by real clicks. The answers are made in the test, so no field type is changed.
+- [ ] Live on a test Graylog: without a pin, messages with whole numbers and decimals sent in parallel right after a rotation lose some; with the field pinned as decimal number, none over four rotations.
+- [ ] Upgrade: "other" failures counted by an earlier version show that no reason was kept.

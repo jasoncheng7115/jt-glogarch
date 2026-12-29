@@ -43,8 +43,35 @@ PEER_FIELDS = ("source_ip", "client_ip")
 # event counts as let through: the detection behaves as before 1.35.
 WAF_BLOCKED = "event_action:blocked OR (waf_would_block:true AND engine:Enabled)"
 
+# Records in which the WAF itself says the request was ordinary (1.61). Some products log every
+# request, not only the ones a rule matched: Imperva Cloud WAF names those "Normal" in the CEF
+# header (public samples of its log format), where an attack has the name of the violation.
+WAF_NORMAL = "alert_signature:Normal"
+
+# Style sheets, scripts, pictures and fonts (1.61): a browser fetches dozens per page, so they say
+# nothing about a scan. A Lucene regular expression over the whole value; a query string only of
+# plain characters (?v=1.2.3), so a payload behind a file name still counts.
+# `-` needs its backslash even at the end of a class: without it OpenSearch matched nothing and
+# reported no error (measured on Graylog 7.1.5; scripts/e2e-security-test.py waf_step).
+STATIC_FILES = (r"/[^?]*[.](css|js|mjs|png|jpg|jpeg|gif|svg|ico|webp|avif|bmp|woff|woff2|ttf|otf|eot|mp3|mp4|webm)"
+                r"([?][A-Za-z0-9._=\&\-]*)?/")
+
 # Connections a firewall or a flow record saw (1.52, account and server baselines).
 TRAFFIC = "_exists_:source_ip AND _exists_:destination_ip"
+
+# Someone at a keyboard or a remote desktop (1.58): Windows logon types 2, 7, 10, 11. SSH logins
+# are not in it: scheduled jobs use SSH with a service account every day.
+INTERACTIVE = "EventID:4624 AND LogonType:(2 OR 7 OR 10 OR 11)"
+# Use of administrator rights (1.58): sudo that ran, an administrator login on a firewall, and
+# Windows special privileges / additions to a security group.
+ADMIN_USE = ("(event_action:sudo_command AND NOT _exists_:vendor_sudo_problem) "
+             "OR (event_action:admin_login AND event_outcome:success) "
+             "OR EventID:(4672 OR 4728 OR 4732 OR 4756)")
+FILE_ACCESS = "event_category:file"
+DNS_QUERY = "event_category:dns"
+# Wazuh's own rating of an alert (1.59): level 12 and up is what Wazuh calls high importance. Spelled out,
+# not a range: where the field is stored as text, "3" is above "12".
+WAZUH_IMPORTANT = "_exists_:agent_name AND rule_level:(12 OR 13 OR 14 OR 15 OR 16)"
 
 
 @dataclass(frozen=True)
@@ -81,6 +108,9 @@ class Detector:
     # at least this many in the window; then it keeps its severity and the
     # notification says it was blocked. 0 = no blocked handling.
     blocked_min_count: int = 0
+    # WAF scans (1.61): judge a peer by the requests that say something about an attack: not by
+    # static files the WAF let through, nor by requests the WAF itself calls ordinary.
+    skip_ordinary: bool = False
 
 
 PROBES: dict[str, Probe] = {p.id: p for p in (
@@ -98,7 +128,7 @@ PROBES: dict[str, Probe] = {p.id: p for p in (
     # (account, source) pairs of successful logins, see runner.new_source_findings
     Probe("auth_ok_pairs", AUTH_OK, ("user_name", "source_ip"), (("count", None),), limit=1000),
     # Message volume of the run window per host and per event category, see
-    # engine._volume and runner.volume_findings.
+    # engine._volume and usage.volume_findings.
     Probe("volume", "*", ("source", "event_category"), (("count", None),), limit=1000),
     # Behaviour baselines (1.52), see security/baseline.py: what an account usually does.
     Probe("auth_ok_accounts", AUTH_OK, ("user_name",), (("count", None),), limit=1000),
@@ -108,6 +138,16 @@ PROBES: dict[str, Probe] = {p.id: p for p in (
           ("user_name", "source_ip_geolocation", "source_ip_country_code"), (("count", None),), limit=500),
     # asked only for the addresses the site rated critical or high (the asset list)
     Probe("net_destinations", TRAFFIC, ("source_ip", "destination_ip"), (("count", None),), limit=500),
+    # 1.58
+    Probe("interactive_hosts", INTERACTIVE, ("user_name", "source"), (("count", None),), limit=1000),
+    Probe("admin_hosts", ADMIN_USE, ("user_name", "source"), (("count", None),), limit=1000),
+    # compared with the usual amount, see security/usage.py
+    Probe("file_accounts", FILE_ACCESS, ("user_name",), (("count", None), ("card", "file_path")), limit=1000),
+    Probe("dns_clients", DNS_QUERY, ("source_ip",), (("count", None), ("card", "vendor_dns_query")), limit=1000),
+    Probe("net_outbound", TRAFFIC, ("source_ip", "destination_ip"),
+          (("sum", "network_bytes_tx"), ("count", None)), limit=200),
+    # 1.59: what the Wazuh manager already judged, per host with an agent
+    Probe("wazuh_agents", WAZUH_IMPORTANT, ("agent_name",), (("count", None), ("card", "rule_id")), limit=200),
 )}
 
 # account_new_source (added 1.29): a successful login from a source the account has
@@ -204,7 +244,7 @@ DETECTORS: tuple[Detector, ...] = (
     # A scan the WAF blocked entirely alerts only when it is very large, and then says it was blocked.
     Detector("waf_scanner", "waf_peer", min_count=20, min_card=("uri", 20),
              severity=({"external": True, "card": 100, "sev": "high"},
-                       {"sev": "medium"}), blocked_min_count=1000),
+                       {"sev": "medium"}), blocked_min_count=1000, skip_ordinary=True),
     # Off by default: it aggregates a day of ALL messages per run (one terms
     # aggregation by source, 1000 buckets), heavier than the other probes.
     Detector("source_silent", "silent_sources", min_count=50,
@@ -231,10 +271,27 @@ DETECTORS: tuple[Detector, ...] = (
              exclude='user_name:/.*[$]/', default_enabled=False),
     Detector("new_destination", "net_destinations", min_count=1, severity=({"sev": "low"},),
              default_enabled=False),
+    # 1.58. service_interactive reports only the accounts of security.service_accounts.
+    Detector("service_interactive", "interactive_hosts", min_count=1, severity=({"sev": "medium"},),
+             default_enabled=False),
+    Detector("account_first_admin", "admin_hosts", min_count=1, severity=({"sev": "medium"},),
+             exclude='user_name:/.*[$]/', default_enabled=False),
+    # min_count of these three = per hour: distinct files, queries, MB sent
+    Detector("mass_file_access", "file_accounts", min_count=500, severity=({"sev": "low"},),
+             exclude='user_name:/.*[$]/', default_enabled=False),
+    Detector("dns_volume", "dns_clients", min_count=1000, severity=({"sev": "low"},), default_enabled=False),
+    Detector("outbound_volume", "net_outbound", min_count=500, severity=({"sev": "low"},), default_enabled=False),
+    # 1.59. Several different important rules on one host say more than one repeated
+    Detector("wazuh_alert", "wazuh_agents", min_count=1, min_card=("rule_id", 1), severity=({"card": 3, "sev": "high"}, {"sev": "medium"}),
+             default_enabled=False),
 )
 
-# decided from the history in sec_baseline_pairs / sec_account_days, not from one window
+# decided by security/baseline.py after the queries (most from the history in
+# sec_baseline_pairs / sec_account_days), not from one window
 BASELINE_DETECTORS = ("account_off_hours", "account_dormant", "account_new_host", "impossible_travel",
-                      "new_destination")
+                      "new_destination", "service_interactive", "account_first_admin")
+
+# an amount compared with the usual amount at this time of day (sec_volumes), security/usage.py
+USAGE_DETECTORS = ("mass_file_access", "dns_volume", "outbound_volume")
 
 DETECTOR_IDS = tuple(d.id for d in DETECTORS)

@@ -35,14 +35,20 @@ FIELDS: dict[str, tuple[str, ...]] = {
     "impossible_travel": ("source_ip", "source"),
     "new_destination": ("source", "destination_ip"),
     "archive_lookback": ("source", "destination_ip"),
+    "service_interactive": ("source", "source_ip"),
+    "account_first_admin": ("source", "event_action"),
+    "mass_file_access": ("source", "source_ip"),
+    "dns_volume": ("source",),
+    "outbound_volume": ("source", "destination_ip"),
     "volume_anomaly": ("source", "event_category"),
+    "wazuh_alert": ("rule_description", "rule_mitre_id", "data_srcip"),
     "source_silent": (),       # nothing recent to break down
 }
 SIGMA_FIELDS = ("source",)
 TOP = 3
-# A run with a flood of findings must not turn into hundreds of queries; the
-# highest ones get their context, the rest show their numbers only.
-MAX_FINDINGS = 12
+# A run with a flood of findings must not turn into hundreds of queries; the ones that
+# are about to be read (new, medium or high) come first, the rest show their numbers only.
+MAX_FINDINGS = 20
 _SEV = {"high": 3, "medium": 2, "low": 1}
 
 
@@ -51,12 +57,19 @@ def _fields_for(detector: str) -> tuple[str, ...]:
 
 
 async def add_context(fetch, findings: list[dict], fm: FieldMap, time_from: datetime,
-                      time_to: datetime, errors: list[str] | None = None) -> int:
+                      time_to: datetime, errors: list[str] | None = None,
+                      known: set[tuple[str, str]] | None = None) -> int:
     """Sets `metrics["context"] = {gim_field: [[value, count], ...]}` on up to
-    MAX_FINDINGS findings (highest severity, then most events). A failed field is
-    left out and noted in `errors`; the run goes on. Returns queries sent."""
+    MAX_FINDINGS findings: first those without an incident yet (`known` = the
+    (detector, entity) pairs that have one) at medium or higher, then by severity
+    and events. A failed field is left out and noted in `errors`; the run goes on.
+    Returns queries sent."""
     sent = 0
-    order = sorted(findings, key=lambda f: (-_SEV.get(f.get("severity"), 0),
+    known = known or set()
+
+    def waits(f):       # a notification about it may go out in this run
+        return _SEV.get(f.get("severity"), 0) >= 2 and (f.get("detector"), f.get("entity")) not in known
+    order = sorted(findings, key=lambda f: (not waits(f), -_SEV.get(f.get("severity"), 0),
                                             -int((f.get("metrics") or {}).get("count") or 0)))
     for f in order[:MAX_FINDINGS]:
         if not f.get("query"):

@@ -35,6 +35,7 @@ dist/
 .venv/
 venv/
 zap/
+zap-report/
 CLAUDE.md
 
 # Data Node e2e stack secrets (scripts/datanode-stack/up.sh)

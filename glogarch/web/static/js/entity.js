@@ -99,6 +99,23 @@ function entLogins(title, rows, key) {
         <tbody>${rows.map(r => `<tr><td>${entName(r[key])}</td><td>${esc(secUtc(r.first_seen))}</td><td>${esc(secUtc(r.last_seen))}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
+// the host behind the entity (1.59): its kind and agent for the head line, its open vulnerabilities as a block
+function entHostTags(h) {
+    if (!h) return '';
+    return `${h.device ? ` <span class="ipam-tag">${icon('server', 11)} ${esc(devType(h.device))}</span>` : ''} ${agentChip(h)}`;
+}
+
+function entVulns(h) {
+    const v = h && h.vulns;
+    if (!v || !(v.critical || v.high)) return '';
+    const rows = (v.list || []).map(x => `<tr><td class="u-nowrap"><code>${esc(x.cve)}</code></td><td><span class="sec-sev sec-sev-${x.severity === 'critical' ? 'high' : 'medium'}">${esc(t('vuln_' + x.severity))}</span></td><td>${esc((x.packages || '—').split(',').join(', '))}</td><td>${secDT(x.first_seen)}</td></tr>`).join('');
+    const left = v.critical + v.high - (v.list || []).length;
+    return `<div class="ent-block"><h4>${esc(t('ent_vulns'))} <span class="text-muted">${esc(t('ent_vulns_count').replace('{c}', formatNumber(v.critical)).replace('{h}', formatNumber(v.high)))}</span></h4>
+        <p class="text-muted fs-08">${esc(v.host)}${v.since ? ` · ${esc(t('ent_vulns_note').replace('{t}', secUtc(v.since)))}` : ''}</p>
+        <div class="table-wrap ent-scroll"><table class="sec-table"><thead><tr><th>CVE</th><th>${esc(t('sec_th_severity'))}</th><th>${esc(t('ent_th_package'))}</th><th>${esc(t('sec_th_first'))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        ${left > 0 ? `<p class="text-muted fs-08 asset-sugg-more">${esc(t('hunt_more').replace('{n}', formatNumber(left)))}</p>` : ''}</div>`;
+}
+
 async function entOpen(value) {
     const modal = document.getElementById('sec-entity-modal'), el = document.getElementById('sec-entity-content');
     if (!modal) return;
@@ -118,12 +135,13 @@ async function entOpen(value) {
     const parts = d.parts.length ? d.parts.map(p => `<li><button type="button" class="link-btn" data-act="entIncident" data-args="[${Number(p.incident)}]" title="${esc(t('ent_show_incident'))}">#${Number(p.incident)}</button> ${esc(secDetTitle(p.detector, p.title))} · <strong>${esc(String(p.points))}</strong> <span class="text-muted">= ${esc(p.factors.map(riskFactor).join(' × '))}</span></li>`).join('')
         : `<li class="text-muted">${esc(t('ov_none'))}</li>`;
     const more = d.events_total > d.events.length ? `<p class="text-muted fs-08">${esc(t('ent_ev_more').replace('{n}', formatNumber(d.events_total - d.events.length)))}</p>` : '';
-    el.innerHTML = `<div class="ent-head"><code>${esc(d.entity)}</code>${ext}${assetTag(d.asset)}${ipamTag(d.ipam)}${personTag(d.person)}${tiTags(d.threat_intel)}<span class="text-muted fs-08">${esc(d.entity_field)}</span></div>
+    el.innerHTML = `<div class="ent-head"><code>${esc(d.entity)}</code>${ext}${assetTag(d.asset)}${ipamTag(d.ipam)}${personTag(d.person)}${entHostTags(d.host)}${tiTags(d.threat_intel)}<span class="text-muted fs-08">${esc(d.entity_field)}</span></div>
         <div class="ov-tiles ent-tiles">${tiles}</div>
         <div class="ent-block"><h4>${esc(t('ent_trend'))}</h4>${recorded ? '<div class="ent-chart-box" id="ent-chart-box"></div>' : `<p class="text-muted fs-085">${esc(t('ent_trend_empty'))}</p>`}
             ${recorded ? `<details class="ov-table"><summary>${esc(t('ov_as_table'))}</summary><div class="table-wrap ent-scroll"><table class="sec-table"><thead><tr><th>${esc(t('ov_day'))}</th><th>${esc(t('risk_th_score'))}</th></tr></thead>
                 <tbody>${d.trend.slice().reverse().map(p => `<tr><td>${esc(p.day)}</td><td>${p.score == null ? esc(t('ent_no_record')) : esc(entNum(p.score))}</td></tr>`).join('')}</tbody></table></div></details>` : ''}</div>
         <div class="ent-block"><h4>${esc(t('ent_why'))}</h4><ul class="ent-why">${parts}</ul></div>
+        ${entVulns(d.host)}
         ${entLogins(t('ent_sources'), d.login_sources, 'source')}${entLogins(t('ent_accounts'), d.login_accounts, 'account')}
         <div class="ent-block"><h4>${esc(t('ent_timeline'))}</h4>${d.events.length ? `<div class="case-timeline ent-timeline">${d.events.map(entEvent).join('')}</div>${more}` : `<p class="text-muted fs-085">${esc(t('ent_nothing').replace('{n}', d.days))}</p>`}</div>
         <div class="sec-ai-btns"><button type="button" class="btn-secondary sec-ai-close" data-act="entClose">${icon('close', 16)} ${esc(t('btn_close'))}</button>

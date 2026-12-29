@@ -307,6 +307,10 @@ class SecurityConfig(BaseModel):
     # The site's own public addresses or networks (1.41): not external in incidents, and named to the AI
     # (chat, scheduled questions, incident analysis) as this site's own, like the known-benign suppressions.
     own_addresses: list[str] = Field(default_factory=list)
+    # accounts used by programs, not people (1.58, detection service_interactive); `*` = any text
+    service_accounts: list[str] = Field(default_factory=list)
+    # keep which hosts have high or critical vulnerabilities, read from Wazuh's events (1.59, security/vulns.py)
+    use_wazuh_vulns: bool = False
     # Per detector: {"enabled": bool, "min_count": int, "exclude": str}
     detectors: dict[str, dict] = Field(default_factory=dict)
     # Where this site's logs keep what the built-in detectors read (added 1.35,
@@ -464,6 +468,7 @@ class IpamConfig(BaseModel):
     A read-only API key is required (a key that can change data is refused at test and save).
     `use_internal`: jt-ipam's subnets count as internal networks (synced daily);
     `use_enrich`: incident addresses get their jt-ipam record (host, device, owner, port...);
+    `use_assets` (1.59): devices and Wazuh agents beside the asset list (read daily);
     `use_chat`: AI chat may call jt-ipam's read tools (picked in the AI settings);
     `allow_external_llm`: jt-ipam data may go to an LLM outside the private network."""
     enabled: bool = False
@@ -473,11 +478,33 @@ class IpamConfig(BaseModel):
     timeout_seconds: int = 15
     use_internal: bool = True
     use_enrich: bool = True
+    use_assets: bool = False
     use_chat: bool = True
     allow_external_llm: bool = False
     enrich_max_per_run: int = 20
     internal_customers: list[str] = Field(default_factory=list)  # only these customers' subnets count as internal; empty = all
     internal_sections: list[str] = Field(default_factory=list)   # only these sections' subnets; empty = all
+
+
+class MispConfig(BaseModel):
+    """A MISP server as a threat-intelligence source (1.61). OFF by default: nothing connects until it
+    is on. A read-only Auth Key is required (one that can change data is refused at test and save).
+    `cert_sha256`: accept exactly this certificate, for a MISP whose certificate this host does not trust;
+    `days`: indicators changed in the last so many days (0 = all);
+    `to_ids_only` / `published_only`: only indicators MISP marks for detection, only published events;
+    `skip_events`: leave out events whose title contains one of these. The defaults are the two lowest
+    levels in the event titles of the maltrail and IPsum style feeds: single sightings, many of them wrong."""
+    enabled: bool = False
+    url: str = ""
+    api_key: str = ""
+    verify_ssl: bool = True
+    cert_sha256: str = ""
+    timeout_seconds: int = 120
+    days: int = 90
+    to_ids_only: bool = True
+    published_only: bool = True
+    skip_events: list[str] = Field(default_factory=lambda: ["- level 1 -", "- level 2 -"])
+    refresh_hours: int = 24
 
 
 class WebSearchConfig(BaseModel):
@@ -551,6 +578,7 @@ class Settings(BaseModel):
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     ai: AiConfig = Field(default_factory=AiConfig)
     ipam: IpamConfig = Field(default_factory=IpamConfig)
+    misp: MispConfig = Field(default_factory=MispConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
     cve_lookup: CveLookupConfig = Field(default_factory=CveLookupConfig)
     ops: OpsConfig = Field(default_factory=OpsConfig)

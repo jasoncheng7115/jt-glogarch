@@ -123,7 +123,7 @@ function sigmaRender() {
     btRedraw(() => { tb.innerHTML = page.length ? page.map(r => {
         const last = r.last_run_at
             ? (r.last_error ? `<span class="pk-err fs-08">${esc(jobNote(r.last_error))}</span>`
-                : `${esc(t('sigma_last_count').replace('{n}', formatNumber(r.last_count || 0)))}<div class="text-muted fs-08">${esc(secUtc(r.last_run_at))}</div>`)
+                : `${esc(t('sigma_last_count').replace('{n}', formatNumber(r.last_count || 0)))}<div class="text-muted fs-08">${esc(secUtc(r.last_run_at))}</div>${secTook(r.last_ms)}`)
             : `<span class="text-muted">—</span>`;
         const q = r.query ? `<code class="sigma-q" title="${esc(r.query)}">${esc(r.query)}</code>${sigmaNote(r.note)}` : `<span class="pk-err fs-08">${esc(jobNote(r.error))}</span>`;
         return `<tr>

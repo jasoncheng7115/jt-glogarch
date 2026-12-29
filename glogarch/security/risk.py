@@ -9,6 +9,7 @@ page lists, so an operator can see why something ranks high and disagree.
 
     score(entity) = sum over its open incidents in the window of
                     severity weight x external x asset criticality x AI verdict
+                    x reachable from the internet x open vulnerabilities (1.59, jt-ipam and Wazuh)
 
 Closed incidents do not count (someone looked and closed them). With `now` (1.50, what the pages and
 the daily record use) time counts too: an incident loses half its weight every HALF_LIFE_DAYS after it
@@ -30,6 +31,9 @@ SEV_WEIGHT = {"low": 1.0, "medium": 3.0, "high": 8.0}
 CRITICALITY = ("low", "medium", "high", "critical")
 CRIT_MULT = {"low": 1.0, "medium": 1.5, "high": 2.0, "critical": 3.0}
 EXTERNAL_MULT = 1.5
+# 1.59: reachable from the internet (jt-ipam) / open vulnerabilities (vulns.py)
+EXPOSED_MULT = 1.3
+VULN_MULT = {"critical": 1.3, "high": 1.15}
 IDS_DETECTOR = "ids_alert_passed"
 HALF_LIFE_DAYS = 7.0
 CLOSED_MULT = 0.3
@@ -126,12 +130,14 @@ def split_nameless(incidents: list[dict]) -> tuple[list[dict], list[dict]]:
 
 def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int, dict] | None = None,
                    limit: int = 50, ti=None, now: datetime | None = None,
-                   closed_only: bool = False) -> list[dict]:
+                   closed_only: bool = False, vulns=None) -> list[dict]:
     """`ti`: a threat_intel.Matcher (or None): a listed source counts x TI_MULT. `now` (naive UTC): count
-    age and history (module docstring). `closed_only`: also return entities with nothing open."""
+    age and history (module docstring). `closed_only`: also return entities with nothing open. `vulns`: a
+    vulns.HostVulns (or None): what is known to be open on that host."""
     verdicts = verdicts or {}
     out: dict[str, dict] = {}
     asset_of: dict[str, dict | None] = {}
+    vulns_of: dict[str, dict | None] = {}
     for inc in incidents:
         closed = inc.get("status") == "closed"
         if closed and now is None:
@@ -152,11 +158,22 @@ def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int
             pts *= m
             if m != 1.0:
                 factors.append({"k": "asset", "v": asset.get("criticality"), "x": m})
+        ipam = (inc.get("metrics") or {}).get("ipam")
+        if isinstance(ipam, dict) and ipam.get("exposed") and inc.get("external") not in (1, True):
+            pts *= EXPOSED_MULT
+            factors.append({"k": "exposed", "x": EXPOSED_MULT})
+        if ent not in vulns_of:
+            vulns_of[ent] = vulns.of(ent) if vulns else None
+        hv = vulns_of[ent]
+        if hv and (hv["critical"] or hv["high"]):
+            level = "critical" if hv["critical"] else "high"
+            pts *= VULN_MULT[level]
+            factors.append({"k": "vulns", "v": level, "n": hv[level], "x": VULN_MULT[level]})
         listed = ti.match(ent) if ti else []
         if listed:
-            from glogarch.security.threat_intel import FEEDS, TI_MULT
+            from glogarch.security.threat_intel import TI_MULT, info
             pts *= TI_MULT
-            factors.append({"k": "ti", "v": ", ".join(FEEDS[f]["name"] for f in listed), "x": TI_MULT})
+            factors.append({"k": "ti", "v": ", ".join(info(f)["name"] for f in listed), "x": TI_MULT})
         a = verdicts.get(inc["id"]) or {}
         v = a.get("verdict")
         if v in VERDICT_MULT and VERDICT_MULT[v] < 1.0 and not ai_trusted(a):
@@ -189,6 +206,8 @@ def score_entities(incidents: list[dict], assets: list[dict], verdicts: dict[int
             row["asset"] = {k: asset.get(k) for k in ("id", "kind", "value", "name", "criticality", "owner")}
         if listed:
             row["threat_intel"] = listed
+        if hv:
+            row["vulns"] = hv
         row["last_seen"] = max(row["last_seen"], str(inc.get("last_seen") or ""))
         part = {"incident": inc["id"], "detector": inc.get("detector"), "points": round(pts, 2), "factors": factors}
         title = rule_title(str(inc.get("detector", "")), inc.get("metrics"))

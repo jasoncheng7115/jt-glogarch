@@ -230,10 +230,10 @@ async def main():
             const tb = document.getElementById('search-tbody');
             tb.innerHTML = '';
             for (let n = 0; n < 3; n++) _appendHit({
-                timestamp: '2026-08-23T06:22:20.000Z', source: 'router-007',
+                timestamp: '2026-08-23T06:22:20.000Z', source: 'fw-lab-1',
                 level: '6', message: 'x'.repeat(120) + ' n=' + n,
                 archive_file: 'a_' + n + '.json.gz',
-                doc: {source: 'router-007', port: 443, marker: 'ROW' + n},
+                doc: {source: 'fw-lab-1', port: 443, marker: 'ROW' + n},
             });
         }""")
         await pg.wait_for_timeout(300)
@@ -323,7 +323,7 @@ async def main():
             _searchTerms = ['proxy']; _searchFilters = {port: '443'};
             const tb = document.getElementById('search-tbody');
             tb.innerHTML = '';
-            _appendHit({timestamp: '2026-08-23T06:22:20.000Z', source: 'router-007',
+            _appendHit({timestamp: '2026-08-23T06:22:20.000Z', source: 'fw-lab-1',
                         level: '6',
                         message: '<img src=x onerror=alert(1)> PROXY denied <b>x</b>',
                         archive_file: 'a.json.gz',
@@ -461,10 +461,10 @@ async def main():
                "first_seen": "2026-12-23T05:39:17", "last_seen": "2026-12-23T07:39:17", "runs": 2, "peak_count": 3,
                "last_count": 3, "metrics": {"count": 3}, "query": "", "threat_intel": [], "asset": None, "ai": None,
                "cases": [], "ai_running": False, "graylog_url": "", "attack": []}
-        sent = []
+        sent, listed = [], [inc]
 
         async def _inc_list(route):
-            await route.fulfill(json={"incidents": [inc], "total": 1})
+            await route.fulfill(json={"incidents": listed, "total": len(listed)})
 
         async def _inc_status(route):
             sent.append(json.loads(route.request.post_data or "{}").get("status"))
@@ -485,6 +485,19 @@ async def main():
                 done = False
                 print("   ", str(e)[:200])
             check(f"security incident: a click sets it to {want}", done and sent[-1:] == [want], str(sent))
+        # an incident about logins says what the counts are, who it was and what it may mean
+        login_inc = {**inc, "id": 987655, "detector": "auth_success_after_fail", "entity": "192.168.7.20", "external": 0, "severity": "medium",
+                     "metrics": {"count": 12, "success": 43, "card:user_name": 1, "login_kind": "other", "login_account": "",
+                                 "login_failed": [["svc-<b>x</b>", 12]], "login_ok": [["alice", 43]],
+                                 "context": {"source": [["srv1", 12]], "user_name": [["svc-<b>x</b>", 12]]}}}
+        listed[:] = [login_inc]
+        await pg.evaluate("secLoad(0)")
+        shown = await _until(pg, "() => !!document.querySelector('#sec-tbody .sec-login-note')", 8000)
+        txt = await pg.evaluate("() => document.getElementById('sec-tbody').innerText")
+        check("login incident: failed and succeeded accounts and an explanation",
+              shown and "failed logins" in txt and "alice" in txt and "svc-<b>x</b>" in txt, txt[:300])
+        check("login incident: an account name from a log is shown as text",
+              await pg.evaluate("() => !document.querySelector('#sec-tbody b b') && ![...document.querySelectorAll('#sec-tbody b')].some(e => e.textContent === 'x')"))
         await pg.unroute(re.compile(r"/api/security/incidents\?"))
         await pg.unroute(re.compile(r"/api/security/incidents/987654/status$"))
         check("no JS errors while changing an incident's status", len(errs) == n2b, "; ".join(errs[n2b:])[:200])
@@ -988,11 +1001,13 @@ async def main():
         check("daily briefing: the preview shows the text",
               await _until(pg, "() => (document.querySelector('#sec-br-preview:not(.hidden)') || {textContent: ''}).textContent.length > 60"))
         # own public addresses: a pasted column, counted while typing, thousands of rows; nothing is saved
-        own_sent = []
+        own_sent, svc_sent, vul_sent = [], [], []
 
         async def _own(route):
             if route.request.method == "POST":
                 own_sent.append(route.request.post_data_json["own_addresses"])
+                svc_sent.append(route.request.post_data_json["service_accounts"])
+                vul_sent.append(route.request.post_data_json["use_wazuh_vulns"])
                 await route.fulfill(json={"status": "saved", "registered": False})
             else:
                 await route.continue_()
@@ -1006,12 +1021,123 @@ async def main():
         await pg.click('#sec-s-own')
         await pg.keyboard.press("Control+v")        # a real paste: fill() types it line by line and takes minutes
         lots = await pg.inner_text('#sec-s-own-n')
+        await pg.fill('#sec-s-svc', "svc_*\n\nBackup User, sqlagent ")
+        new_rows = await pg.evaluate("""() => ['service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume',
+            'outbound_volume', 'wazuh_alert'].filter(d => { const c = document.querySelector(`#sec-set-body [data-det="${d}"]`) ||
+            document.querySelector(`[data-det="${d}"]`); return c && !/sec_(det|hint)_/.test(c.closest('tr').textContent); }).length""")
+        vul_was = await pg.is_checked('#sec-s-vulns')
+        await pg.click('#sec-s-vulns')
         await pg.click('#sec-set-save-btn')
         check("own addresses: a pasted list is counted once each and sent whole",
               await _until(pg, "() => !document.getElementById('sec-set-save-btn') || !document.getElementById('sec-set-save-btn').disabled")
               and few.endswith("4") and lots.endswith("10,000") and own_sent == [many], f"{few} / {lots} / {[len(x) for x in own_sent]}")
+        check("service accounts: one name per line or comma, a space inside a name is kept",
+              svc_sent == [["svc_*", "Backup User", "sqlagent"]], str(svc_sent))
+        check("settings: the usage and Wazuh detections are listed with a name and a hint", new_rows == 6, str(new_rows))
+        check("settings: the vulnerability switch is sent", vul_sent == [not vul_was], str(vul_sent))
         await pg.unroute("**/api/security/settings")
         check("no JS errors in the entity view", len(errs) == n12, "; ".join(errs[n12:])[:200])
+
+        # devices of jt-ipam beside the asset list (1.59): answers are made up, nothing is saved
+        n12b, added, loads = len(errs), [], []
+        kinds = ["server"] * 230 + ["firewall", "router"]
+        sugg = [{"kind": "ip", "value": f"10.9.{n // 250}.{n % 250 + 1}", "name": f"<b>{k}-{n}</b>", "type": k, "customer": "",
+                 "criticality": "critical" if k == "firewall" else "medium", "agent": "none" if n % 2 else "active"} for n, k in enumerate(kinds)]
+
+        async def _assets(route):
+            if "suggestions" in route.request.url:
+                await route.fulfill(json={"items": sugg})
+            elif route.request.url.endswith("/import"):
+                added.append(route.request.post_data_json)
+                await route.fulfill(json={"saved": len(added[-1]["items"]), "errors": []})
+            else:
+                loads.append("sent")
+                r = await route.fetch()
+                d = await r.json()
+                d["assets"] = [{"id": 1, "kind": "ip", "value": "10.9.9.9", "name": "ui-sim", "criticality": "high", "owner": "", "notes": "",
+                                "known": {"device": "server", "agent": "disconnected", "agent_name": "ui-sim", "agent_last": "2026-12-01T00:00:00Z"}}]
+                d["ipam"], d["suggested"] = True, len(sugg)
+                await route.fulfill(json=d)
+                loads.append("answered")
+        await pg.route("**/api/security/assets**", _assets)
+        try:
+            await pg.goto(f"{BASE}/security", wait_until="networkidle")
+            await pg.click('#sec-tabs .arch-tab[data-arg=risk]')
+            await _until(pg, "() => !!document.querySelector('#sec-a-suggest:not(.hidden):not([hidden])')")
+            said = await pg.evaluate("() => (document.querySelector('#sec-a-tbody') || {innerText: ''}).innerText")
+            check("assets: a row says the device type and its agent",
+                  await pg.evaluate("() => { const c = document.querySelector('#sec-a-tbody .agent-bad'); return !!c && c.textContent === t('agent_disconnected'); }")
+                  and not re.search(r"undefined|null|dev_|agent_", said), said[:160])
+            await pg.click('#sec-a-suggest')
+            await pg.wait_for_selector('#asset-sg-list table')
+            check("asset suggestions: 200 rows at a time, names escaped, nothing ticked",
+                  await pg.locator('#asset-sg-list tbody tr').count() == 200 and await pg.locator('#asset-sg-list b').count() == 0
+                  and await pg.is_disabled('#asset-sg-add') and await pg.locator('#asset-sg-list .asset-sugg-more').count() == 1)
+            await pg.click('#sec-a-form .asset-sugg-bar .custom-select >> nth=0')       # by hand, not select_option()
+            await pg.click('#sec-a-form .custom-select.open .custom-select-option >> text=/firewall|防火牆|ファイアウォール/i')
+            ok = await _until(pg, "() => document.querySelectorAll('#asset-sg-list tbody tr').length === 1")
+            await pg.click('#asset-sg-all')
+            await pg.click('#asset-sg-add')
+            check("asset suggestions: the type list narrows, and what is ticked is sent",
+                  ok and await _until(pg, "() => document.getElementById('sec-a-form').classList.contains('hidden')")
+                  and [[(i["value"], i["criticality"]) for i in a["items"]] for a in added] == [[(sugg[230]["value"], "critical")]], str(added)[:200])
+        finally:
+            for _ in range(50):         # the list is read again after the import: taking the route away under it fails the click after
+                await pg.wait_for_timeout(100)
+                if loads.count("sent") == loads.count("answered"):
+                    break
+            await pg.unroute("**/api/security/assets**")
+        check("no JS errors in the asset suggestions", len(errs) == n12b, "; ".join(errs[n12b:])[:200])
+
+        # MISP connection card (1.61): the server's answers are made up, nothing is saved and no MISP is asked
+        n12c, posted, asked = len(errs), [], []
+        fp = ":".join(["AB"] * 32)
+        cfg = {"enabled": False, "url": "", "api_key": "", "verify_ssl": True, "cert_sha256": "", "days": 90, "to_ids_only": True,
+               "published_only": True, "skip_events": ["- level 1 -"], "refresh_hours": 24, "timeout_seconds": 120}
+        done = {"running": False, "progress": {}, "refreshed_at": "2026-12-01 03:00:00", "count": 23002, "events": 3, "error": ""}
+
+        async def _misp(route):
+            url, body = route.request.url, (route.request.post_data_json if route.request.method == "POST" else None)
+            if body is not None:
+                posted.append((url.rsplit("/", 1)[1], body))
+            if url.endswith("/status"):
+                asked.append(1)
+                await route.fulfill(json={**done, "running": True, "progress": {"rows": 5000}} if len(asked) < 2 else done)
+            elif url.endswith("/test"):
+                await route.fulfill(status=400, json={"error": "This host does not trust the MISP certificate. Compare its SHA-256 fingerprint "
+                                                      f"with the one on the MISP host, then enter it: {fp}"})
+            elif url.endswith("/config"):
+                cfg.update({k: v for k, v in body.items() if k in cfg}, api_key="abcd***wxyz")
+                await route.fulfill(json={"ok": True, "config": cfg, "status": {"running": False}, "reading": True})
+            else:
+                await route.fulfill(json={"config": cfg, "status": {"running": False}})
+        await pg.route("**/api/misp**", _misp)
+        try:
+            await pg.goto(f"{BASE}/settings", wait_until="networkidle")
+            await pg.wait_for_selector("#misp-url")
+            off = await pg.is_disabled('[data-act="refreshMisp"]')
+            await pg.click("#misp-enabled")
+            await pg.fill("#misp-url", "https://misp.invalid")
+            await pg.fill("#misp-key", "R" * 40)
+            await pg.fill("#misp-skip", " - level 1 - , test ,")
+            await pg.click('[data-act="testMispConfig"]')
+            said = await _until(pg, "() => document.getElementById('settings-misp-result').innerText.includes('AB:AB:AB')")
+            whole = await pg.evaluate("() => [...document.querySelectorAll('.card-actions button')].filter(b => b.offsetParent && b.scrollHeight > 40).length")
+            check("MISP: off by default, a certificate that is not trusted shows its fingerprint, button labels stay on one line",
+                  off and said and whole == 0, f"{off} {said} {whole}")
+            await pg.click('[data-act="saveMispConfig"]')
+            ran = await _until(pg, "() => document.getElementById('misp-status').innerText.includes('5,000')")
+            ended = await _until(pg, "() => document.getElementById('misp-status').innerText.includes('23,002')")
+            kept = next((b for k, b in posted if k == "config"), {})
+            check("MISP: what was entered is sent, and the sync is followed to its end",
+                  ran and ended and kept.get("enabled") is True and kept.get("skip_events") == ["- level 1 -", "test"] and kept.get("days") == 90
+                  and await pg.input_value("#misp-key") == "abcd***wxyz" and not await pg.is_disabled('[data-act="refreshMisp"]'), str((ran, ended)))
+        finally:
+            await pg.unroute("**/api/misp**")
+        # the refused test above answers 400 on purpose and the browser logs that once: nothing else is let off
+        own = [e for e in errs[n12c:] if "status of 400" in e][:1]
+        errs[n12c:] = [e for e in errs[n12c:] if e not in own]
+        check("no JS errors in the MISP card", len(errs) == n12c, "; ".join(errs[n12c:])[:200])
 
         # AI verdicts and the notes about the site (1.51); the note is removed again
         n13 = len(errs)
@@ -1232,6 +1358,66 @@ async def main():
         await pg.unroute("**/api/security/blocks**")
         check("no JS errors in the block list", len(errs) == n13c, "; ".join(errs[n13c:])[:200])
 
+        # refused fields (1.62): the answers are made here, so no field type is ever changed on a real server
+        n13d = len(errs)
+        pins = []
+
+        def _ref(field, ftype, pin, **kw):
+            return {"kind": "field_type", "field": field, "ftype": ftype, "total": 5, "today": 1, "per_day": [], "last_at": "2026-12-28T01:00:00",
+                    "last_index": "g_1", "samples": ["2023-5"], "index_set": "g", "index_set_id": "s1", "index_set_title": "Set one",
+                    "pin_type": pin, "can_pin": True, "pinned": "", "inference": None, **kw}
+        ref = [_ref("f_date", "date", "string", samples=["<b>x</b>"], inference={
+                   "confidence": "likely", "senders": 2, "at": "2026-12-28T01:00:00", "sources": [
+                       {"input": "i1", "input_title": "In", "source": "h1", "count": 9, "sample": "2023/5/1", "why": "one_of_few"}]}),
+               _ref("f_num", "float / long", "double", kind="type_change", samples=[]),
+               _ref("f_done", "date", "string", pinned="string", can_pin=False), _ref("f_other", "long", "string", index_set_id="s2", index_set_title="Set two")]
+
+        async def _opsref(route):
+            if route.request.method == "POST":
+                body = route.request.post_data_json
+                pins.append(body)
+                for r in ref:
+                    if r["index_set_id"] == body["index_set_id"] and r["field"] in [x["field"] for x in body["fields"]]:
+                        r.update(pinned=r["pin_type"], can_pin=False)
+                await route.fulfill(json={"ok": True, "fields": {x["field"]: x["type"] for x in body["fields"]}, "index_set": "Set"})
+                return
+            d = await (await route.fetch()).json()
+            d.update(fields=ref, other=[{**_ref("", "", "string", kind="other"), "samples": ["some_exception: <i>why</i>"]},
+                                        {**_ref("", "", "string", kind="other"), "samples": []}])
+            await route.fulfill(json=d)
+        await pg.route("**/api/ops?server=*", _opsref)
+        await pg.route("**/api/ops/pin-string", _opsref)
+        await pg.goto(BASE + "/cluster-ops#refused")
+        check("refused fields: one tick box per field that can be pinned, and each reason is shown",
+              await _until(pg, "() => document.querySelectorAll('#ops-failures .ops-pick').length === 3"
+                               " && document.getElementById('ops-failures').innerText.includes('some_exception: <i>why</i>')"
+                               " && document.getElementById('ops-failures').innerText.includes(t('ops_reason_none'))"
+                               " && document.getElementById('ops-failures').innerText.includes(t('ops_why_one_of_few'))"
+                               " && document.getElementById('ops-failures').innerText.includes('<b>x</b>')"
+                               " && !/undefined|NaN|ops_[a-z]+_/.test(document.getElementById('ops-failures').innerText)"))
+        await pg.click('#ops-failures .ops-pick >> nth=0')
+        check("refused fields: the button counts the ticked ones", await _until(
+            pg, "() => document.querySelector('#ops-failures [data-act=opsPinPicked]').innerText.trim() === t('ops_pin_picked').replace('{n}', '1')"))
+        await pg.click('#ops-failures [data-act-change=opsPickAll]')
+        await pg.click('#ops-failures [data-act=opsPinPicked]')
+        check("refused fields: the question names each field and its new type", await _until(
+            pg, "() => { const x = document.getElementById('global-confirm-modal'); return x && x.innerText.includes('f_date')"
+                " && x.innerText.includes('f_num') && !x.innerText.includes('f_other') && x.innerText.includes(t('ops_pin_as_num')); }"))
+        await pg.click('#global-confirm-modal button >> nth=0')
+        check("refused fields: the second index set is asked about on its own", await _until(
+            pg, "() => { const x = document.getElementById('global-confirm-modal'); return x && x.innerText.includes('f_other') && !x.innerText.includes('f_date'); }"))
+        await pg.click('#global-confirm-modal button >> nth=0')
+        check("refused fields: every ticked field is pinned to its own type and no longer offered", await _until(
+            pg, "() => document.querySelectorAll('#ops-failures .ops-pinned').length === 4 && !document.querySelector('#ops-failures .ops-pick')")
+            and [[(x["field"], x["type"]) for x in p["fields"]] for p in pins]
+            == [[("f_date", "string"), ("f_num", "double")], [("f_other", "string")]], str(pins))
+        await pg.click('#global-confirm-modal button >> nth=0')
+        await pg.unroute("**/api/ops?server=*")
+        await pg.unroute("**/api/ops/pin-string")
+        check("no JS errors in the refused fields", len(errs) == n13d, "; ".join(errs[n13d:])[:200])
+        await pg.goto(BASE + "/security")
+        await pg.wait_for_selector('#sec-tabs')
+
         # blind spots (1.52): the answer is made here, so nothing is asked of Graylog
         n14 = len(errs)
         blind = {"last": {"server": "s", "ran_by": "x", "ran_at": "2026-12-27 01:00:00", "result": {
@@ -1259,6 +1445,41 @@ async def main():
                                " && document.getElementById('sec-blind').classList.contains('hidden')"))
         await pg.unroute("**/api/security/blindspots", _blind)
         check("no JS errors in the blind-spot panel", len(errs) == n14, "; ".join(errs[n14:])[:200])
+
+        # rule upkeep (1.60): the answer is made here, so the site's own rules do not matter
+        n14b = len(errs)
+        base = {"kind": "builtin", "title": "", "level": "", "enabled": True, "mode": "active", "ms": 120, "shared": 2, "error": "",
+                "observed": 0, "incidents": 0, "open": 0, "judged": 0, "harmless": 0, "ignored": 0, "last_hit": "", "advice": []}
+        upk = {"rows": [{**base, "detector": "sigma:9", "kind": "sigma", "title": "<b>rule</b>", "error": "HTTP 400", "advice": ["error"]},
+                        {**base, "detector": "waf_scanner", "incidents": 120, "ms": 6400, "advice": ["many", "slow"],
+                         "last_hit": "2026-12-28 01:00:00"},
+                        {**base, "detector": "auth_spray", "ms": None}],
+               "counts": {"error": 1, "harmless": 0, "many": 1, "slow": 1, "decide": 0, "quiet": 0}, "days": 30, "ran": "",
+               "enabled": 3, "total": 3, "ms": 6640, "limits": {"many": 100, "harmless": 80, "judged": 5, "slow": 5, "observe": 14}}
+
+        async def _upkeep(route):
+            await route.fulfill(status=200, content_type="application/json", body=json.dumps(upk))
+        await pg.route("**/api/security/upkeep", _upkeep)
+        await pg.goto(f"{BASE}/security", wait_until="networkidle")
+        await pg.click('[data-act=secToggleUpkeep]')
+        urows = "document.querySelectorAll('#sec-upkeep tbody tr').length"
+        check("rule upkeep: the rules that deserve a look are shown, a title escaped",
+              await _until(pg, f"() => {urows} === 2 && document.getElementById('sec-upkeep').innerText.includes('<b>rule</b>')"
+                               " && !/undefined|NaN|\\{[a-z]\\}/.test(document.getElementById('sec-upkeep').innerText)"))
+        await pg.click('#sec-upkeep [data-act=upkOnly][data-arg=slow]')
+        check("rule upkeep: a filter keeps its own rules", await _until(pg, f"() => {urows} === 1"))
+        await pg.click('#sec-upkeep .blind-bar [data-act=upkOnly]')
+        check("rule upkeep: every rule can be shown", await _until(pg, f"() => {urows} === 3"))
+        await pg.click('#sec-upkeep [data-act=upkIncidents]')
+        check("rule upkeep: the number opens the incidents of that rule",
+              await _until(pg, "() => document.querySelector('#sec-tabs .active').dataset.arg === 'incidents'"
+                               " && document.getElementById('sec-f-detector').value === 'waf_scanner'"
+                               " && document.getElementById('sec-f-days').value === '30'"))
+        await pg.click('#sec-upkeep [data-act=upkOpen][data-arg=sigma]')
+        check("rule upkeep: a Sigma rule opens the Sigma list",
+              await _until(pg, "() => document.querySelector('#sec-tabs .active').dataset.arg === 'sigma'"))
+        await pg.unroute("**/api/security/upkeep", _upkeep)
+        check("no JS errors in the rule upkeep panel", len(errs) == n14b, "; ".join(errs[n14b:])[:200])
 
         # look back in the archives (1.53): the answers are made here, so no setting of the site changes
         n15 = len(errs)

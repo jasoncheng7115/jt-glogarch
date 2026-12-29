@@ -348,15 +348,15 @@ def security():
         (t("Count", "統計", "集計"), t("Fixed aggregations in Graylog: failed and successful logins, IDS alerts, WAF records. Counts only, never message text.",
                                         "在 Graylog 跑固定的聚合查詢：登入失敗與成功、IDS 告警、WAF 記錄。只讀筆數，不讀訊息內容。",
                                         "Graylog で固定の集計：ログインの失敗と成功、IDS アラート、WAF 記録。件数だけで、本文は読みません。")),
-        (t("Detect", "偵測", "検知"), t("Brute force, password spraying, web scans, silent sources, unusual volume, logins unlike the account's usual ones, your Sigma rules, and correlation rules that join several events of one account, address or host.",
-                                         "暴力破解、密碼噴灑、網站掃描、來源停止傳送、記錄量異常、與平常不同的帳號登入、您的 Sigma 規則，以及把同一個帳號、位址或主機的多種事件連起來的關聯規則。",
-                                         "総当たり、パスワードスプレー、Web スキャン、送信停止、ログ量の異常、普段と異なるログイン、お手持ちの Sigma ルール、そして同じアカウント・アドレス・ホストの複数のイベントを結び付ける相関ルール。")),
+        (t("Detect", "偵測", "検知"), t("Brute force, password spraying, web scans, silent sources, unusual volume, logins and administrator rights unlike the account's usual ones, more files, DNS queries or data sent out than usual, high-level Wazuh alerts, your Sigma rules, and correlation rules that join several events of one account, address or host.",
+                                         "暴力破解、密碼噴灑、網站掃描、來源停止傳送、記錄量異常、與平常不同的帳號登入與管理權限使用、檔案存取、DNS 查詢或對外傳輸量明顯高於平常、Wazuh 高重要度告警、您的 Sigma 規則，以及把同一個帳號、位址或主機的多種事件連起來的關聯規則。",
+                                         "総当たり、パスワードスプレー、Web スキャン、送信停止、ログ量の異常、普段と異なるログインと管理者権限の使用、普段を大きく超えるファイルアクセス・DNS クエリ・外部への送信量、Wazuh の重要度の高いアラート、お手持ちの Sigma ルール、そして同じアカウント・アドレス・ホストの複数のイベントを結び付ける相関ルール。")),
         (t("Filter", "排除", "除外"), t("Suppressions for known sources or networks; what a WAF blocked stays quiet unless it is a flood.",
                                          "已知來源或網段可設定排除；WAF 已擋下的請求不會通知，除非數量很大。",
                                          "既知の送信元やネットワークは抑制できます。WAF が遮断したものは、大量でない限り通知しません。")),
-        (t("Enrich", "補充", "補足"), t("Who reported it, MITRE ATT&amp;CK techniques, threat intelligence lists, asset criticality and a risk score.",
-                                         "回報來源、MITRE ATT&amp;CK 技術、威脅情資清單、資產重要性與風險分數。",
-                                         "報告元、MITRE ATT&amp;CK のテクニック、脅威インテリジェンス、資産の重要度とリスクスコア。")),
+        (t("Enrich", "補充", "補足"), t("Who reported it, MITRE ATT&amp;CK techniques, threat intelligence lists, asset criticality, unpatched vulnerabilities found by Wazuh, and a risk score.",
+                                         "回報來源、MITRE ATT&amp;CK 技術、威脅情資清單、資產重要性、Wazuh 回報的未修補弱點與風險分數。",
+                                         "報告元、MITRE ATT&amp;CK のテクニック、脅威インテリジェンス、資産の重要度、Wazuh が検出した未修正の脆弱性、リスクスコア。")),
         (t("Notify", "通知", "通知"), t("New or escalated incidents go to your channels, with a link back to the incident.",
                                          "新的或升級的事件送到通知管道，並附上回到該事件的連結。",
                                          "新規または深刻度の上がったインシデントを、インシデントへのリンク付きで通知します。")),
@@ -385,6 +385,9 @@ def security():
         t("A blind-spot list names log sources that are not parsed or not covered, assets that send nothing, and rules that never match",
           "偵測盲點清單會列出沒有解析或沒有偵測涵蓋的記錄來源、沒有送記錄的資產，以及一直沒有命中的規則",
           "検知の死角の一覧に、解析されていない・検知の対象外のログソース、ログを送らない資産、一致しないルールを示します"),
+        t("Rule upkeep: every rule with its incidents of the last 30 days, how many people called harmless and how long its query takes; the ones that deserve a look come first",
+          "規則維護：列出每條規則最近 30 天的事件數、人員判定無害的數量與查詢耗時，建議查看的規則排在前面",
+          "ルールの手入れ：各ルールの直近 30 日間のインシデント数、担当者が無害と判定した件数、クエリの所要時間を一覧にし、確認が必要なものを先に示します"),
         t("Look back in the archives: whether an address, domain, account or file hash appears in archived logs, also after Graylog deleted them; the archives can be checked again when the threat lists change",
           "歷史比對：查位址、網域、帳號或檔案雜湊值是否出現在已歸檔的記錄中，Graylog 已刪除的也查得到；威脅清單更新時可重新比對歸檔",
           "過去の照合：アドレス、ドメイン、アカウント、ファイルハッシュがアーカイブ済みのログに現れたかを、Graylog から削除された後でも調べます。脅威リストの更新時に改めて照合できます"),
@@ -402,9 +405,9 @@ def security():
                 f'<div class="reccard"><h3>{t("Where the evidence comes from", "證據從哪裡來", "証拠の出どころ")}</h3>' \
                 f'<p>{t("The AI analysis of an incident does not let the model choose queries: jt-glogarch runs fixed queries scoped to the incident (counts, top values, successful logins of the same source, a few sample messages) and asks for one JSON verdict. When further checks are turned on, the model may pick some from a fixed list first. Addresses in the answer that are not in the evidence are flagged.", "資安事件的 AI 分析不讓模型自己決定查詢：jt-glogarch 只執行限定在該事件範圍內的固定查詢（筆數、前幾名的值、同一來源的成功登入、少量範例訊息），並要求模型回覆一份 JSON 判斷。啟用進一步追查時，模型可先從固定清單中挑選檢查項目。回覆中出現證據裡沒有的位址會被標示出來。", "インシデントの AI 分析では、モデルにクエリを選ばせません。jt-glogarch がインシデントの範囲に限った固定クエリ（件数、上位の値、同じ送信元の成功ログイン、少数のサンプル）を実行し、JSON の判定を 1 つ求めます。追加調査を有効にすると、モデルは先に固定の一覧から確認項目を選べます。証拠にないアドレスが回答に出ると印を付けます。")}</p></div></div>'
     return section("security", t("A security center for Graylog Open", "Graylog Open 的資安中心", "Graylog Open のセキュリティセンター"),
-                   t("Turns what Graylog already collects into incidents you can work through, without sending logs anywhere.",
-                     "把 Graylog 已經收到的記錄整理成可以逐一處理的資安事件，記錄不會送往任何地方。",
-                     "Graylog がすでに集めているログを、順に対処できるインシデントにまとめます。ログをどこにも送りません。"), body)
+                   t("Turns what Graylog already collects into incidents you can work through, on your own host.",
+                     "把 Graylog 已經收到的記錄整理成可以逐一處理的資安事件，在您自己的主機上執行。",
+                     "Graylog がすでに集めているログを、順に対処できるインシデントにまとめます。お手元のホストで動作します。"), body)
 
 
 def ai():
@@ -597,14 +600,22 @@ def notify_integrate():
           ("External AI tools use the same read-only Graylog tools at <code>/mcp</code> with a Graylog token, rate-limited and audited.",
            "外部 AI 工具可用 Graylog token 透過 <code>/mcp</code> 使用同一組唯讀工具，有頻率限制並記入稽核。",
            "外部の AI ツールは Graylog トークンで <code>/mcp</code> から同じ読み取り専用ツールを使えます（レート制限・監査あり）。")),
-         ("⊕", ("Public feeds (optional)", "公開情資（選用）", "公開フィード（任意）"),
-          ("Spamhaus DROP, Tor exit nodes, abuse.ch Feodo, CINS Army, blocklist.de, Emerging Threats, IPsum and C2IntelFeeds for threat intelligence, and the SigmaHQ rule library. All off until you enable them.",
-           "威脅情資使用 Spamhaus DROP、Tor 出口節點、abuse.ch Feodo、CINS Army、blocklist.de、Emerging Threats、IPsum、C2IntelFeeds，另有 SigmaHQ 規則庫；全部預設關閉，需自行啟用。",
-           "脅威インテリジェンスに Spamhaus DROP、Tor 出口ノード、abuse.ch Feodo、CINS Army、blocklist.de、Emerging Threats、IPsum、C2IntelFeeds、さらに SigmaHQ ルールライブラリ。すべて有効にするまでオフです。"))]
+         ("⌂", ("jt-ipam (optional)", "jt-ipam（選用）", "jt-ipam（任意）"),
+          ("Devices, networks and owners behind the addresses in your logs, read-only; the asset list can be filled from it.",
+           "以唯讀方式取得記錄中位址對應的裝置、網段與負責人，也可用來加入資產清單。",
+           "ログ中のアドレスに対応する機器・ネットワーク・担当者を読み取り専用で取得し、資産一覧への追加にも使えます。")),
+         ("⛨", ("Wazuh (optional)", "Wazuh（選用）", "Wazuh（任意）"),
+          ("High-level alerts become incidents and unpatched vulnerabilities raise a host's risk, from the Wazuh records already in Graylog.",
+           "使用 Graylog 中已有的 Wazuh 記錄：高重要度告警成為資安事件，未修補的弱點會提高主機的風險排名。",
+           "Graylog にある Wazuh のログを使い、重要度の高いアラートをインシデントにし、未修正の脆弱性でホストのリスクを上げます。")),
+         ("⊕", ("Threat intelligence (optional)", "威脅情資（選用）", "脅威情報（任意）"),
+          ("Eight public address lists such as Spamhaus DROP, Tor exits and IPsum, your own MISP server with a read-only key, and the SigmaHQ rule library. All off until you enable them.",
+           "Spamhaus DROP、Tor 出口節點、IPsum 等 8 份公開清單，以唯讀金鑰連接的自家 MISP 伺服器，以及 SigmaHQ 規則庫；預設關閉，需自行啟用。",
+           "Spamhaus DROP、Tor 出口ノード、IPsum など 8 種の公開リスト、読み取り専用キーで接続する自社の MISP サーバー、SigmaHQ ルールライブラリ。有効にするまでオフです。"))]
     integ = section("integrate", t("Works with what you already run", "和現有系統一起運作", "今ある仕組みと一緒に動く"),
-                    t("Everything it talks to is listed here; nothing else is contacted.", "會連線的對象都列在這裡，不會連到其他地方。",
-                      "接続先はここに挙げたものだけで、それ以外には接続しません。"),
-                    f'<div class="grid three">{"".join(card(ic, t(*h), t(*b)) for ic, h, b in I)}</div>', alt=True)
+                    t("The systems it connects to and what each is used for. Notification channels, web search and CVE lookup are contacted only when you set them up.", "它連接的系統與用途。通知管道、網路搜尋與 CVE 查詢在您設定後才會連線。",
+                      "接続するシステムとその用途です。通知チャネル、Web 検索、CVE 照会には、設定した場合だけ接続します。"),
+                    f'<div class="grid four">{"".join(card(ic, t(*h), t(*b)) for ic, h, b in I)}</div>', alt=True)
     return notif + integ
 
 

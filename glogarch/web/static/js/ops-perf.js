@@ -33,7 +33,7 @@ async function perfLoad() {
         _perf.data = d;
         perfRender();
     }
-    _perf.timer = setTimeout(_perfTick, Math.max(15, (d && d.interval) || 60) * 1000);
+    _perf.timer = setTimeout(_perfTick, d && d.running ? 3000 : Math.max(15, (d && d.interval) || 60) * 1000);   // running: its button waits for the end
 }
 
 function _perfTick() {

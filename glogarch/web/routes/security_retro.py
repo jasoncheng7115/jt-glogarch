@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from glogarch.archive import index_builder
 from glogarch.security import retro_run
 from glogarch.security.retro import InputError
-from glogarch.security.threat_intel import FEEDS
+from glogarch.security.threat_intel import active_feeds, info
 from glogarch.web.routes.api import _audit, _config_path, _db, _settings
 
 router = APIRouter()
@@ -20,7 +20,7 @@ def overview(request: Request):
     settings, db = _settings(request), _db(request)
     cur = retro_run.current()
     return {"index": index_builder.status(settings, db), "auto": settings.security.retro_auto,
-            "ti_enabled": settings.security.ti_enabled, "current": cur.view() if cur else None, "history": db.list_retro()}
+            "ti_enabled": bool(active_feeds(settings)), "current": cur.view() if cur else None, "history": db.list_retro()}
 
 
 @router.get("/security/retro/{rid}")
@@ -30,7 +30,7 @@ def one(request: Request, rid: int):
         return JSONResponse({"error": "This look back is no longer kept"}, status_code=404)
     r["result"].pop("reported", None)
     for v in r["result"]["values"]:
-        v["feeds"] = [FEEDS[f]["name"] if f in FEEDS else f for f in v["feeds"]]
+        v["feeds"] = [info(f)["name"] for f in v["feeds"]]
     return r
 
 

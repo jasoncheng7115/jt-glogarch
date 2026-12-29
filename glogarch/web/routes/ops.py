@@ -61,11 +61,12 @@ def summarize(db, server: str, now: datetime | None = None) -> dict:
     for r in rows.values():
         r["today"] = r["per_day"].get(days[-1], 0)
         r["per_day"] = [[d, r["per_day"][d]] for d in days]
-        if r["kind"] == F.FIELD_TYPE and r["field"]:
-            src = db.ops_source_get(server, r["field"])
+        if r["kind"] in (F.FIELD_TYPE, F.TYPE_CHANGE) and r["field"]:
+            src = db.ops_source_get(server, r["field"]) if r["kind"] == F.FIELD_TYPE else None
             r["inference"] = (src or {}).get("result")
             r["inferred_at"] = (src or {}).get("inferred_at")
-            r["pinned"] = ((sets.get(r["index_set"]) or {}).get("pinned") or {}).get(r["field"]) == "string"
+            r["pin_type"] = F.pin_type(r["ftype"])
+            r["pinned"] = _pinned_for(((sets.get(r["index_set"]) or {}).get("pinned") or {}).get(r["field"]), r["pin_type"])
             r["can_pin"] = not r["pinned"] and bool(r["index_set_id"]) and F.can_pin_string(r["field"]) \
                 and not is_graylog_internal_prefix(r["index_set"])
             out_fields.append(r)
@@ -74,6 +75,11 @@ def summarize(db, server: str, now: datetime | None = None) -> dict:
     out_fields.sort(key=lambda r: (-r["today"], -r["total"]))
     out_other.sort(key=lambda r: -r["total"])
     return {"days": days, "fields": out_fields, "other": out_other}
+
+
+def _pinned_for(pinned: str | None, want: str) -> str:
+    """The custom type already set, when it solves the refusal ("" otherwise): string takes every value."""
+    return pinned if pinned == "string" or (pinned == "double" and want == "double") else ""
 
 
 def _field_limit(srv, fields: dict | None) -> dict:
@@ -99,6 +105,8 @@ def ops_get(request: Request, server: str = ""):
     if fields:
         for c in fields.get("conflicts") or []:
             c["failing"] = c["field"] in failing
+            c["pin_type"] = F.pin_type(c.get("types"))
+            c["can_pin"] = F.can_pin_string(c["field"])
         pinned = {x.get("id"): x.get("pinned") or {} for x in db.ops_get(srv.name, "index_sets")[0] or []}
         for x in fields.get("index_sets") or []:
             x["pinned"] = pinned.get(x.get("id")) or {}
@@ -167,50 +175,66 @@ async def ops_settings(request: Request):
     return {"ok": True, "config": new.model_dump()}
 
 
+MAX_PIN = 200
+
+
 @router.post("/ops/pin-string")
 async def ops_pin_string(request: Request):
-    """Pin a field as string (keyword) on one index set, Graylog's own custom field type. Takes
+    """Pin fields on one index set to a type every value fits in, Graylog's own custom field type:
+    string (keyword) or double. `field` + `type`, or `fields: [{field, type}]` for several. Takes
     effect at the next index rotation: rotate=false, so no index is rotated (or deleted) early."""
     body = await request.json() or {}
     srv = _server(request, body.get("server"))
     if srv is None:
         return JSONResponse({"error": "Unknown server"}, status_code=400)
-    field = str(body.get("field") or "")
-    set_id = str(body.get("index_set_id") or "")
-    if not F.can_pin_string(field):
+    items = body.get("fields") if isinstance(body.get("fields"), list) else [body]
+    want: dict[str, str] = {}
+    for x in items:
+        x = x if isinstance(x, dict) else {}
+        want[str(x.get("field") or "")] = str(x.get("type") or "string")
+    if not want or len(want) > MAX_PIN or not all(F.can_pin_string(f) and tp in F.PIN_TYPES for f, tp in want.items()):
         return JSONResponse({"error": "This field cannot be changed here"}, status_code=400)
+    set_id = str(body.get("index_set_id") or "")
     if not set_id or not set_id.isalnum() or len(set_id) > 64:
         return JSONResponse({"error": "Unknown index set"}, status_code=400)
+    done: dict[str, str] = {}
 
     async def go(c: gla.AlertingClient):
         s = await c._req("GET", f"/system/indices/index_sets/{set_id}")
         prefix = (s or {}).get("index_prefix") or ""
         if not prefix or is_graylog_internal_prefix(prefix):
             return {"refused": True}
-        await c._req("PUT", "/system/indices/mappings",
-                     json={"rotate": False, "field": field, "index_sets": [set_id], "type": "string"})
+        for field, tp in want.items():
+            if field in done:                 # a retry after a new sign-in does not repeat what is set
+                continue
+            await c._req("PUT", "/system/indices/mappings",
+                         json={"rotate": False, "field": field, "index_sets": [set_id], "type": tp})
+            done[field] = tp
         return {"index_set": (s or {}).get("title") or prefix, "prefix": prefix}
 
     res, err = await _call(request, srv, go)
     if err is None and res.get("refused"):
         return JSONResponse({"error": "Graylog's own index sets are not changed here"}, status_code=400)
+    who = getattr(gl_identity.get(request.session, srv.name), "username", "")
+    where = (res or {}).get("prefix") or set_id
+    for field, tp in done.items():            # those set before a failure are recorded too
+        _audit(request, "ops_field_pinned_string" if tp == "string" else "ops_field_pinned_number",
+               f"server={srv.name} index_set={where} field={field} graylog_user={who}")
+        _note_pinned(_db(request), srv.name, set_id, field, tp)
     if err is not None:
         if getattr(err, "status_code", 0) != 403:
-            _audit(request, "ops_field_pin_failed", f"server={srv.name} index_set={set_id} field={field}")
+            left = [f for f in want if f not in done]
+            _audit(request, "ops_field_pin_failed", f"server={srv.name} index_set={set_id} field={','.join(left)[:300]}")
         return err
-    who = getattr(gl_identity.get(request.session, srv.name), "username", "")
-    _audit(request, "ops_field_pinned_string",
-           f"server={srv.name} index_set={res['prefix']} field={field} graylog_user={who}")
-    _note_pinned(_db(request), srv.name, set_id, field)
-    return {"ok": True, **res}
+    return {"ok": True, "fields": done, **res}
 
 
-def _note_pinned(db, server: str, set_id: str, field: str) -> None:
+def _note_pinned(db, server: str, set_id: str, field: str, tp: str) -> None:
     """Show the field as pinned at once instead of after the next hourly read."""
     sets, _ = db.ops_get(server, "index_sets")
     for s in sets or []:
         if s.get("id") == set_id:
-            s["pinned"] = {**(s.get("pinned") or {}), field: "string"}
+            s["pinned"] = {**(s.get("pinned") or {}), field: tp}
             db.ops_set(server, "index_sets", sets)
 
 

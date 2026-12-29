@@ -459,12 +459,18 @@ security:
   ai_investigate: false       # v1.51.0: the AI picks further checks from a fixed list before its verdict
   ai_investigate_rounds: 3    # 1..6 rounds of up to 3 checks; at most 30 searches, 60,000 tokens, 15 minutes
   ai_notify_verdicts: []      # v1.29.0: e.g. [malicious, suspicious]: one follow-up notification after automatic analysis
+  use_wazuh_vulns: false      # v1.59.0: keep each host's open vulnerabilities from Wazuh's events; they raise its risk rank
+  own_addresses: []           # v1.39.0: the site's own public addresses and networks (up to 10,000 entries)
+  service_accounts: []        # v1.58.0: accounts used by programs ("svc_*"; * = any text); the detection
+                              #   service_interactive reports only these
   field_map: {}               # v1.35.0: where this site keeps what the built-in detections read (Settings -> Field mapping);
                               #   keys q_auth_failure, q_auth_success, q_ids_passed, q_web_attack (queries),
                               #   f_peer, f_waf_peer (comma lists), f_account, f_host, f_ids_signature,
                               #   f_ids_severity, f_ids_peer, f_uri, f_vhost, f_category; missing = GIM default
                               #   (1.35) q_waf_blocked: which web attacks the WAF refused (read inside
                               #   q_web_attack); f_status: the HTTP response code (incident context)
+                              #   (1.61) q_waf_normal: requests the WAF itself calls ordinary; they do not
+                              #   count towards the severity of a web scan
   sigma_field_map: {}         # v1.27.0: Sigma field -> Graylog field (edited on the Sigma tab)
   sigma_max_rules: 50         # enabled Sigma rules, one aggregation each per run
   corr_max_rules: 20          # v1.49.0: correlation rules that may be enabled
@@ -603,6 +609,52 @@ window says so on the page, and the card lists it until the service restarts. An
 not loaded shows only its Modelfile or Ollama's default: ask one question, then test again.
 
 ---
+
+## ipam — jt-ipam (v1.39, default OFF)
+
+Reads names, devices and networks from [jt-ipam](https://github.com/jasoncheng7115/jt-ipam) over its MCP endpoint. Set
+it on the Settings page, where the connection can be tested before saving.
+
+```yaml
+ipam:
+  enabled: false
+  url: ""                    # jt-ipam's MCP endpoint
+  api_key: ""                # a read-only key; a key that can change data is refused
+  verify_ssl: true
+  timeout_seconds: 15
+  use_internal: true         # its subnets count as internal networks (read once a day)
+  use_enrich: true           # incident addresses get their host, device, owner and switch port
+  use_assets: false          # since v1.59: devices and Wazuh agents beside the asset list (read once a day)
+  use_chat: true             # AI chat may use its read tools
+  allow_external_llm: false  # its data may go to an LLM outside the private network
+  enrich_max_per_run: 20     # addresses looked up per security analysis
+  internal_customers: []     # only these customers' subnets count as internal; empty = all
+  internal_sections: []      # only these sections' subnets; empty = all
+```
+
+## misp — MISP threat intelligence (v1.61, default OFF)
+
+Reads the indicators of a [MISP](https://www.misp-project.org/) server as one more threat-intelligence list. Set it on
+the Settings page, where the connection can be tested before saving. Works without `security.ti_enabled`, which is for
+the public lists.
+
+```yaml
+misp:
+  enabled: false
+  url: ""                    # https://misp.example.com
+  api_key: ""                # a read-only key; a key that can change data is refused
+  verify_ssl: true
+  cert_sha256: ""            # accept exactly the certificate with this SHA-256 fingerprint (own certificate)
+  timeout_seconds: 120
+  days: 90                   # indicators changed in the last so many days; 0 = all
+  to_ids_only: true          # only indicators MISP marks for detection
+  published_only: true       # only published events
+  skip_events: ["- level 1 -", "- level 2 -"]   # leave out events whose title contains one of these
+  refresh_hours: 24
+```
+
+In MISP, create a user whose role is read-only, then an Auth Key for it with *Read only* ticked and the address of this
+host as the allowed IP. Up to 100,000 indicators are kept, the newest first.
 
 ## web_search — Web search for AI chat (v1.40, default OFF)
 

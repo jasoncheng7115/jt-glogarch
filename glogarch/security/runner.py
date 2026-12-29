@@ -17,16 +17,14 @@ from glogarch.core.database import ArchiveDB
 from glogarch.graylog.client import GraylogClient
 from glogarch.graylog.system import SystemMonitor
 from glogarch.ratelimit.limiter import RateLimiter
-from glogarch.security.detectors import (
-    ANOMALY_FACTOR, ANOMALY_HISTORY_DAYS, ANOMALY_LEARN_DAYS, ANOMALY_MEDIUM_FACTOR, ANOMALY_MIN_DAYS,
-    ANOMALY_Z, NEW_SOURCE_LEARN_DAYS, NEW_SOURCE_MEMORY_DAYS, sev_rank,
-)
+from glogarch.security.detectors import NEW_SOURCE_LEARN_DAYS, NEW_SOURCE_MEMORY_DAYS, sev_rank
 from glogarch.security.baseline import critical_sources, decide_and_record
 from glogarch.security.context import add_context
 from glogarch.security.engine import run_detectors
 from glogarch.security.fieldmap import FieldMap
-from glogarch.security.graylog_fetch import make_fetch, make_group_fetch, make_pair_fetch
+from glogarch.security.graylog_fetch import make_fetch, make_group_fetch, make_pair_fetch, make_sum_fetch
 from glogarch.security.suppress import apply_conditions, split_suppressions
+from glogarch.security.usage import record_usage, usage_findings, volume_findings
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security")
@@ -163,7 +161,8 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                 t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc),
                 settings=cfg.detectors, global_exclude=cfg.exclude_query, sigma_rules=rules,
                 fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map, internal_nets=nets,
-                fetch_groups=make_group_fetch(client), critical_sources=critical_sources(assets))
+                fetch_groups=make_group_fetch(client), critical_sources=critical_sources(assets),
+                fetch_sums=make_sum_fetch(client), service_accounts=cfg.service_accounts)
             corr: dict = {"findings": [], "observed": [], "queries": 0, "errors": []}
             if corr_rules:
                 from glogarch.security.correlation_run import run_rules
@@ -174,6 +173,15 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                 except Exception as e:      # the detections' own findings are kept
                     log.warning("Correlation rules failed", server=server.name, error=str(e))
                     corr["errors"].append(f"correlation: {str(e)[:200]}")
+            if cfg.use_wazuh_vulns:
+                from glogarch.security import vulns
+                from glogarch.security.graylog_fetch import make_rows_fetch
+                try:
+                    res.queries += await vulns.read(db, server.name, make_rows_fetch(client), now, exclude=cfg.exclude_query,
+                                                    agent_field=FieldMap.from_config(cfg.field_map).agent)
+                except Exception as e:      # read again by the next run, from the same place
+                    log.warning("Vulnerability events not read", server=server.name, error=str(e))
+                    res.errors.append(f"vulnerabilities: {str(e)[:200]}")
             res.queries += corr["queries"]
             res.errors += corr["errors"]
     except Exception as e:
@@ -184,7 +192,7 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
 
     for rid, out in res.sigma.items():
         try:
-            db.record_sigma_result(rid, out["count"], out["error"])
+            db.record_sigma_result(rid, out["count"], out["error"], out.get("ms"))
         except Exception as e:
             log.warning("Sigma rule result not recorded", rule=rid, error=str(e))
     first = parse_db_ts(db.first_security_run_at())
@@ -205,7 +213,7 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
     if res.groups:
         findings += decide_and_record(db, server.name, res.groups, t_from, now,
                                       fm=FieldMap.from_config(cfg.field_map), assets=assets, nets=nets,
-                                      exclude=cfg.exclude_query)
+                                      exclude=cfg.exclude_query, service_accounts=cfg.service_accounts)
     if res.volume_settings is not None:
         findings += volume_findings(db, server.name, res.volumes, now, int(cfg.window_minutes),
                                     min_count=res.volume_settings["min_count"],
@@ -213,6 +221,10 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                                     host_field=FieldMap.from_config(cfg.field_map).host)
         rate = 60.0 / max(1, int(cfg.window_minutes))
         db.record_volumes(server.name, [(f, k, n * rate) for f, k, n in res.volumes], now.replace(minute=0, second=0))
+    if res.usage:
+        findings += usage_findings(db, server.name, res.usage, now, int(cfg.window_minutes),
+                                   fm=FieldMap.from_config(cfg.field_map), global_exclude=cfg.exclude_query, nets=nets)
+        record_usage(db, server.name, res.usage, now, int(cfg.window_minutes))
     suppressed = 0
     try:
         findings, hits, pending = split_suppressions(findings, server.name, db.list_suppressions(), now)
@@ -237,7 +249,8 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
             async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
                 res.queries += await add_context(
                     make_fetch(client), findings, FieldMap.from_config(cfg.field_map),
-                    t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc), res.errors)
+                    t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc), res.errors,
+                    known=db.current_security_keys(server.name, now, cfg.reopen_hours))
         except Exception as e:
             log.warning("Incident context not collected", error=str(e))
         # the jt-ipam record of each address (host, device, owner, switch port...): never fatal
@@ -331,70 +344,6 @@ def new_source_findings(db: ArchiveDB, server: str, pairs: list[tuple[str, str, 
                     "external": True if ext else (False if all(is_external(b) is False for b, _ in srcs) else None),
                     "query": build_query(f"{fm.q_auth_success} AND {fm.account}:{lucene_quote(a)} "
                                          f"AND {fm.peer[0]}:({ors})", global_exclude)})
-    return out
-
-
-def _median(vals: list[float]) -> float:
-    v = sorted(vals)
-    n = len(v)
-    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
-
-
-def usual_rate(samples: dict[str, float], observed: set[str], now: datetime) -> tuple[float, float, int] | None:
-    """(median, robust sigma, days) of the rate at this time of day: for each of the
-    last ANOMALY_HISTORY_DAYS days, the mean of the hours now-24h*k -1h..+1h. An hour
-    in which the analysis ran (`observed`) but this key had no row counts as 0; a day
-    on which the analysis did not run at that time is left out. None when fewer than
-    ANOMALY_MIN_DAYS days remain."""
-    from glogarch.core.database import _dt_to_str
-    base = now.replace(minute=0, second=0, microsecond=0)
-    days = []
-    for k in range(1, ANOMALY_HISTORY_DAYS + 1):
-        hours = [_dt_to_str(base - timedelta(days=k) + timedelta(hours=d)) for d in (-1, 0, 1)]
-        seen = [h for h in hours if h in observed]
-        if not seen:
-            continue
-        days.append(sum(samples.get(h, 0.0) for h in seen) / len(seen))
-    if len(days) < ANOMALY_MIN_DAYS:
-        return None
-    med = _median(days)
-    mad = _median([abs(x - med) for x in days]) * 1.4826
-    return med, max(mad, 0.1 * med, 1.0), len(days)
-
-
-def volume_findings(db: ArchiveDB, server: str, volumes: list[tuple[str, str, int]], now: datetime,
-                    window_minutes: int, *, min_count: int, exclude: str = "", global_exclude: str = "",
-                    host_field: str = "source") -> list[dict]:
-    """A host or event category sending far more than usual at this time of day
-    (see detectors.ANOMALY_*). Called BEFORE this run's volumes are recorded."""
-    from glogarch.security.engine import build_query, is_external, lucene_quote
-    per_hour = 60.0 / max(1, window_minutes)
-    since = now - timedelta(days=ANOMALY_HISTORY_DAYS + 1)
-    learned = now - timedelta(days=ANOMALY_LEARN_DAYS)
-    out = []
-    for fld in sorted({f for f, _, _ in volumes}):
-        rows = [(k, n) for f, k, n in volumes if f == fld and n * per_hour >= min_count]
-        if not rows:
-            continue
-        samples, observed, first = db.volume_history(server, fld, [k for k, _ in rows], since)
-        for key, n in rows:
-            f = parse_db_ts(first.get(key))
-            if f is None or f > learned:
-                continue                       # history too young: still learning
-            usual = usual_rate(samples.get(key, {}), observed, now)
-            if usual is None:
-                continue
-            med, sigma, days = usual
-            rate = n * per_hour
-            if rate < ANOMALY_FACTOR * max(med, 1.0) or (rate - med) / sigma < ANOMALY_Z:
-                continue
-            ratio = rate / max(med, 1.0)
-            out.append({"detector": "volume_anomaly", "entity": key, "entity_field": fld,
-                        "severity": "medium" if ratio >= ANOMALY_MEDIUM_FACTOR else "low",
-                        "metrics": {"count": n, "rate": round(rate), "usual": round(med),
-                                    "ratio": round(ratio, 1), "days": days},
-                        "external": is_external(key) if fld == host_field else None,
-                        "query": build_query(f"{fld}:{lucene_quote(key)}", exclude, global_exclude)})
     return out
 
 

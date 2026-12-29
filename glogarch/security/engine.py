@@ -10,19 +10,22 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Awaitable, Callable
 
 from glogarch.security.detectors import (
     BASELINE_DETECTORS,
-    BASELINE_HOURS, DETECTORS, SILENT_HOURS, Detector, Probe,
+    BASELINE_HOURS, DETECTORS, SILENT_HOURS, STATIC_FILES, USAGE_DETECTORS, Detector, Probe,
 )
+from glogarch.security import logins
 from glogarch.security.fieldmap import FieldMap
 from glogarch.security.netset import NetSet, as_netset
 
 EMPTY = "(Empty Value)"
 MAX_SUCCESS_CANDIDATES = 50
+MAX_WAF_CANDIDATES = 200      # every peer the scan detection can bring up
 
 # fetch(query, group_field, metrics, time_from, time_to, limit) -> list[dict]
 # Each row: {"entity": str, "count": int, "card:user_name": int, ...}
@@ -48,6 +51,29 @@ class Coverage:
     missing: int = 0     # events in the "(Empty Value)" bucket
     truncated: bool = False  # the group limit was reached
     error: str = ""
+    ms: int | None = None    # how long Graylog took to answer (1.60); None = nothing was asked
+
+
+class Clock:
+    """Adds up the time spent waiting for Graylog, whichever fetcher was used."""
+
+    def __init__(self):
+        self.total = 0.0
+
+    def wrap(self, fn):
+        if fn is None:
+            return None
+
+        async def timed(*a, **kw):
+            t0 = time.monotonic()
+            try:
+                return await fn(*a, **kw)
+            finally:
+                self.total += time.monotonic() - t0
+        return timed
+
+    def since(self, mark: float) -> int:
+        return round((self.total - mark) * 1000)
 
 
 @dataclass
@@ -66,6 +92,10 @@ class RunResult:
     # baseline.decide_and_record compares them with the history
     groups: dict = field(default_factory=dict)
     groups_cache: dict = field(default_factory=dict)      # two detections read the same rows
+    # amounts to compare with the usual (1.58): detector -> {"rows": [(key, amount, {metrics})],
+    # "min_count", "exclude"}, see security/usage.py
+    usage: dict = field(default_factory=dict)
+    clock: Clock = field(default_factory=Clock)
 
 
 def metric_key(fn: str, fld: str | None) -> str:
@@ -186,23 +216,26 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                         fetch_pairs=None,
                         field_map: dict | None = None,
                         internal_nets=None,
-                        fetch_groups=None, critical_sources: list[str] | None = None) -> RunResult:
+                        fetch_groups=None, critical_sources: list[str] | None = None,
+                        fetch_sums=None, service_accounts: list[str] | None = None) -> RunResult:
     """`settings` maps detector id -> {"enabled": bool, "min_count": int,
     "exclude": str}; missing keys fall back to the detector's defaults.
     `field_map` = security.field_map (fieldmap.py): where this site keeps what.
     `internal_nets`: the site's own networks (jt-ipam), internal even when public.
-    `critical_sources`: the addresses rated critical or high (new_destination asks only for them)."""
+    `critical_sources`: the addresses rated critical or high (new_destination asks only for them).
+    `service_accounts`: names of security.service_accounts (service_interactive reports only those)."""
     settings = settings or {}
     fm = FieldMap.from_config(field_map)
     PROBES = fm.probes()
     res = RunResult()
+    fetch, fetch_pairs, fetch_groups, fetch_sums = map(res.clock.wrap, (fetch, fetch_pairs, fetch_groups, fetch_sums))
     active: list[tuple[Detector, int, str]] = []
     for det in DETECTORS:
         s = settings.get(det.id) or {}
         if not s.get("enabled", det.default_enabled):
             continue
         min_count = int(s.get("min_count") or det.min_count)
-        exclude = s["exclude"] if "exclude" in s else fm.exclude_default(det.exclude)
+        exclude = s["exclude"] if "exclude" in s else fm.exclude_default(det.exclude, det.id)
         blocked_min = int(s.get("blocked_min_count") or det.blocked_min_count) if det.blocked_min_count else 0
         active.append((replace(det, blocked_min_count=blocked_min), min_count, exclude))
 
@@ -215,7 +248,7 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
         if key in cache:
             return cache[key]
         q = build_query(probe.query, exclude, global_exclude)
-        cov = Coverage(probe.id, fld)
+        cov, mark = Coverage(probe.id, fld), res.clock.total
         try:
             res.queries += 1
             try:
@@ -227,11 +260,12 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                 res.queries += extra
             rows = canon_rows(probe, rows)
         except Exception as e:  # recorded per probe; the other probes still run
-            cov.error = str(e)[:300]
+            cov.error, cov.ms = str(e)[:300], res.clock.since(mark)
             res.errors.append(f"{probe.id}/{fld}: {cov.error}")
             res.coverage.append(cov)
             cache[key] = None
             return None
+        cov.ms = res.clock.since(mark)
         for r in rows:
             cov.events += int(r.get("count") or 0)
             if r.get("entity") == EMPTY:
@@ -248,7 +282,17 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
             continue
         if det.id in BASELINE_DETECTORS:
             await _baseline(fetch_groups, res, det, PROBES[det.probe], min_count, exclude, global_exclude,
-                            time_from, time_to, fm, critical_sources or [])
+                            time_from, time_to, fm, critical_sources or [], service_accounts or [])
+            continue
+        if det.id == "outbound_volume":
+            await _outbound(fetch_sums, res, PROBES[det.probe], min_count, exclude, global_exclude,
+                            time_from, time_to, internal_nets)
+            continue
+        if det.id in USAGE_DETECTORS:
+            probe = PROBES[det.probe]
+            rows = await rows_for(probe, probe.fields[0], exclude)
+            if rows is not None:
+                res.usage[det.id] = {"rows": _usage_rows(det.id, rows), "min_count": min_count, "exclude": exclude}
             continue
         if det.id == "volume_anomaly":
             await _volume(fetch, res, PROBES[det.probe], build_query("*", exclude, global_exclude), time_from, time_to)
@@ -264,9 +308,14 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
             if not rows:
                 continue
             hits = [r for r in rows if r.get("entity") not in (None, "", EMPTY) and qualifies(eff, r)]
+            if det.skip_ordinary:
+                hits = await _without_ordinary(fetch, res, eff, probe, rows, hits, fld, time_from, time_to, fm,
+                                               exclude, global_exclude)
             if det.id == "auth_success_after_fail":
                 hits = await _with_success(fetch, res, hits, fld, time_from, time_to,
                                            build_query(fm.q_auth_success, global_exclude))
+                hits = await _judge_logins(fetch, res, hits, fld, fm, build_query(probe.query, exclude, global_exclude),
+                                           build_query(fm.q_auth_success, global_exclude), time_from, time_to)
             if det.blocked_min_count:
                 hits = await _with_blocked(fetch, res, hits, fld, time_from, time_to,
                                            build_query(f"({probe.query}) AND ({fm.q_waf_blocked})",
@@ -274,11 +323,16 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
             for r in hits:
                 ent = str(r["entity"])
                 ext = is_external(ent, internal_nets)
-                sev = severity_for(eff, r, ext)
+                judged = r.pop("_judged", r)     # what is left without ordinary requests
+                sev = severity_for(eff, judged, ext)
                 if sev is None:
                     continue
-                if blocked_only(eff, r) and int(r.get("count") or 0) < det.blocked_min_count:
+                if r.get("ordinary") and not qualifies(eff, judged):
+                    sev = "low"   # too little besides ordinary requests: recorded, not shouted
+                elif blocked_only(eff, r) and int(judged.get("count") or 0) < det.blocked_min_count:
                     sev = "low"   # refused by the WAF and not a flood: recorded, not shouted
+                if det.id == "auth_success_after_fail":
+                    sev = logins.severity(r, ext, sev)
                 res.findings.append(Finding(
                     detector=det.id, entity=ent, entity_field=fld, severity=sev,
                     metrics={k: v for k, v in r.items() if k != "entity"},
@@ -299,16 +353,17 @@ async def _sigma(fetch, res: RunResult, rule: dict, time_from, time_to, global_e
     """One enabled Sigma rule: its converted query, counted per `group_by` (a host
     by default); every group at or above the rule's threshold is a finding."""
     fld = rule.get("group_by") or "source"
-    q = build_query(rule["query"], global_exclude)
+    q, mark = build_query(rule["query"], global_exclude), res.clock.total
     try:
         res.queries += 1
         rows = await fetch(q, fld, (("count", None),), time_from, time_to, 100)
     except Exception as e:
         err = str(e)[:300]
         res.errors.append(f"sigma {rule['id']}: {err}")
-        res.sigma[rule["id"]] = {"count": None, "error": err}
+        res.sigma[rule["id"]] = {"count": None, "error": err, "ms": res.clock.since(mark)}
         return
-    res.sigma[rule["id"]] = {"count": sum(int(r.get("count") or 0) for r in rows), "error": ""}
+    res.sigma[rule["id"]] = {"count": sum(int(r.get("count") or 0) for r in rows), "error": "",
+                              "ms": res.clock.since(mark)}
     for r in rows:
         ent = str(r.get("entity") or "")
         n = int(r.get("count") or 0)
@@ -324,7 +379,7 @@ async def _sigma(fetch, res: RunResult, rule: dict, time_from, time_to, global_e
 
 async def _pairs(fetch_pairs, res: RunResult, probe: Probe, query: str, time_from, time_to) -> None:
     """Collects (account, source) pairs; the runner decides which are new (it has the history)."""
-    cov = Coverage(probe.id, "+".join(probe.fields))
+    cov, mark = Coverage(probe.id, "+".join(probe.fields)), res.clock.total
     if fetch_pairs is None:
         cov.error = "no pair aggregation available"
         res.coverage.append(cov)
@@ -333,10 +388,11 @@ async def _pairs(fetch_pairs, res: RunResult, probe: Probe, query: str, time_fro
         res.queries += 1
         rows = await fetch_pairs(query, probe.fields, time_from, time_to, probe.limit)
     except Exception as e:
-        cov.error = str(e)[:300]
+        cov.error, cov.ms = str(e)[:300], res.clock.since(mark)
         res.errors.append(f"{probe.id}: {cov.error}")
         res.coverage.append(cov)
         return
+    cov.ms = res.clock.since(mark)
     for r in rows:
         n = int(r.get("count") or 0)
         cov.events += n
@@ -350,7 +406,7 @@ async def _pairs(fetch_pairs, res: RunResult, probe: Probe, query: str, time_fro
 
 
 async def _baseline(fetch_groups, res: RunResult, det: Detector, probe: Probe, min_count: int, exclude: str,
-                    global_exclude: str, time_from, time_to, fm: FieldMap, sources: list[str]) -> None:
+                    global_exclude: str, time_from, time_to, fm: FieldMap, sources: list[str], services: list[str]) -> None:
     """The rows a behaviour baseline compares with its history (security/baseline.py). A
     detection that cannot work here (window too long, no address rated critical) says so in
     the coverage instead of looking quiet."""
@@ -371,6 +427,8 @@ async def _baseline(fetch_groups, res: RunResult, det: Detector, probe: Probe, m
             problem = "No address in the asset list is rated critical or high, so there is nothing to watch"
         q = f"({q}) AND {fm.net_src}:({' OR '.join(lucene_quote(s) for s in sources)})"
         limits = [max(1, len(sources)), probe.limit]
+    elif det.id == "service_interactive" and not services:
+        problem = "No service account is listed in the settings, so there is nothing to watch"
     if problem:
         res.coverage.append(Coverage(probe.id, fld, error=problem))
         return
@@ -378,15 +436,16 @@ async def _baseline(fetch_groups, res: RunResult, det: Detector, probe: Probe, m
     key = (probe.id, q)
     done = res.groups_cache.get(key)
     if done is None:
-        cov = Coverage(probe.id, fld)
+        cov, mark = Coverage(probe.id, fld), res.clock.total
         try:
             res.queries += 1
             raw = await fetch_groups(q, probe.fields, time_from, time_to, limits)
         except Exception as e:      # recorded; the other detections still run
-            cov.error = str(e)[:300]
+            cov.error, cov.ms = str(e)[:300], res.clock.since(mark)
             res.errors.append(f"{probe.id}: {cov.error}")
             res.coverage.append(cov)
             return
+        cov.ms = res.clock.since(mark)
         done = []
         for vals, n in raw:
             cov.events += n
@@ -400,19 +459,83 @@ async def _baseline(fetch_groups, res: RunResult, det: Detector, probe: Probe, m
     res.groups[det.id] = {"rows": done, "min_count": min_count, "exclude": exclude}
 
 
+def _usage_rows(det_id: str, rows: list[dict]) -> list[tuple[str, float, dict]]:
+    """mass_file_access counts distinct files, dns_volume queries; the other number goes along."""
+    card = "card:file_path" if det_id == "mass_file_access" else "card:vendor_dns_query"
+    out = []
+    for r in rows:
+        ent, n, c = str(r.get("entity") or ""), int(r.get("count") or 0), int(r.get(card) or 0)
+        if ent in ("", EMPTY):
+            continue
+        if det_id == "mass_file_access":
+            out.append((ent, c, {"count": n}))
+        else:
+            out.append((ent, n, {"count": n, "dns_names": c} if c else {"count": n}))
+    return out
+
+
+OUTBOUND_DESTS = 50          # largest destinations asked for per source
+MB = 1_000_000
+
+
+async def _outbound(fetch_sums, res: RunResult, probe: Probe, min_count: int, exclude: str,
+                    global_exclude: str, time_from, time_to, nets) -> None:
+    """MB each source sent to external addresses. A source that only talked to internal ones is
+    kept with 0: that is its usual amount."""
+    src, dst = probe.fields
+    byt = probe.metrics[0][1]
+    cov, mark = Coverage(probe.id, f"{src}+{dst}"), res.clock.total
+    res.coverage.append(cov)
+    if fetch_sums is None:
+        cov.error = "no group aggregation available"
+        return
+    try:
+        res.queries += 1
+        raw = await fetch_sums(build_query(probe.query, exclude, global_exclude), probe.fields, byt,
+                               time_from, time_to, (probe.limit, OUTBOUND_DESTS))
+    except Exception as e:          # recorded; the other detections still run
+        cov.error = str(e)[:300]
+        if "not supported for aggregation [sum]" in str(e):
+            cov.error = f"The field {byt} is stored as text, so its bytes cannot be added up"
+        res.errors.append(f"{probe.id}: {cov.error}")
+        return
+    finally:
+        cov.ms = res.clock.since(mark)
+    by_src: dict[str, dict] = {}
+    for (s, d), total, n in raw:
+        cov.events += n
+        if str(s) in ("", EMPTY) or str(d) in ("", EMPTY):
+            cov.missing += n
+            continue
+        row = by_src.setdefault(str(s), {"bytes": 0, "count": 0, "to": []})
+        if total and is_external(str(d), nets):
+            row["bytes"] += total
+            row["count"] += n
+            row["to"].append((total, str(d)))
+    if cov.events and not any(total for _, total, _ in raw):
+        cov.error = f"The connection events have no number of bytes in the field {byt}"
+        return
+    cov.truncated = len(by_src) >= probe.limit
+    rows = [(s, r["bytes"] / MB, {"count": r["count"],
+                                  "destinations": [d for _, d in sorted(r["to"], reverse=True)[:5]]})
+            for s, r in by_src.items()]
+    res.usage["outbound_volume"] = {"rows": rows, "min_count": min_count, "exclude": exclude}
+
+
 async def _volume(fetch, res: RunResult, probe: Probe, query: str, time_from, time_to) -> None:
     """Counts of the window per host and per event category; the runner compares
     them with their history (it has it)."""
     for fld in probe.fields:
-        cov = Coverage(probe.id, fld)
+        cov, mark = Coverage(probe.id, fld), res.clock.total
         try:
             res.queries += 1
             rows = await fetch(query, fld, probe.metrics, time_from, time_to, probe.limit)
         except Exception as e:
-            cov.error = str(e)[:300]
+            cov.error, cov.ms = str(e)[:300], res.clock.since(mark)
             res.errors.append(f"{probe.id}/{fld}: {cov.error}")
             res.coverage.append(cov)
             continue
+        cov.ms = res.clock.since(mark)
         for r in rows:
             n = int(r.get("count") or 0)
             cov.events += n
@@ -432,16 +555,17 @@ async def _silent(fetch, res: RunResult, probe: Probe, min_count: int, query: st
     recent_from = time_to - timedelta(hours=SILENT_HOURS)
     base_from = recent_from - timedelta(hours=BASELINE_HOURS)
     host = probe.fields[0]
-    cov = Coverage(probe.id, host)
+    cov, mark = Coverage(probe.id, host), res.clock.total
     try:
         res.queries += 2
         base = await fetch(query, host, probe.metrics, base_from, recent_from, probe.limit)
         recent = await fetch(query, host, probe.metrics, recent_from, time_to, probe.limit)
     except Exception as e:
-        cov.error = str(e)[:300]
+        cov.error, cov.ms = str(e)[:300], res.clock.since(mark)
         res.errors.append(f"{probe.id}/{host}: {cov.error}")
         res.coverage.append(cov)
         return
+    cov.ms = res.clock.since(mark)
     for r in base:
         cov.events += int(r.get("count") or 0)
         if r.get("entity") == EMPTY:
@@ -466,8 +590,64 @@ async def _silent(fetch, res: RunResult, probe: Probe, min_count: int, query: st
 
 def blocked_only(det: Detector, row: dict) -> bool:
     """The WAF refused (almost) all of it: what got through is below the
-    detection's own minimum. Unknown (no `blocked` count) = not blocked."""
-    return "blocked" in row and int(row.get("passed") or 0) < det.min_count
+    detection's own minimum. Unknown (no `blocked` count) = not blocked.
+    Ordinary requests the WAF let through are not part of the question."""
+    return "blocked" in row and int(row.get("passed") or 0) - int(row.get("ordinary") or 0) < det.min_count
+
+
+def ordinary_exclude(fm, static_only: bool = False) -> str:
+    """What says nothing about an attack: static files, and requests the WAF itself calls ordinary.
+    A request the WAF refused always counts, and so does a static file a numbered WAF rule matched
+    (unless the WAF calls it ordinary all the same)."""
+    static = f"({fm.uri}:{STATIC_FILES} AND NOT (_exists_:rule_id AND NOT ({fm.q_waf_normal})))"
+    what = static if static_only else f"(({fm.q_waf_normal}) OR {static})"
+    return f"{what} AND NOT ({fm.q_waf_blocked})"
+
+
+async def _without_ordinary(fetch, res, det, probe, rows, hits, fld, time_from, time_to, fm, *excludes):
+    """The same peers without their ordinary requests (1.61). A product that logs every request
+    made anyone who opened a few pages of a single-page website look like a scanner.
+
+    One more aggregation; a second one only for peers that no longer qualify, and then without
+    static files alone: whoever still asked for many different pages is kept (as `low`), a visit
+    that was mostly pictures and scripts is no finding. A failed query leaves things as they were.
+    """
+    if not hits and len(rows) < probe.limit:
+        return hits
+
+    async def again(static_only: bool, ids: list[str]) -> dict[str, dict] | None:
+        q = build_query(probe.query, *excludes, ordinary_exclude(fm, static_only))
+        if ids:
+            q += f" AND {fld}:({' OR '.join(map(lucene_quote, ids))})"
+        try:
+            res.queries += 1
+            got = canon_rows(probe, await fetch(q, fld, probe.metrics, time_from, time_to, probe.limit))
+        except Exception as e:
+            res.errors.append(f"waf_ordinary/{fld}: {str(e)[:300]}")
+            return None
+        return {str(r["entity"]): r for r in got if r.get("entity") not in (None, "", EMPTY)}
+
+    left = await again(False, [])
+    if left is None:
+        return hits
+    listed = {str(r["entity"]) for r in rows}
+    # a full list ends at its smallest count: a peer missing from it may still have that many
+    floor = min((int(r.get("count") or 0) for r in left.values()), default=0) if len(left) >= probe.limit - 1 else 0
+    out, unsure = [], []
+    for r in hits:
+        ent = str(r["entity"])
+        if ent not in left and floor >= det.min_count:
+            out.append(r)
+            continue
+        judged = left.get(ent) or {"entity": ent, "count": 0}
+        r = {**r, "ordinary": max(0, int(r.get("count") or 0) - int(judged.get("count") or 0)), "_judged": judged}
+        (out if qualifies(det, judged) else unsure).append(r)
+    if unsure:
+        pages = await again(True, [str(r["entity"]) for r in unsure])
+        out += [r for r in unsure if pages is None or qualifies(det, pages.get(str(r["entity"])) or {})]
+    # whom many ordinary visitors had pushed out of the first list
+    out += [r for ent, r in left.items() if ent not in listed and qualifies(det, r)]
+    return out
 
 
 async def _with_blocked(fetch, res, hits, fld, time_from, time_to, blocked_query):
@@ -476,7 +656,7 @@ async def _with_blocked(fetch, res, hits, fld, time_from, time_to, blocked_query
     let through, the pre-1.35 behaviour), never drops them."""
     if not hits:
         return hits
-    top = sorted(hits, key=lambda r: -int(r.get("count") or 0))[:MAX_SUCCESS_CANDIDATES]
+    top = sorted(hits, key=lambda r: -int(r.get("count") or 0))[:MAX_WAF_CANDIDATES]
     ids = " OR ".join(lucene_quote(str(r["entity"])) for r in top)
     try:
         res.queries += 1
@@ -518,4 +698,26 @@ async def _with_success(fetch, res, hits, fld, time_from, time_to, ok_query):
         n = ok.get(str(r["entity"]))
         if n:
             out.append({**r, "success": n})
+    return out
+
+
+async def _judge_logins(fetch, res, hits, fld, fm: FieldMap, fail_query, ok_query, time_from, time_to):
+    """Who failed, who got in, and in which order (security/logins.py). What cannot be read keeps
+    its place in the list as it was before 1.63."""
+    out = []
+    for i, r in enumerate(hits):
+        if i >= logins.MAX_JUDGED:
+            out.append(r)
+            continue
+        peer = f"{fld}:{lucene_quote(str(r['entity']))}"
+        try:
+            found, n = await logins.judge(fetch, f"{fail_query} AND {peer}", f"{ok_query} AND {peer}", fm.account,
+                                          time_from, time_to)
+        except Exception as e:
+            res.errors.append(f"login order/{fld}: {str(e)[:300]}")
+            out.append(r)
+            continue
+        res.queries += n
+        if found is not None:
+            out.append({**r, **found})
     return out

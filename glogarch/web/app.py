@@ -300,6 +300,8 @@ def create_app() -> FastAPI:
     app.include_router(ai_followup_router, prefix="/api")
     from glogarch.web.routes.ipam import router as ipam_router
     app.include_router(ipam_router, prefix="/api")
+    from glogarch.web.routes.misp import router as misp_router
+    app.include_router(misp_router, prefix="/api")
     from glogarch.web.routes.websearch import router as websearch_router
     app.include_router(websearch_router, prefix="/api")
     from glogarch.web.routes.cve import router as cve_router

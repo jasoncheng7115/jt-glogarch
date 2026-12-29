@@ -4,7 +4,7 @@
 // keep what each detection reads. Rendered inside the Security settings panel.
 const _fm = {form: null, open: false, results: {}, busy: ''};
 
-const FM_GROUPS = ['auth', 'ids', 'waf', 'net', 'other'];
+const FM_GROUPS = ['auth', 'admin', 'ids', 'waf', 'net', 'file', 'dns', 'wazuh', 'other'];
 
 function fmView() { return (_sec.data && _sec.data.field_map) || null; }
 

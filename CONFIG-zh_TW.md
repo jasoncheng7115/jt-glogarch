@@ -454,12 +454,17 @@ security:
   ai_investigate: false       # v1.51.0：AI 下判斷前，從固定清單中再選幾項檢查
   ai_investigate_rounds: 3    # 1 到 6 輪，每輪最多 3 項；最多 30 次查詢、60,000 token、15 分鐘
   ai_notify_verdicts: []      # v1.29.0：例如 [malicious, suspicious]，自動分析後送出一則後續通知
+  use_wazuh_vulns: false      # v1.59.0：從 Wazuh 記錄保存每台主機未修補的弱點，並提高其風險排名
+  own_addresses: []           # v1.39.0：自家公網位址與網段（最多 10,000 筆）
+  service_accounts: []        # v1.58.0：給程式使用的帳號（"svc_*"，* 代表任意文字），
+                              #   service_interactive 只看這裡列出的帳號
   field_map: {}               # v1.35.0：內建偵測讀取的資料在本站的哪個欄位（設定 → 欄位對應）；
                               #   項目 q_auth_failure、q_auth_success、q_ids_passed、q_web_attack（搜尋條件），
                               #   f_peer、f_waf_peer（逗號分隔）、f_account、f_host、f_ids_signature、
                               #   f_ids_severity、f_ids_peer、f_uri、f_vhost、f_category；未設定＝GIM 預設
                               #   （1.35）q_waf_blocked：哪些網站攻擊被 WAF 擋下（在 q_web_attack 之內判斷）；
                               #   f_status：HTTP 回應碼（事件細節用）
+                              #   （1.61）q_waf_normal：WAF 判定為一般的請求，不影響網站掃描的等級
   sigma_field_map: {}         # v1.27.0：Sigma 欄位 -> Graylog 欄位（在 Sigma 分頁編輯）
   sigma_max_rules: 50         # 可啟用的 Sigma 規則數，每條每次分析做一次彙總查詢
   corr_max_rules: 20          # v1.49.0：可啟用的關聯規則數
@@ -558,6 +563,48 @@ LLM 伺服器、逾時與 token 額度（1.36 起使用預設的 LLM 伺服器�
 再測試一次。
 
 ---
+
+## ipam — jt-ipam（v1.39，預設關閉）
+
+透過 MCP 端點讀取 [jt-ipam](https://github.com/jasoncheng7115/jt-ipam) 的名稱、設備與網段。請在「系統設定」頁設定，儲存前可以先測試連線。
+
+```yaml
+ipam:
+  enabled: false
+  url: ""                    # jt-ipam 的 MCP 端點
+  api_key: ""                # 唯讀金鑰；能修改資料的金鑰會被拒絕
+  verify_ssl: true
+  timeout_seconds: 15
+  use_internal: true         # jt-ipam 的網段視為內部網路（每天讀取一次）
+  use_enrich: true           # 事件中的位址附上主機、設備、擁有者與交換器連接埠
+  use_assets: false          # v1.59 起：資產清單旁顯示設備與 Wazuh 代理程式（每天讀取一次）
+  use_chat: true             # 智慧問答可以使用 jt-ipam 的讀取工具
+  allow_external_llm: false  # 允許把 jt-ipam 的資料送到私有網路以外的 LLM
+  enrich_max_per_run: 20     # 每次資安分析最多查詢幾個位址
+  internal_customers: []     # 只有這些客戶的網段視為內部；空白 = 全部
+  internal_sections: []      # 只有這些區段的網段；空白 = 全部
+```
+
+## misp — MISP 威脅情資（v1.61，預設關閉）
+
+把 [MISP](https://www.misp-project.org/) 伺服器的指標當成另一份威脅情資清單。請在「系統設定」頁設定，儲存前可以先測試連線。不需要啟用 `security.ti_enabled`，那是公開清單的開關。
+
+```yaml
+misp:
+  enabled: false
+  url: ""                    # https://misp.example.com
+  api_key: ""                # 唯讀金鑰；能修改資料的金鑰會被拒絕
+  verify_ssl: true
+  cert_sha256: ""            # 只接受這個 SHA-256 指紋的憑證（自簽憑證時使用）
+  timeout_seconds: 120
+  days: 90                   # 最近幾天內有變更的指標；0 = 全部
+  to_ids_only: true          # 只取 MISP 標示為可用於偵測的指標
+  published_only: true       # 只取已發布的事件
+  skip_events: ["- level 1 -", "- level 2 -"]   # 標題包含這些文字的事件不取
+  refresh_hours: 24
+```
+
+請在 MISP 建立角色為唯讀的使用者，再替它建立勾選「Read only」的 Auth Key，並以這台主機的位址作為允許的 IP。最多保留 100,000 個指標，較新的優先。
 
 ## web_search — 智慧問答網路搜尋（v1.40，預設關閉）
 

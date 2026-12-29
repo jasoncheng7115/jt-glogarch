@@ -20,21 +20,39 @@ function secDetTitle(id, title) {
     return s === k ? id : s;
 }
 
+// how long a query took: 340 ms, 2.4 s
+function secMs(ms) {
+    if (ms === null || ms === undefined) return '—';
+    return ms < 1000 ? `${formatNumber(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+// under a rule's last result: what its queries cost
+function secTook(ms, n) {
+    if (ms === null || ms === undefined) return '';
+    return `<div class="text-muted fs-08">${esc(n > 1 ? t('sec_took_n').replace('{n}', formatNumber(n)).replace('{t}', secMs(ms)) : t('sec_took').replace('{t}', secMs(ms)))}</div>`;
+}
+
 function secSevBadge(sev) {
     return `<span class="sec-sev sec-sev-${esc(sev)}">${esc(t('sec_sev_' + sev))}</span>`;
 }
 
-function secStats(m, withContext = true) {
+// detections whose count is failed logins
+const SEC_LOGIN_FAILS = ['auth_bruteforce', 'auth_spray', 'auth_multi_host', 'auth_success_after_fail', 'account_multi_host'];
+
+function secStats(m, withContext = true, det = '') {
     const order = ['count', 'success', 'card:user_name', 'card:source', 'card:source_ip',
-        'card:uri', 'card:vhost', 'min:alert_severity', 'baseline', 'new_sources', 'rate', 'usual', 'ratio',
+        'card:uri', 'card:vhost', 'card:rule_id', 'min:alert_severity', 'baseline', 'new_sources', 'rate', 'usual',
         // behaviour baselines (1.52)
         'off_hours', 'usual_hours', 'active_days', 'weekend_logins', 'idle_days', 'last_login', 'new_hosts', 'known_hosts',
         'places', 'distance_km', 'speed_kmh', 'new_destinations', 'known_destinations',
+        // 1.58
+        'login_hosts', 'admin_hosts', 'last_admin', 'files_now', 'files_usual', 'dns_now', 'dns_usual', 'dns_names',
+        'out_now', 'out_usual', 'ratio', 'destinations',
         'allowed_contacts', 'listed_total', 'listed', 'last_contact'];
     const parts = [];
     for (const k of order) {
-        if (m == null || m[k] == null || (k === 'count' && m.rate != null)) continue;   // volume: the rate says it
-        const label = t('sec_m_' + k.replace(':', '_'));
+        if (m == null || m[k] == null || (k === 'count' && ['rate', 'files_now', 'dns_now', 'out_now'].some(x => m[x] != null))) continue;   // an amount per hour says it
+        const label = t(k === 'count' && SEC_LOGIN_FAILS.includes(det) ? 'sec_m_fail' : 'sec_m_' + k.replace(':', '_'));
         if (Array.isArray(m[k])) { parts.push(`${esc(label)} ${esc(m[k].slice(0, 5).map(String).join(', '))}`); continue; }
         parts.push(k === 'min:alert_severity' || typeof m[k] === 'string' ? `${label} ${esc(m[k])}` : `${formatNumber(m[k])} ${label}`);
     }
@@ -47,9 +65,21 @@ function secStats(m, withContext = true) {
 function secWaf(m) {
     if (!m || m.blocked == null) return '';
     const b = formatNumber(m.blocked), p = formatNumber(m.passed || 0);
-    return !m.passed ? t('sec_waf_all').replace('{b}', b)
+    const s = !m.passed ? t('sec_waf_all').replace('{b}', b)
         : !m.blocked ? t('sec_waf_none').replace('{p}', p)
         : t('sec_waf_some').replace('{b}', b).replace('{p}', p);
+    return m.ordinary ? `${s} · ${t('sec_waf_ordinary').replace('{n}', formatNumber(m.ordinary))}` : s;
+}
+
+// `DOMAIN\\Alice`, `alice@example.com` and `alice` are one account (logins.account_key)
+function secAccKey(s) { return String(s).trim().split('\\').pop().split('@')[0].toLowerCase(); }
+
+// what a "failed, then succeeded" incident means and what to check (metrics.login_kind, security/logins.py)
+function secLoginNote(m, external) {
+    if (!m || typeof m.login_kind !== 'string') return '';
+    const v = {a: String(m.login_account || ''), n: formatNumber(m.login_run || 0), t: m.login_ok_at ? secUtc(m.login_ok_at) : ''};
+    const s = t('sec_n_' + (m.login_kind || 'unknown')).replace(/\{([ant])\}/g, (_, k) => v[k]);
+    return external === 1 ? s + t('sec_n_ext') : s;
 }
 
 // who reported it, where, which paths (metrics.context, 1.35)
@@ -57,11 +87,18 @@ function secContext(m, waf) {
     const c = (m && m.context && typeof m.context === 'object') ? m.context : {};
     // a correlation finding: which steps happened, and when (metrics.corr_steps, 1.49)
     const steps = m && Array.isArray(m.corr_steps) && typeof corrChain === 'function' ? m.corr_steps : [];
-    const keys = ['source', 'vhost', 'user_name', 'source_ip', 'destination_ip', 'event_category', 'uri', 'http_response_code'];
-    const rows = keys.filter(k => Array.isArray(c[k]) && c[k].length).map(k => {
-        const vals = c[k].map(([v, n]) => `<span class="sec-ctx-v"><code>${esc(String(v))}</code>${c[k].length > 1 ? ` ×${esc(formatNumber(n))}` : ''}</span>`).join('<span class="sep">·</span>');
-        return `<div class="sec-ctx"><span class="text-muted">${esc(t('sec_c_' + k))}${esc(t('sec_colon'))}</span>${vals}</div>`;
-    });
+    const keys = ['rule_description', 'rule_mitre_id', 'data_srcip', 'source', 'vhost', 'user_name', 'source_ip', 'destination_ip', 'event_category', 'uri', 'http_response_code'];
+    const row = (label, list) => {
+        const vals = list.map(([v, n]) => `<span class="sec-ctx-v"><code>${esc(String(v))}</code>${list.length > 1 ? ` ×${esc(formatNumber(n))}` : ''}</span>`).join('<span class="sep">·</span>');
+        return `<div class="sec-ctx"><span class="text-muted">${esc(t(label))}${esc(t('sec_colon'))}</span>${vals}</div>`;
+    };
+    const who = m && Array.isArray(m.login_failed) && m.login_failed.length;    // names the accounts itself
+    const rows = keys.filter(k => Array.isArray(c[k]) && c[k].length && !(who && k === 'user_name')).map(k => row('sec_c_' + k, c[k]));
+    if (who) {
+        const ok = m.login_ok || [], one = m.login_failed.length === 1 && ok.length === 1;
+        if (one && secAccKey(ok[0][0]) === secAccKey(m.login_failed[0][0])) rows.push(row('sec_l_both', [ok[0]]));
+        else rows.push(row('sec_l_failed', m.login_failed), row('sec_l_ok', ok));
+    }
     if (steps.length) rows.unshift(`<div class="corr-chain">${corrChain(steps, 'sequence', true)}</div><div class="sec-ctx text-muted">${esc(secUtc(m.corr_from))} → ${esc(secUtc(m.corr_to))}</div>`);
     if (waf) rows.unshift(`<div class="sec-ctx sec-ctx-waf">${esc(waf)}</div>`);
     return rows.length ? `<div class="sec-ctx-box fs-08">${rows.join('')}</div>` : '';
@@ -206,6 +243,12 @@ function secGone(i) {
         ${g.archived ? `<a href="/archives">${esc(arch)}</a>` : `<span class="text-muted">${esc(arch)}</span>`}</div>`;
 }
 
+// a row of its own under the incident: in the narrow count column it ran over seven lines
+function secNoteRow(i) {
+    const note = secLoginNote(i.metrics, i.external);
+    return note ? `<tr class="sec-note-row sec-row-${esc(i.severity)}"><td></td><td colspan="7"><div class="sec-login-note">${icon('info', 15)}<span>${esc(note)}</span></div></td></tr>` : '';
+}
+
 function secRow(i) {
     const ext = i.external === 1 ? ` <span class="sec-tag">${esc(t('sec_external'))}</span>`
         : (i.external === 0 ? ` <span class="sec-tag sec-tag-int">${esc(t('sec_internal'))}</span>` : '');
@@ -236,16 +279,17 @@ function secRow(i) {
     if (i.status !== 'closed') words.push(tb([i.id, 'closed'], 'close', 'sec_btn_close'));
     else words.push(tb([i.id, 'open'], 'refresh', 'sec_btn_reopen'));
     const by = i.status_by ? `<div class="text-muted fs-08">${esc(i.status_by)}</div>` : '';
-    return `<tr class="sec-row sec-row-${esc(i.severity)}">
+    const note = secNoteRow(i);
+    return `<tr class="sec-row sec-row-${esc(i.severity)}${note ? ' sec-has-note' : ''}">
         <td class="sec-sev-cell">${secSevBadge(i.severity)}</td>
         <td class="sec-det"><button type="button" class="sec-det-name sec-filter-link" data-act="secFilterBy" data-args="${esc(JSON.stringify(['detector', i.detector]))}" title="${esc(t('sec_filter_det'))}">${esc(secDetTitle(i.detector, i.detector_title))}</button>${secAttackChips(i.attack)}</td>
         <td class="sec-entity"><button type="button" class="sec-filter-link" data-act="secFilterBy" data-args="${esc(JSON.stringify(['q', i.entity]))}" title="${esc(t('sec_filter_ent'))}"><code>${esc(i.entity)}</code></button>${ext}${isNew}${assetTag(i.asset)}${typeof ipamTag === 'function' ? ipamTag((i.metrics || {}).ipam) : ''}${typeof personTag === 'function' ? personTag((i.metrics || {}).person) : ''}${tiTags(i.threat_intel)}<div class="text-muted fs-08">${esc(i.entity_field)}</div>${(i.cases || []).map(c => `<button type="button" class="case-badge" data-act="caseOpen" data-args="${esc(JSON.stringify([c.id]))}" title="${esc(c.title)}">${icon('log', 12)} #${esc(String(c.id))} ${esc(t('case_st_' + c.status))}</button>`).join('')}</td>
-        <td>${secStats(i.metrics)}<div class="text-muted fs-08">${esc(t('sec_peak').replace('{n}', formatNumber(i.peak_count)))} · ${esc(t('sec_runs').replace('{n}', formatNumber(i.runs)))}</div></td>
+        <td>${secStats(i.metrics, true, i.detector)}<div class="text-muted fs-08">${esc(t('sec_peak').replace('{n}', formatNumber(i.peak_count)))} · ${esc(t('sec_runs').replace('{n}', formatNumber(i.runs)))}</div></td>
         <td>${secDT(i.first_seen)}</td>
         <td>${secDT(i.last_seen)}${secGone(i)}</td>
         <td class="sec-status"><span class="sec-st sec-st-${esc(i.status)}">${esc(t('sec_st_' + i.status))}</span>${by}</td>
         <td class="sec-actions"><div class="sec-acts"><span class="sec-ics">${acts.join('')}</span><span class="sec-tbs sec-tbs-${words.length}">${words.join('')}</span></div></td>
-    </tr>`;
+    </tr>${note}`;
 }
 
 function secRenderPager() {
@@ -349,7 +393,7 @@ function secPanelHead(title, act) {
 }
 
 function secSyncToggles() {
-    [['secToggleSettings', 'sec-settings'], ['secToggleCoverage', 'sec-coverage'], ['secToggleBlind', 'sec-blind'], ['secToggleAttack', 'sec-attack']].forEach(([act, id]) => {
+    [['secToggleSettings', 'sec-settings'], ['secToggleCoverage', 'sec-coverage'], ['secToggleBlind', 'sec-blind'], ['secToggleUpkeep', 'sec-upkeep'], ['secToggleAttack', 'sec-attack']].forEach(([act, id]) => {
         const panel = document.getElementById(id);
         const on = !!panel && !panel.classList.contains('hidden');
         document.querySelectorAll(`#sec-status-card [data-act="${act}"]`).forEach(b => {
@@ -361,10 +405,11 @@ function secSyncToggles() {
 }
 
 // detections with a line about when they start to judge
-const SEC_HINTS = ['volume_anomaly', 'account_off_hours', 'account_dormant', 'account_new_host', 'impossible_travel', 'new_destination'];
+const SEC_HINTS = ['waf_scanner', 'volume_anomaly', 'account_off_hours', 'account_dormant', 'account_new_host', 'impossible_travel', 'new_destination',
+    'service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume', 'outbound_volume', 'wazuh_alert'];
 // one panel at a time under the status card; opening
 // one closes the others, and the CSS drops it down into place
-const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-blind', 'sec-attack'];
+const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-blind', 'sec-upkeep', 'sec-attack'];
 function secOnlyPanel(id) {
     SEC_PANELS.forEach(p => { if (p !== id) { const o = document.getElementById(p); if (o) o.classList.add('hidden'); } });
 }
@@ -397,12 +442,12 @@ function secRenderCoverage() {
         else if (pct === 0) state = `<span class="sec-cov-bad">${esc(t('sec_cov_field_empty'))}</span>`;
         else state = `${pct}%`;
         return `<tr><td>${esc(t('sec_probe_' + c.probe))}</td><td><code>${esc(c.field)}</code></td>
-            <td>${formatNumber(c.events)}</td><td>${state}${c.truncated ? ` <span class="text-muted fs-08">${esc(t('sec_cov_truncated'))}</span>` : ''}</td></tr>`;
+            <td class="num">${formatNumber(c.events)}</td><td class="num u-nowrap">${secMs(c.ms)}</td><td>${state}${c.truncated ? ` <span class="text-muted fs-08">${esc(t('sec_cov_truncated'))}</span>` : ''}</td></tr>`;
     }).join('');
     el.innerHTML = `${secPanelHead(t('sec_cov_title'), 'secToggleCoverage')}
         <p class="text-muted fs-085">${esc(t('sec_cov_help'))} ${esc(t('sec_cov_at').replace('{t}', secUtc(_sec.data.coverage_at)))}</p>
-        <div class="table-wrap"><table><thead><tr><th>${esc(t('sec_cov_probe'))}</th><th>${esc(t('sec_cov_field'))}</th>
-        <th>${esc(t('sec_cov_events'))}</th><th>${esc(t('sec_cov_filled'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        <div class="table-wrap"><table class="blind-table"><thead><tr><th>${esc(t('sec_cov_probe'))}</th><th>${esc(t('sec_cov_field'))}</th>
+        <th class="num">${esc(t('sec_cov_events'))}</th><th class="num">${esc(t('sec_cov_ms'))}</th><th>${esc(t('sec_cov_filled'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // ---- MITRE ATT&CK (added 1.23) ---------------------------------------------------------
@@ -531,6 +576,11 @@ function secRenderSettings() {
                 ${fld(t('sec_s_own_addresses'), `<textarea id="sec-s-own" rows="5" spellcheck="false" autocomplete="off" placeholder="203.0.113.10&#10;198.51.100.0/24">${esc((s.own_addresses || []).join('\n'))}</textarea>
                     <div class="sec-own-n" id="sec-s-own-n" aria-live="polite">${esc(secOwnCount(s.own_addresses || []))}</div>
                     <div class="sec-set-note">${esc(t('sec_s_own_addresses_note'))}</div>`, 'sec-set-wide')}
+                ${fld(t('sec_s_service_accounts'), `<textarea id="sec-s-svc" rows="3" spellcheck="false" autocomplete="off" placeholder="svc_*&#10;backup">${esc((s.service_accounts || []).join('\n'))}</textarea>
+                    <div class="sec-set-note">${esc(t('sec_s_service_accounts_note'))}</div>`, 'sec-set-wide')}
+                <div class="sec-set-f sec-set-wide"><label>${esc(t('sec_s_vulns'))}</label>
+                    <label class="sec-chk"><input type="checkbox" id="sec-s-vulns" ${s.use_wazuh_vulns ? 'checked' : ''}> ${esc(t('sec_s_vulns_on'))}</label>
+                    <div class="sec-set-note">${esc(t('sec_s_vulns_note'))}</div></div>
             </div>`)}
         ${group(t('sec_grp_ai'), t(aiOn ? 'sec_s_ai_note' : 'sec_s_ai_off'), `${sw('sec-s-ai-auto', s.ai_auto, t('sec_s_ai_auto'))}
             <div class="sec-set-grid">
@@ -637,6 +687,8 @@ async function secSaveSettings() {
         exclude_query: v('sec-s-exclude'),
         internal_domains: String(v('sec-s-intdom') || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^\.+|\.+$/g, '')).filter(Boolean),
         own_addresses: secOwnList(v('sec-s-own')),
+        use_wazuh_vulns: document.getElementById('sec-s-vulns').checked,
+        service_accounts: v('sec-s-svc').split(/[\n,]+/).map(x => x.trim()).filter(Boolean),   // a name may contain spaces
         ai_auto: document.getElementById('sec-s-ai-auto').checked,
         ai_auto_min_severity: v('sec-s-ai-min'),
         ai_auto_max_per_run: n('sec-s-ai-max'),
@@ -773,7 +825,7 @@ function _secAnalysis(a) {
 function secRenderAi(id, d) {
     const i = _sec.rows[id] || {};
     const head = `<div class="sec-ai-inc">${secSevBadge(i.severity || '')} <strong>${esc(secDetTitle(i.detector || '', i.detector_title))}</strong>${secAttackChips(i.attack)}
-        <code>${esc(i.entity || '')}</code> <span class="text-muted fs-08">#${esc(String(id))} · ${esc(secStats(i.metrics, false))}</span></div>`;
+        <code>${esc(i.entity || '')}</code> <span class="text-muted fs-08">#${esc(String(id))} · ${esc(secStats(i.metrics, false, i.detector))}</span></div>`;
     const list = d.analyses || [];
     const latest = list[0];
     const older = list.slice(1);

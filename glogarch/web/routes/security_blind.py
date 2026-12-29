@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Jason Cheng (Jason Tools)
-"""Blind spots of the detections (added 1.52): checked when an administrator asks."""
+"""Blind spots of the detections (added 1.52): checked when an administrator asks; and rule upkeep (1.60)."""
 from __future__ import annotations
 
 import asyncio
@@ -10,9 +10,11 @@ from datetime import datetime
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from glogarch.integrations.ipam_assets import inventory
 from glogarch.security import blindspots as B
 from glogarch.security.coverage import detector_rows
 from glogarch.security.fieldmap import FieldMap
+from glogarch.security.upkeep import upkeep
 from glogarch.utils.logging import get_logger
 from glogarch.web.routes.api import _audit, _db, _settings
 
@@ -45,7 +47,7 @@ async def _check(run: dict, settings, server, db) -> None:
         rules = [(d, r, max(filter(None, (hits.get(d), r.get("last_hit_at"))), default=None))
                  for d, r in [(f"corr:{x['id']}", x) for x in db.list_corr_rules(enabled_only=True)]
                  + [(f"sigma:{x['id']}", x) for x in db.list_sigma_rules(enabled_only=True)]]
-        res = B.judge(raw, detector_rows(cfg), db.list_security_assets(), rules, now)
+        res = B.judge(raw, detector_rows(cfg), db.list_security_assets(), rules, now, inventory(settings, db))
         if res["source_count"] == 0 and res["errors"]:
             raise RuntimeError(res["errors"][0])       # an older result is worth more than an empty one
         db.save_blind_check(server.name, run["by"], res)
@@ -56,6 +58,11 @@ async def _check(run: dict, settings, server, db) -> None:
     except asyncio.CancelledError:          # the service is stopping
         run["status"] = "error"
         raise
+
+
+@router.get("/security/upkeep")
+def rule_upkeep(request: Request):
+    return upkeep(_db(request), _settings(request).security)
 
 
 @router.get("/security/blindspots")
@@ -80,7 +87,7 @@ async def check_now(request: Request):
     with _lock:
         if _run["status"] == "running":
             return JSONResponse({"error": "A blind spot check is already running"}, status_code=409)
-        run = _run = {"status": "running", "done": 0, "total": 8, "by": request.session.get("username", "")}
+        run = _run = {"status": "running", "done": 0, "total": B.STEPS, "by": request.session.get("username", "")}
         _task = asyncio.create_task(_check(run, settings, server, db))
     _audit(request, "security_blind_check", f"server={server.name}")
     return {"status": "running"}

@@ -5128,6 +5128,7 @@ async function loadSettingsPage() {
     renderAdminForm();
     applyI18n();
     loadIpamSettings();
+    loadMispSettings();
     loadWebSearchSettings();
     loadCveLookupSettings();
 }
@@ -5863,6 +5864,106 @@ function toggleMaxResultHint(mode) {
 }
 
 // ---- jt-ipam connection (1.39) ----
+async function loadMispSettings() {
+    const el = document.getElementById('settings-misp-form');
+    if (!el) return;
+    const d = await fetchJSON(`${API}/misp`);
+    if (!d || d.error) { el.innerHTML = `<div class="pk-err">${esc((d && d.error) || '')}</div>`; return; }
+    const c = d.config || {};
+    const chk = (id, on, key, hint) => `<div class="form-group"><label class="u065"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${esc(t(key))}</label>`
+        + (hint ? `<div class="text-muted fs-08 ipam-hint">${esc(t(hint))}</div>` : '') + '</div>';
+    const num = (id, val, min, max, key, hint) => `<div class="form-group"><label>${esc(t(key))}</label><input type="number" id="${id}" min="${min}" max="${max}" value="${esc(String(val))}">`
+        + (hint ? `<div class="text-muted fs-08">${esc(t(hint))}</div>` : '') + '</div>';
+    el.innerHTML = `
+      ${chk('misp-enabled', c.enabled, 'misp_enabled', 'misp_enabled_hint')}
+      <div class="form-group"><label>${esc(t('misp_url'))}</label>
+        <input type="text" id="misp-url" value="${esc(c.url || '')}" placeholder="https://misp.example.com" autocomplete="off"></div>
+      <div class="form-group"><label>${esc(t('ipam_key'))}</label>${_secretField('misp-key', c.api_key)}
+        <div class="text-muted fs-08">${esc(t('ipam_key_hint'))}</div></div>
+      ${chk('misp-verify', c.verify_ssl !== false, 'settings_verify_ssl')}
+      <div class="form-group"><label>${esc(t('misp_cert'))}</label>
+        <input type="text" id="misp-cert" value="${esc(c.cert_sha256 || '')}" maxlength="200" autocomplete="off" spellcheck="false">
+        <div class="text-muted fs-08">${esc(t('misp_cert_hint'))}</div></div>
+      <div class="ipam-uses"><div class="ipam-uses-title">${esc(t('misp_what'))}</div>
+        ${chk('misp-ids', c.to_ids_only !== false, 'misp_to_ids', 'misp_to_ids_hint')}
+        ${chk('misp-pub', c.published_only !== false, 'misp_published')}
+      </div>
+      <div class="form-group"><label>${esc(t('misp_skip'))}</label>
+        <input type="text" id="misp-skip" maxlength="1000" value="${esc((c.skip_events || []).join(', '))}">
+        <div class="text-muted fs-08">${esc(t('misp_skip_hint'))}</div></div>
+      <div class="ipam-grid">
+        ${num('misp-days', c.days ?? 90, 0, 3650, 'misp_days', 'misp_days_hint')}
+        ${num('misp-hours', c.refresh_hours ?? 24, 1, 168, 'misp_hours')}
+        ${num('misp-timeout', c.timeout_seconds ?? 120, 10, 600, 'ipam_timeout')}
+      </div>
+      <div class="text-muted fs-085" id="misp-status"></div>`;
+    // Sync reads the SAVED settings
+    const sync = document.querySelector('[data-act="refreshMisp"]');
+    if (sync) {
+        sync.disabled = !(c.enabled && c.url);
+        sync.title = sync.disabled ? t('srv_misp_turn_on') : t('misp_sync_tip');
+    }
+    _mispShow(d.status || {});
+}
+
+let _mispPoll = null;
+function _mispShow(st) {
+    const el = document.getElementById('misp-status');
+    if (!el) return;
+    const lines = [];
+    if (st.running) lines.push(t('misp_running').replace('{n}', formatNumber((st.progress || {}).rows || 0)));
+    if (st.refreshed_at) {
+        let s = t('misp_status').replace('{n}', formatNumber(st.count || 0)).replace('{e}', formatNumber(st.events || 0)).replace('{t}', formatDT(st.refreshed_at));
+        if (st.truncated) s += ' · ' + t('misp_truncated');
+        lines.push(s);
+    }
+    if (st.error) lines.push(t('ipam_status_error').replace('{e}', jobNote(st.error)));
+    el.innerHTML = lines.length ? lines.map(esc).join('<br>') : esc(t('misp_status_never'));
+    clearTimeout(_mispPoll);
+    if (st.running) _mispPoll = setTimeout(async () => {
+        if (!document.getElementById('misp-status')?.offsetParent) return;      // the page was left
+        const s = await fetchJSON(`${API}/misp/status`);
+        if (s && s.running !== undefined) _mispShow(s);
+    }, 2000);
+}
+
+function _gatherMispBody() {
+    const v = id => (document.getElementById(id)?.value || '').trim();
+    const c = id => !!document.getElementById(id)?.checked;
+    const n = (id, dflt) => v(id) === '' ? dflt : Number(v(id));
+    return {
+        enabled: c('misp-enabled'), url: v('misp-url'), api_key: v('misp-key'), verify_ssl: c('misp-verify'), cert_sha256: v('misp-cert'),
+        to_ids_only: c('misp-ids'), published_only: c('misp-pub'), days: n('misp-days', 90), refresh_hours: n('misp-hours', 24),
+        timeout_seconds: n('misp-timeout', 120), skip_events: v('misp-skip').split(',').map(x => x.trim()).filter(Boolean),
+    };
+}
+
+function _mispPost(path) {
+    _setResult('settings-misp-result', true, t('loading') + '...');
+    return fetchJSON(`${API}/misp/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: path === 'refresh' ? '{}' : JSON.stringify(_gatherMispBody())});
+}
+
+async function saveMispConfig() {
+    const r = await _mispPost('config');
+    _setResult('settings-misp-result', !r.error, r.error || t('settings_saved'));
+    if (r.error) return;
+    await loadMispSettings();
+    if (r.reading) _mispShow({...r.status, running: true});         // it starts in a moment: follow it
+}
+
+async function testMispConfig() {
+    const r = await _mispPost('test');
+    const ok = !!(r && r.ok);
+    _setResult('settings-misp-result', ok, ok ? t('misp_test_ok').replace('{v}', r.version) : `${t('test_failed')}: ${(r && r.error) || ''}`);
+}
+
+async function refreshMisp() {
+    const r = await _mispPost('refresh');
+    _setResult('settings-misp-result', !r.error, r.error || t(r.started ? 'misp_started' : 'misp_busy'));
+    if (!r.error) _mispShow({...await fetchJSON(`${API}/misp/status`)});
+}
+
 async function loadIpamSettings() {
     const el = document.getElementById('settings-ipam-form');
     if (!el) return;
@@ -5885,6 +5986,7 @@ async function loadIpamSettings() {
       <div class="ipam-uses"><div class="ipam-uses-title">${esc(t('ipam_uses'))}</div>
         ${chk('ipam-internal', c.use_internal !== false, 'ipam_use_internal', 'ipam_use_internal_hint')}
         ${chk('ipam-enrich', c.use_enrich !== false, 'ipam_use_enrich', 'ipam_use_enrich_hint')}
+        ${chk('ipam-assets', c.use_assets, 'ipam_use_assets', 'ipam_use_assets_hint')}
         ${chk('ipam-chat', c.use_chat !== false, 'ipam_use_chat', 'ipam_use_chat_hint')}
         ${chk('ipam-extllm', c.allow_external_llm, 'ipam_external_llm', 'ipam_external_llm_hint')}
       </div>
@@ -5895,22 +5997,35 @@ async function loadIpamSettings() {
           <div class="text-muted fs-08">${esc(t('ipam_sections_hint'))}</div></div>
       </div>
       <div class="text-muted fs-085" id="ipam-status">${_ipamStatusText(d.status || {})}</div>`;
-    // Sync reads the SAVED settings: locked until jt-ipam and its internal networks are saved on
+    // Sync reads the SAVED settings: locked until jt-ipam and one of the lists are saved on
     const sync = document.querySelector('[data-act="refreshIpamSubnets"]');
     if (sync) {
-        const can = !!(c.enabled && c.use_internal !== false && c.url);
+        const can = !!(c.enabled && (c.use_internal !== false || c.use_assets) && c.url);
         sync.disabled = !can;
         sync.title = can ? t('ipam_sync_tip') : t('ipam_sync_locked');
     }
 }
 
 function _ipamStatusText(st) {
-    if (!st.tried_at && !st.refreshed_at) return esc(t('ipam_status_never'));
-    let s = t('ipam_status').replace('{n}', formatNumber(st.subnets || 0))
-        .replace('{t}', st.refreshed_at ? formatDT(st.refreshed_at) : '—');
-    if (st.truncated) s += ' · ' + t('ipam_status_truncated');
-    if (st.error) s += ' · ' + t('ipam_status_error').replace('{e}', jobNote(st.error));
-    return esc(s);
+    const lines = [];
+    if (st.tried_at || st.refreshed_at) {
+        let s = t('ipam_status').replace('{n}', formatNumber(st.subnets || 0))
+            .replace('{t}', st.refreshed_at ? formatDT(st.refreshed_at) : '—');
+        if (st.truncated) s += ' · ' + t('ipam_status_truncated');
+        if (st.error) s += ' · ' + t('ipam_status_error').replace('{e}', jobNote(st.error));
+        lines.push(s);
+    }
+    const a = st.assets || {};
+    for (const k of ['devices', 'agents']) {
+        const x = a[k];
+        if (!x) continue;
+        const p = [];
+        if (x.refreshed_at) p.push(t('ipam_status_' + k).replace('{n}', formatNumber(x.count || 0)) + ' · ' + formatDT(x.refreshed_at));
+        if (x.truncated) p.push(t('ipam_status_cut').replace('{a}', formatNumber(x.count || 0)).replace('{b}', formatNumber(x.total || 0)));
+        if (x.error) p.push(t('ipam_status_error').replace('{e}', jobNote(x.error)));
+        if (p.length) lines.push(p.join(' · '));
+    }
+    return lines.length ? lines.map(esc).join('<br>') : esc(t('ipam_status_never'));
 }
 
 function _gatherIpamBody() {
@@ -5919,7 +6034,7 @@ function _gatherIpamBody() {
     return {
         enabled: c('ipam-enabled'), url: v('ipam-url'), api_key: v('ipam-key'), verify_ssl: c('ipam-verify'),
         timeout_seconds: Number(v('ipam-timeout') || 15), enrich_max_per_run: Number(v('ipam-enrich-max') || 0),
-        use_internal: c('ipam-internal'), use_enrich: c('ipam-enrich'), use_chat: c('ipam-chat'),
+        use_internal: c('ipam-internal'), use_enrich: c('ipam-enrich'), use_assets: c('ipam-assets'), use_chat: c('ipam-chat'),
         allow_external_llm: c('ipam-extllm'),
         internal_customers: v('ipam-customers').split(',').map(x => x.trim()).filter(Boolean),
         internal_sections: v('ipam-sections').split(',').map(x => x.trim()).filter(Boolean),
@@ -6067,7 +6182,9 @@ async function testCveLookupConfig() {
 async function refreshIpamSubnets() {
     _setResult('settings-ipam-result', true, t('loading') + '...');
     const r = await fetchJSON(`${API}/ipam/refresh`, {method: 'POST'});
-    _setResult('settings-ipam-result', !!(r && r.ok), (r && r.error) || (r && r.status && r.status.error) || t('ipam_refreshed'));
+    const st0 = (r && r.status) || {}, as = st0.assets || {};
+    const errs = [r && r.error, st0.error, (as.devices || {}).error, (as.agents || {}).error].filter(Boolean);
+    _setResult('settings-ipam-result', !!(r && r.ok) && !errs.length, errs.length ? errs.map(jobNote).join(' · ') : t('ipam_refreshed'));
     const st = document.getElementById('ipam-status');
     if (st && r && r.status) st.innerHTML = _ipamStatusText(r.status);
 }

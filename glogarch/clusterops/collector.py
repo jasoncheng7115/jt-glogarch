@@ -81,7 +81,7 @@ def group_failures(items: list[dict], sets: list[dict]) -> list[dict]:
         g["first_at"] = min(g["first_at"], stamp)
         if stamp >= g["last_at"]:
             g["last_at"], g["last_index"] = stamp, idx
-        v = p["value"]
+        v = p["value"] or sanitize(p.get("reason") or "")
         if v and v not in g["samples"] and len(g["samples"]) < 5:
             g["samples"].append(v)
     return list(groups.values())

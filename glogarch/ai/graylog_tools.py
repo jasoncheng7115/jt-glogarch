@@ -52,8 +52,7 @@ from glogarch.core.archive_status import archive_status
 from glogarch.opensearch import clause_limit
 from glogarch.ai.query_syntax import LEADING_WILDCARD_MSG, fix_terms, query_problem
 from glogarch.utils.logging import get_logger
-from glogarch.security.attack import techniques_for
-from glogarch.security.detectors import rule_tags
+from glogarch.security.attack import incident_techniques
 
 log = get_logger("ai.tools")
 
@@ -1573,7 +1572,7 @@ async def _incident(args: dict, ctx: Ctx):
     if not inc:
         raise ValueError("no incident with that id")
     inc["mitre_attack"] = [{"id": t["id"], "name": t["name"]}
-                           for t in techniques_for(inc["detector"], inc["entity"], rule_tags(inc.get("metrics")))]
+                           for t in incident_techniques(inc)]
     return inc
 
 
@@ -1591,8 +1590,7 @@ async def _case(args: dict, ctx: Ctx):
         raise ValueError("no case with that id")
     keep = ("id", "detector", "entity", "entity_field", "severity", "status", "first_seen", "last_seen", "metrics")
     c["incidents"] = [{**{k: i.get(k) for k in keep},
-                       "mitre_attack": [t["id"] for t in techniques_for(i["detector"], i["entity"],
-                                                                        rule_tags(i.get("metrics")))]}
+                       "mitre_attack": [t["id"] for t in incident_techniques(i)]}
                       for i in c["incidents"]]
     return c
 

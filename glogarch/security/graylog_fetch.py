@@ -94,6 +94,25 @@ def make_group_fetch(client: GraylogClient):
     return fetch_groups
 
 
+def make_sum_fetch(client: GraylogClient):
+    """[((value, ...), sum of `metric`, events)] per combination of fields, largest sum first (1.58).
+    Measured on 7.2.3 (2026-12-29): the sort also decides which values each grouping keeps; events
+    without the field sum to 0; a text field is refused."""
+    async def fetch_sums(query, fields, metric, time_from, time_to, limits):
+        body = aggregate_body(query, fields[0], (("sum", metric), ("count", None)), time_from, time_to, limits[0])
+        body["group_by"] = [{"field": f, "limit": int(n)} for f, n in zip(fields, limits)]
+        body["metrics"][0]["sort"] = "desc"
+        resp = await client.post_once("/api/search/aggregate", json=body,
+                                      headers={"X-Requested-By": "jt-glogarch"})
+        out = []
+        for raw in (resp or {}).get("datarows") or []:
+            if isinstance(raw, list) and len(raw) == len(fields) + 2:
+                out.append((tuple(EMPTY if x == NO_VALUE else x for x in raw[:-2]),
+                            _number(raw[-2]) or 0, int(_number(raw[-1]) or 0)))
+        return out
+    return fetch_sums
+
+
 def make_fetch(client: GraylogClient):
     async def fetch(query, group_field, metrics, time_from, time_to, limit):
         body = aggregate_body(query, group_field, metrics, time_from, time_to, limit)
@@ -147,6 +166,30 @@ def make_events_fetch(client: GraylogClient):
         out.sort(key=lambda e: e.t)
         return out, cut
     return fetch_events
+
+
+def make_rows_fetch(client: GraylogClient):
+    """The oldest `limit` messages of a query with several fields, oldest first (security/vulns.py):
+    (rows as {field: text}, more were waiting, queries sent)."""
+    async def fetch_rows(query, fields, time_from, time_to, limit):
+        cols, out, sent = [*fields, "_id"], {}, 0
+        read = 0
+        while True:
+            n = min(EVENT_PAGE, limit - read)
+            resp = await client.post_once("/api/search/messages", json={
+                "query": query, "fields": cols, "from": read, "size": n, "sort": "timestamp", "sort_order": "asc",
+                "timerange": {"type": "absolute", "from": _iso(time_from), "to": _iso(time_to)},
+            }, headers={"X-Requested-By": "jt-glogarch"})
+            sent += 1
+            rows = [r for r in (resp or {}).get("datarows") or [] if isinstance(r, list) and len(r) == len(cols)]
+            read += len(rows)
+            for r in rows:
+                out[str(r[-1])] = {f: ("" if v in (None, NO_VALUE, EMPTY) else str(v)) for f, v in zip(fields, r)}
+            if len(rows) < n:
+                return list(out.values()), False, sent
+            if read >= limit:
+                return list(out.values()), True, sent
+    return fetch_rows
 
 
 def make_bucket_fetch(client: GraylogClient):

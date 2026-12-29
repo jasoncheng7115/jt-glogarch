@@ -533,7 +533,17 @@ echo "=== [9] Overflow hole: OS Direct re-run fetches exactly the missing millis
 # into a single millisecond, export via the API, then re-run OpenSearch Direct
 # over the same window and require exactly the missing 500 back.
 W9=/tmp/e2e-archive/ov; rm -rf "$W9"; mkdir -p "$W9/arch"
-OV_TS="$(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:00.000Z)"
+# An hour WITHOUT a burst of an earlier run: two bursts in one hour are two holes, and the re-run
+# rightly brings back 1,000 (seen when the test ran twice within the hour).
+for h in $(seq 0 20); do
+    OV_TS="$(date -u -d "$((30 + h * 60)) minutes ago" +%Y-%m-%dT%H:%M:00.000Z)"
+    ov_h="$(date -u -d "$OV_TS" '+%Y-%m-%d %H')"
+    ov_old="$(curl -s -m10 -u "$OS_USER:$OS_PASS" "$OS_URL/graylog_*/_count" -H 'Content-Type: application/json' \
+        -d "{\"query\":{\"bool\":{\"filter\":[{\"term\":{\"source\":\"e2e-overflow\"}},{\"range\":{\"timestamp\":{\"gte\":\"$ov_h:00:00.000\",\"lte\":\"$ov_h:59:59.999\"}}}]}}}" \
+        | python3 -c 'import sys,json;print(json.load(sys.stdin).get("count",-1))' 2>/dev/null || echo -1)"
+    [ "$ov_old" = "0" ] && break
+done
+echo "  burst hour: $ov_h (messages of earlier bursts there: $ov_old)"
 python3 - "$GELF_PORT" "$OV_TS" <<'PYEOF'
 import socket, json, sys, datetime
 port, ts = int(sys.argv[1]), sys.argv[2]

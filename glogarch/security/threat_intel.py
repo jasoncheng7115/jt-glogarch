@@ -11,6 +11,9 @@ list is a reason to look, not proof (Tor exits carry ordinary users too).
 The feeds are a fixed list in this file (no URL comes from the page, so the
 download cannot be pointed at an internal service). Each feed's own terms of
 use apply.
+
+A site's own MISP is one more list since 1.61 (`integrations/misp.py`), with its own switch and
+its own schedule. It also names domains and file hashes, which the public lists here do not.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ import json
 
 import httpx
 
+from glogarch.archive.ioc_index import names_of
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security.ti")
@@ -61,6 +65,9 @@ FEEDS: dict[str, dict] = {
         "url": "https://raw.githubusercontent.com/drb-ra/C2IntelFeeds/master/feeds/IPC2s-30day.csv",
         "about": "possible Cobalt Strike command-and-control servers seen in the last 30 days (its author states no licence)"},
 }
+# not in FEEDS: it is not downloaded by `refresh`, and not one of the boxes to tick
+MISP = {"name": "MISP", "about": "indicators from the MISP server of this organisation"}
+_ORDER = (*FEEDS, "misp")
 DEFAULT_FEEDS = ("spamhaus_drop", "tor_exit", "feodo")
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ENTRIES = 200_000
@@ -179,13 +186,28 @@ async def refresh(db, feeds: list[str] | tuple[str, ...]) -> dict:
     return out
 
 
+def info(feed_id: str) -> dict:
+    """Name and description of a list; one that is no longer known keeps its id as its name."""
+    return MISP if feed_id == "misp" else FEEDS.get(feed_id) or {"name": feed_id, "about": ""}
+
+
+def active_feeds(settings) -> list[str]:
+    """The lists compared with right now: the ticked public ones, and MISP when it is connected."""
+    from glogarch.integrations.misp import ready
+    cfg = settings.security
+    out = [f for f in cfg.ti_feeds if f in FEEDS] if getattr(cfg, "ti_enabled", False) else []
+    return out + ["misp"] if ready(getattr(settings, "misp", None)) else out
+
+
 class Matcher:
-    """Address -> the feeds listing it. Built from the DB entries of the enabled feeds."""
+    """Address, domain or file hash -> the feeds listing it. Built from the DB entries of the active feeds."""
 
     _CACHE_MAX = 20_000
 
-    def __init__(self, entries: dict[str, list[str]]):
+    def __init__(self, entries: dict[str, list[str]], events_of=None, event_url: str = ""):
         self.ips: dict[str, set[str]] = {}
+        self.names: dict[str, str] = {}         # lower-case text -> domain | hash (MISP only)
+        self._events_of, self._event_url = events_of, event_url
         # networks indexed by (version, prefix length) -> {network address as int: feeds}:
         # a lookup is one dict probe per distinct prefix length, not a scan of every
         # network (2.4 ms a match with 1,500 networks, measured by a review)
@@ -197,12 +219,54 @@ class Matcher:
                     net = ipaddress.ip_network(v)
                     self.nets.setdefault((net.version, net.prefixlen), {}).setdefault(
                         int(net.network_address), set()).add(fid)
+            elif fid == "misp":
+                for v in vals:
+                    self._add_any(fid, v)
             else:
                 for v in vals:
                     self.ips.setdefault(v, set()).add(fid)
 
+    def _add_any(self, fid: str, v: str) -> None:
+        """One MISP value; its form says what it is."""
+        if "/" in v:
+            net = ipaddress.ip_network(v)
+            self.nets.setdefault((net.version, net.prefixlen), {}).setdefault(int(net.network_address), set()).add(fid)
+        elif ":" in v or v.replace(".", "").isdigit() and v.count(".") == 3:
+            self.ips.setdefault(v, set()).add(fid)
+        else:
+            self.names[v] = "domain" if "." in v else "hash"
+
     def __bool__(self) -> bool:
-        return bool(self.ips or self.nets)
+        return bool(self.ips or self.nets or self.names)
+
+    def _listed_forms(self, text: str) -> list[str]:
+        """The listed names a domain, URL or file hash falls under (a listed domain covers what is below it)."""
+        low = text.lower()
+        if not self.names or len(low) > 2048:
+            return []
+        if low in self.names:
+            return [low]
+        return [n for n in names_of(low) if self.names.get(n) == "domain"]
+
+    def _listed_nets(self, ip) -> list[str]:
+        n, bits = int(ip), ip.max_prefixlen
+        out = [str(ip)]
+        for (ver, plen), table in self.nets.items():
+            if ver == ip.version and "misp" in table.get(base := (n >> (bits - plen)) << (bits - plen), ()):
+                out.append(str(ipaddress.ip_network((base, plen))))
+        return out
+
+    def describe(self, entity: str) -> list[dict]:
+        """`describe()` of the lists naming this value, with the MISP events that do."""
+        out = describe(self.match(entity))
+        for d in out:
+            if d["id"] == "misp" and self._events_of:
+                try:
+                    values = self._listed_nets(ipaddress.ip_address(str(entity).strip()))
+                except ValueError:
+                    values = self._listed_forms(str(entity).strip())
+                d["events"] = [{**e, "url": f"{self._event_url}/events/view/{e['id']}"} for e in self._events_of(values)[:5]]
+        return out
 
     def match(self, entity: str) -> list[str]:
         key = str(entity).strip()
@@ -212,7 +276,7 @@ class Matcher:
         try:
             ip = ipaddress.ip_address(key)
         except ValueError:
-            return []
+            return ["misp"] if self._listed_forms(key) else []
         hits = set(self.ips.get(str(ip), ()))
         n, bits = int(ip), ip.max_prefixlen
         for (ver, plen), table in self.nets.items():
@@ -221,7 +285,7 @@ class Matcher:
             fids = table.get((n >> (bits - plen)) << (bits - plen) if plen else 0)
             if fids:
                 hits |= fids
-        out = sorted(hits, key=list(FEEDS).index)
+        out = sorted(hits, key=_ORDER.index)
         if len(self._cache) < self._CACHE_MAX:
             self._cache[key] = out
         return list(out)
@@ -231,20 +295,20 @@ _cache: dict = {"key": None, "matcher": None}
 
 
 def matcher_for(settings, db) -> Matcher | None:
-    """The matcher for the enabled feeds, or None when threat intel is off.
+    """The matcher for the active feeds, or None when there is none.
     Rebuilt only when a feed was refreshed since (cached on the refresh times)."""
-    cfg = settings.security
-    if not getattr(cfg, "ti_enabled", False):
+    feeds = active_feeds(settings)
+    if not feeds:
         return None
-    feeds = [f for f in cfg.ti_feeds if f in FEEDS]
     status = db.ti_status()
-    key = (tuple(feeds), tuple((f, (status.get(f) or {}).get("refreshed_at")) for f in feeds))
+    url = settings.misp.url.rstrip("/") if "misp" in feeds else ""
+    key = (id(db), url, tuple(feeds), tuple((f, (status.get(f) or {}).get("refreshed_at")) for f in feeds))
     if _cache["key"] != key:
-        _cache["matcher"] = Matcher(db.ti_entries(feeds))
+        _cache["matcher"] = Matcher(db.ti_entries(feeds), lambda values: db.ti_events("misp", values), url)
         _cache["key"] = key
     return _cache["matcher"]
 
 
 def describe(feed_ids: list[str]) -> list[dict]:
-    return [{"id": f, "name": FEEDS[f]["name"], "about": FEEDS[f]["about"]} for f in feed_ids if f in FEEDS]
+    return [{"id": f, "name": info(f)["name"], "about": info(f)["about"]} for f in feed_ids if f in _ORDER]
 

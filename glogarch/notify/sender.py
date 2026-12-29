@@ -10,8 +10,8 @@ from typing import Any
 
 import html as _html
 import re
-from glogarch.security.attack import techniques_for
-from glogarch.security.detectors import rule_tags
+from glogarch.security.attack import incident_techniques
+from glogarch.security.logins import account_key
 import httpx
 
 from glogarch.core.config import NotifyConfig, get_settings
@@ -592,6 +592,7 @@ _MSG = {
         "sec_l_size": "Size", "sec_l_status": "Status", "sec_l_waf": "WAF",
         "sec_waf_all": "all blocked ({b})", "sec_waf_none": "none blocked ({p} let through)",
         "sec_waf_some": "{b} blocked · {p} let through",
+        "sec_waf_ordinary": " · {n} of them ordinary requests",
         "sec_l_ai": "AI verdict", "sec_l_summary": "Summary",
         "sec_ai_head": "{icon} {sev} · {det} · #{id}",
         "sec_colon": ": ", "sec_ai_conf": " ({confidence})",
@@ -657,12 +658,16 @@ _MSG = {
         "ops_digest_kind_field_limit": "Too many fields in the index: {n}",
         "ops_digest_kind_node_unavailable": "OpenSearch node unavailable: {n}",
         "ops_digest_kind_other": "Other errors: {n}",
+        "ops_digest_kind_type_change": "Field {field} got two types at once: {n}",
+        "ops_digest_kind_too_long": "Value too long in field {field}: {n}",
         "sec_failing_title": "❌ Security analysis is not running",
         "sec_failing_body": ("The last {n} runs on server {server} failed, so no incidents are being detected.\n"
                              "Last error: {error}"),
         "sec_sev_high": "HIGH", "sec_sev_medium": "MEDIUM", "sec_sev_low": "LOW",
         "sec_m_count": "events", "sec_m_card_user_name": "accounts", "sec_m_card_source": "hosts",
         "sec_m_card_source_ip": "sources", "sec_m_card_uri": "paths", "sec_m_card_vhost": "sites",
+        "sec_m_card_rule_id": "different rules", "sec_c_rule_description": "Wazuh rules", "sec_c_rule_mitre_id": "ATT&CK techniques",
+        "sec_c_data_srcip": "Source IPs in the alert",
         "sec_m_success": "successful logins", "sec_m_min_alert_severity": "IDS severity",
         "sec_det_corr": "Correlation: ",
         "sec_l_corr": "What happened",
@@ -671,7 +676,25 @@ _MSG = {
         "sec_det_auth_spray": "Password spraying (one source, many accounts)",
         "sec_det_auth_multi_host": "One source failing logins on many hosts",
         "sec_det_account_multi_host": "One account failing logins on many hosts",
-        "sec_det_auth_success_after_fail": "Successful login after many failures",
+        "sec_det_auth_success_after_fail": "Login failed, then succeeded, from the same address",
+        "sec_e_peer_src": "Address",
+        "sec_internal": " (internal)",
+        "sec_m_fail": "failed logins",
+        "sec_l_failed": "Failed for",
+        "sec_l_ok": "Succeeded for",
+        "sec_l_both": "Account",
+        "sec_l_note": "What it means",
+        "sec_n_guessed": "{a} failed {n} times in a row and then logged in for the first time at {t}. Ask the owner of the account whether this login was theirs. If not, change the password and end its sessions right away.",
+        "sec_n_usual": "{a} failed {n} times in a row and then logged in at {t}. It also logged in from this address in the 3 days before, so a typing mistake or a recently changed password is more likely. Ask the owner of the account to be sure.",
+        "sec_n_spray": "Several accounts failed from this address, and {a} logged in after failing, at {t}. If several people share this address (a terminal server, a proxy), this can be ordinary use. Ask the owner of {a} whether this login was theirs.",
+        "sec_n_mixed": "{a} both failed and succeeded from this address, and had logged in before it failed 5 times, so this does not look like a guessed password. A common cause is a scheduled job, service or device that still uses an old password. Check the passwords stored on this machine.",
+        "sec_n_other": "The accounts that failed are not the ones that logged in, so no password looks guessed. A common cause is one user working normally while a job or service on the same machine uses an old password. Check the accounts that failed.",
+        "sec_n_unknown": "This address failed to log in and also logged in within the same period. The records do not show clearly which account did which. Open the records and check whether an account that failed got in afterwards.",
+        "sec_n_ext": " The address is outside your network, so check this one first.",
+        "sec_n_auth_bruteforce": "Many failed logins from one address. Check whether a job, service or device there uses an old password, or whether someone is guessing passwords.",
+        "sec_n_auth_spray": "One address failed to log in with many accounts. If several people share the address, this can be ordinary; otherwise someone may be trying one password on many accounts.",
+        "sec_n_auth_multi_host": "One address failed to log in to many hosts. Check whether it is a management or monitoring machine with an old password, or a machine that is trying others.",
+        "sec_n_account_multi_host": "One account failed to log in to many hosts. A changed password that is still stored somewhere is a common cause; ask the owner of the account.",
         "sec_det_ids_alert_passed": "IDS alert not blocked",
         "sec_det_waf_scanner": "Web scanner (many paths through the WAF)",
         "sec_det_source_silent": "Log source went silent",
@@ -682,7 +705,7 @@ _MSG = {
         "sec_det_account_new_host": "Account logged in to a server it had not used",
         "sec_det_impossible_travel": "Logins from places too far apart",
         "sec_det_new_destination": "Important server connected to a new external network",
-        "sec_det_archive_lookback": "Contacted an address now on a threat list (archives)",
+        "sec_det_archive_lookback": "Contacted something now on a threat list (archives)",
         "sec_m_off_hours": "logged in at",
         "sec_m_usual_hours": "usual hours",
         "sec_m_active_days": "days of history",
@@ -697,10 +720,27 @@ _MSG = {
         "sec_m_new_destinations": "new network(s)",
         "sec_m_known_destinations": "networks it usually uses",
         "sec_m_allowed_contacts": "allowed contact(s)",
-        "sec_m_listed_total": "listed address(es)",
+        "sec_m_listed_total": "listed address(es), domain(s) or hash(es)",
         "sec_m_listed": "listed",
         "sec_m_last_contact": "last contact (UTC)",
-        "sec_br_retro": "In the archives: {n} address(es) on a threat list were contacted (checked {t}).",
+        "sec_det_service_interactive": "Service account logged in interactively",
+        "sec_det_account_first_admin": "Account used administrator rights for the first time",
+        "sec_det_mass_file_access": "Account opened far more files than usual",
+        "sec_det_dns_volume": "Far more DNS queries than usual",
+        "sec_det_outbound_volume": "Far more data sent out than usual",
+        "sec_det_wazuh_alert": "Wazuh raised a high importance alert",
+        "sec_m_login_hosts": "logged in to",
+        "sec_m_admin_hosts": "used on",
+        "sec_m_last_admin": "last used",
+        "sec_m_files_now": "files per hour now",
+        "sec_m_files_usual": "files per hour, usually",
+        "sec_m_dns_now": "DNS queries per hour now",
+        "sec_m_dns_usual": "DNS queries per hour, usually",
+        "sec_m_dns_names": "different names",
+        "sec_m_out_now": "MB per hour sent out now",
+        "sec_m_out_usual": "MB per hour, usually",
+        "sec_m_destinations": "mostly to",
+        "sec_br_retro": "In the archives: {n} item(s) on a threat list were contacted (checked {t}).",
         "sec_br_hunt": "The AI threat hunt suggests {n} thing(s) to check (Security, tab AI verdicts):",
         "sec_br_blocks": "The AI proposes blocking {n} address(es); a person decides (Security, tab Block list):",
         "sec_m_baseline": "messages in the 24 h before it stopped",
@@ -780,6 +820,7 @@ _MSG = {
         "sec_l_size": "規模", "sec_l_status": "狀態", "sec_l_waf": "WAF",
         "sec_waf_all": "全部擋下（{b} 筆）", "sec_waf_none": "沒有擋下（{p} 筆都放行）",
         "sec_waf_some": "擋下 {b} 筆 · 放行 {p} 筆",
+        "sec_waf_ordinary": " · 其中一般請求 {n} 筆",
         "sec_l_ai": "AI 判定", "sec_l_summary": "摘要",
         "sec_ai_head": "{icon} {sev}｜{det}｜#{id}",
         "sec_colon": "：", "sec_ai_conf": "（{confidence}）",
@@ -845,12 +886,16 @@ _MSG = {
         "ops_digest_kind_field_limit": "索引欄位數超過上限：{n} 則",
         "ops_digest_kind_node_unavailable": "OpenSearch 節點無法使用：{n} 則",
         "ops_digest_kind_other": "其他錯誤：{n} 則",
+        "ops_digest_kind_type_change": "欄位 {field} 同時出現兩種型別：{n} 則",
+        "ops_digest_kind_too_long": "欄位 {field} 的值太長：{n} 則",
         "sec_failing_title": "❌ 資安事件分析沒有在運作",
         "sec_failing_body": ("伺服器 {server} 最近 {n} 次分析都失敗，目前沒有在偵測資安事件。\n"
                              "最後的錯誤：{error}"),
         "sec_sev_high": "高", "sec_sev_medium": "中", "sec_sev_low": "低",
         "sec_m_count": "筆", "sec_m_card_user_name": "個帳號", "sec_m_card_source": "台主機",
         "sec_m_card_source_ip": "個來源", "sec_m_card_uri": "個路徑", "sec_m_card_vhost": "個網站",
+        "sec_m_card_rule_id": "條不同規則", "sec_c_rule_description": "Wazuh 規則", "sec_c_rule_mitre_id": "ATT&CK 技術",
+        "sec_c_data_srcip": "告警中的來源 IP",
         "sec_m_success": "次登入成功", "sec_m_min_alert_severity": "IDS 嚴重度",
         "sec_det_corr": "關聯規則：",
         "sec_l_corr": "經過",
@@ -859,7 +904,25 @@ _MSG = {
         "sec_det_auth_spray": "密碼噴灑（同一來源嘗試多個帳號）",
         "sec_det_auth_multi_host": "同一來源在多台主機登入失敗",
         "sec_det_account_multi_host": "同一帳號在多台主機登入失敗",
-        "sec_det_auth_success_after_fail": "多次失敗後登入成功",
+        "sec_det_auth_success_after_fail": "同一來源登入失敗後又登入成功",
+        "sec_e_peer_src": "來源位址",
+        "sec_internal": "（內部）",
+        "sec_m_fail": "次登入失敗",
+        "sec_l_failed": "登入失敗的帳號",
+        "sec_l_ok": "登入成功的帳號",
+        "sec_l_both": "帳號",
+        "sec_l_note": "說明",
+        "sec_n_guessed": "{a} 連續失敗 {n} 次後，於 {t} 第一次登入成功。請向帳號使用者確認這次登入是否為本人；若不是，請立即更改密碼並中斷現有連線。",
+        "sec_n_usual": "{a} 連續失敗 {n} 次後，於 {t} 登入成功。這個帳號在先前 3 天也曾從同一位址登入成功，較可能是輸入錯誤或剛換過密碼。請向帳號使用者確認。",
+        "sec_n_spray": "這個位址有多個帳號登入失敗，其中 {a} 失敗後於 {t} 登入成功。如果這個位址由多人共用（例如終端機伺服器、代理伺服器），可能是一般使用。請向 {a} 的使用者確認這次登入是否為本人。",
+        "sec_n_mixed": "{a} 從這個位址有失敗也有成功，而且在累積 5 次失敗之前就已登入成功，不像是密碼被猜中。常見的原因是排程、服務或裝置仍在使用舊密碼，請檢查這台主機上儲存的帳號密碼。",
+        "sec_n_other": "登入失敗與登入成功的不是同一個帳號，看不出有密碼被猜中。常見的原因是使用者正常工作，而同一台主機上的排程或服務使用舊密碼。請檢查登入失敗的帳號。",
+        "sec_n_unknown": "這個位址在同一段時間內有登入失敗，也有登入成功，但記錄看不出各是哪個帳號。請開啟記錄，確認失敗的帳號之後是否登入成功。",
+        "sec_n_ext": "來源是外部位址，請優先確認。",
+        "sec_n_auth_bruteforce": "同一個位址有大量登入失敗。請確認是那裡的排程、服務或裝置使用舊密碼，還是有人在猜密碼。",
+        "sec_n_auth_spray": "同一個位址用多個帳號登入失敗。如果這個位址由多人共用，可能是一般使用；否則可能有人拿同一組密碼嘗試多個帳號。",
+        "sec_n_auth_multi_host": "同一個位址在多台主機登入失敗。請確認它是使用舊密碼的管理或監控主機，還是正在嘗試登入其他主機。",
+        "sec_n_account_multi_host": "同一個帳號在多台主機登入失敗。常見的原因是密碼已更改，但某處仍儲存舊密碼。請向帳號使用者確認。",
         "sec_det_ids_alert_passed": "IDS 告警未被阻擋",
         "sec_det_waf_scanner": "網站掃描（經 WAF 嘗試大量路徑）",
         "sec_det_source_silent": "記錄來源停止傳送",
@@ -870,7 +933,7 @@ _MSG = {
         "sec_det_account_new_host": "帳號登入沒用過的主機",
         "sec_det_impossible_travel": "短時間內從相距太遠的地點登入",
         "sec_det_new_destination": "重要主機連到新的外部網段",
-        "sec_det_archive_lookback": "曾連線到現已列入威脅清單的位址（歸檔）",
+        "sec_det_archive_lookback": "曾接觸現已列入威脅清單的項目（歸檔）",
         "sec_m_off_hours": "登入時間",
         "sec_m_usual_hours": "平常時段",
         "sec_m_active_days": "天有登入記錄",
@@ -885,15 +948,32 @@ _MSG = {
         "sec_m_new_destinations": "新網段",
         "sec_m_known_destinations": "個平常連線的網段",
         "sec_m_allowed_contacts": "次放行的連線",
-        "sec_m_listed_total": "個清單上的位址",
-        "sec_m_listed": "清單上的位址",
+        "sec_m_listed_total": "個清單上的位址、網域或雜湊值",
+        "sec_m_listed": "清單上的項目",
         "sec_m_last_contact": "最近一次連線（UTC）",
-        "sec_br_retro": "歸檔比對：曾連線到 {n} 個威脅清單上的位址（{t} 比對）。",
+        "sec_det_service_interactive": "服務帳號出現互動式登入",
+        "sec_det_account_first_admin": "帳號首次使用管理權限",
+        "sec_det_mass_file_access": "帳號存取的檔案數異常增加",
+        "sec_det_dns_volume": "DNS 查詢量異常增加",
+        "sec_det_outbound_volume": "對外傳輸量異常增加",
+        "sec_det_wazuh_alert": "Wazuh 發出高重要度告警",
+        "sec_m_login_hosts": "登入的主機",
+        "sec_m_admin_hosts": "使用的主機",
+        "sec_m_last_admin": "上次使用",
+        "sec_m_files_now": "個檔案/小時（目前）",
+        "sec_m_files_usual": "個檔案/小時（平常）",
+        "sec_m_dns_now": "次 DNS 查詢/小時（目前）",
+        "sec_m_dns_usual": "次 DNS 查詢/小時（平常）",
+        "sec_m_dns_names": "個不同名稱",
+        "sec_m_out_now": "MB/小時送往外部（目前）",
+        "sec_m_out_usual": "MB/小時（平常）",
+        "sec_m_destinations": "主要目的",
+        "sec_br_retro": "歸檔比對：曾接觸 {n} 個威脅清單上的項目（{t} 比對）。",
         "sec_br_hunt": "AI 威脅獵捕建議查看 {n} 項（資安事件頁的「AI 研判」頁籤）：",
         "sec_br_blocks": "AI 建議封鎖 {n} 個位址，等待人員決定（資安事件頁的「封鎖清單」頁籤）：",
         "sec_m_baseline": "筆（停止前 24 小時）",
         "sec_det_volume_anomaly": "記錄量異常",
-        "sec_m_rate": "筆/小時（目前）", "sec_m_usual": "筆/小時（這個時段平常）",
+        "sec_m_rate": "筆/小時（目前）", "sec_m_usual": "筆/小時（平常）",
         "sec_m_ratio": "倍",
         "datanode_fallback_title": "⚠️ Data Node 無法使用，已改用 Graylog API 歸檔",
         "datanode_fallback_body": ("排程：{schedule}\n伺服器：{server}\n"
@@ -970,6 +1050,7 @@ _MSG = {
         "sec_l_size": "規模", "sec_l_status": "状態", "sec_l_waf": "WAF",
         "sec_waf_all": "すべてブロック（{b} 件）", "sec_waf_none": "ブロックなし（{p} 件すべて通過）",
         "sec_waf_some": "ブロック {b} 件 · 通過 {p} 件",
+        "sec_waf_ordinary": " · うち通常のリクエスト {n} 件",
         "sec_l_ai": "AI 判定", "sec_l_summary": "要約",
         "sec_ai_head": "{icon} {sev}｜{det}｜#{id}",
         "sec_colon": "：", "sec_ai_conf": "（{confidence}）",
@@ -1035,12 +1116,16 @@ _MSG = {
         "ops_digest_kind_field_limit": "インデックスのフィールド数が上限超過：{n} 件",
         "ops_digest_kind_node_unavailable": "OpenSearch ノード利用不可：{n} 件",
         "ops_digest_kind_other": "その他のエラー：{n} 件",
+        "ops_digest_kind_type_change": "フィールド {field} に同時に 2 種類の型：{n} 件",
+        "ops_digest_kind_too_long": "フィールド {field} の値が長すぎます：{n} 件",
         "sec_failing_title": "❌ セキュリティ分析が動作していません",
         "sec_failing_body": ("サーバー {server} の直近 {n} 回の分析がすべて失敗したため、インシデントを検出できていません。\n"
                              "最後のエラー：{error}"),
         "sec_sev_high": "高", "sec_sev_medium": "中", "sec_sev_low": "低",
         "sec_m_count": "件", "sec_m_card_user_name": "アカウント", "sec_m_card_source": "ホスト",
         "sec_m_card_source_ip": "送信元", "sec_m_card_uri": "パス", "sec_m_card_vhost": "サイト",
+        "sec_m_card_rule_id": "種類のルール", "sec_c_rule_description": "Wazuh ルール", "sec_c_rule_mitre_id": "ATT&CK テクニック",
+        "sec_c_data_srcip": "アラート内の送信元 IP",
         "sec_m_success": "回ログイン成功", "sec_m_min_alert_severity": "IDS 重大度",
         "sec_det_corr": "相関ルール：",
         "sec_l_corr": "経過",
@@ -1049,7 +1134,25 @@ _MSG = {
         "sec_det_auth_spray": "パスワードスプレー（同一送信元が多数のアカウントを試行）",
         "sec_det_auth_multi_host": "同一送信元が多数のホストでログイン失敗",
         "sec_det_account_multi_host": "同一アカウントが多数のホストでログイン失敗",
-        "sec_det_auth_success_after_fail": "多数の失敗の後のログイン成功",
+        "sec_det_auth_success_after_fail": "同じ送信元でログイン失敗の後に成功",
+        "sec_e_peer_src": "送信元アドレス",
+        "sec_internal": "（内部）",
+        "sec_m_fail": "回ログイン失敗",
+        "sec_l_failed": "ログインに失敗したアカウント",
+        "sec_l_ok": "ログインに成功したアカウント",
+        "sec_l_both": "アカウント",
+        "sec_l_note": "説明",
+        "sec_n_guessed": "{a} は {n} 回続けて失敗した後、{t} に初めてログインに成功しました。このログインが本人のものか、アカウントの利用者に確認してください。本人でない場合は、すぐにパスワードを変更し、接続中のセッションを切断してください。",
+        "sec_n_usual": "{a} は {n} 回続けて失敗した後、{t} にログインに成功しました。直前の 3 日間にも同じアドレスからログインに成功しているため、入力ミスやパスワード変更直後の可能性が高いと考えられます。アカウントの利用者に確認してください。",
+        "sec_n_spray": "このアドレスから複数のアカウントがログインに失敗し、そのうち {a} は失敗の後、{t} にログインに成功しました。複数の人が共有するアドレス（ターミナルサーバー、プロキシなど）であれば、通常の利用の可能性があります。このログインが本人のものか、{a} の利用者に確認してください。",
+        "sec_n_mixed": "{a} はこのアドレスから失敗と成功の両方があり、失敗が 5 回に達する前にログインに成功しているため、パスワードを推測されたようには見えません。よくある原因は、古いパスワードを使い続けているスケジュール、サービス、機器です。このマシンに保存されているパスワードを確認してください。",
+        "sec_n_other": "失敗したアカウントと成功したアカウントは別のもので、パスワードを推測された様子は見られません。よくある原因は、利用者が通常どおり作業している一方で、同じマシンのスケジュールやサービスが古いパスワードを使っている場合です。失敗したアカウントを確認してください。",
+        "sec_n_unknown": "このアドレスは同じ期間にログインの失敗と成功の両方がありますが、どのアカウントによるものか記録からははっきりしません。記録を開き、失敗したアカウントがその後ログインに成功していないか確認してください。",
+        "sec_n_ext": "送信元は外部アドレスのため、優先して確認してください。",
+        "sec_n_auth_bruteforce": "一つのアドレスから大量のログイン失敗があります。そこのスケジュール、サービス、機器が古いパスワードを使っているのか、誰かがパスワードを推測しているのかを確認してください。",
+        "sec_n_auth_spray": "一つのアドレスから多数のアカウントでログインに失敗しています。複数の人が共有するアドレスなら通常の利用の可能性があります。そうでない場合は、誰かが同じパスワードを多数のアカウントで試している可能性があります。",
+        "sec_n_auth_multi_host": "一つのアドレスから多数のホストへのログインに失敗しています。古いパスワードを使っている管理用・監視用のマシンなのか、ほかのホストへの侵入を試みているのかを確認してください。",
+        "sec_n_account_multi_host": "一つのアカウントが多数のホストでログインに失敗しています。よくある原因は、パスワード変更後も古いパスワードがどこかに保存されていることです。アカウントの利用者に確認してください。",
         "sec_det_ids_alert_passed": "ブロックされなかった IDS アラート",
         "sec_det_waf_scanner": "Web スキャン（WAF 経由で多数のパスを試行）",
         "sec_det_source_silent": "ログ送信元の送信停止",
@@ -1060,7 +1163,7 @@ _MSG = {
         "sec_det_account_new_host": "アカウントが使ったことのないサーバーにログイン",
         "sec_det_impossible_travel": "短時間に離れすぎた場所からログイン",
         "sec_det_new_destination": "重要なサーバーが新しい外部ネットワークに接続",
-        "sec_det_archive_lookback": "現在脅威リストにあるアドレスへの接続（アーカイブ）",
+        "sec_det_archive_lookback": "現在脅威リストにある項目との接触（アーカイブ）",
         "sec_m_off_hours": "ログイン時刻",
         "sec_m_usual_hours": "通常の時間帯",
         "sec_m_active_days": "日分の履歴",
@@ -1075,15 +1178,32 @@ _MSG = {
         "sec_m_new_destinations": "新しいネットワーク",
         "sec_m_known_destinations": "件の通常接続先ネットワーク",
         "sec_m_allowed_contacts": "件の許可された接続",
-        "sec_m_listed_total": "件のリスト掲載アドレス",
-        "sec_m_listed": "リスト掲載アドレス",
+        "sec_m_listed_total": "件のリスト掲載アドレス、ドメイン、ハッシュ",
+        "sec_m_listed": "リスト掲載項目",
         "sec_m_last_contact": "最後の接続（UTC）",
-        "sec_br_retro": "アーカイブとの照合：脅威リストのアドレス {n} 件への接続がありました（{t} に照合）。",
+        "sec_det_service_interactive": "サービスアカウントが対話型でログイン",
+        "sec_det_account_first_admin": "アカウントが初めて管理者権限を使用",
+        "sec_det_mass_file_access": "アカウントのファイルアクセス数が急増",
+        "sec_det_dns_volume": "DNS クエリ数が急増",
+        "sec_det_outbound_volume": "外部への送信量が急増",
+        "sec_det_wazuh_alert": "Wazuh が重要度の高いアラートを検知",
+        "sec_m_login_hosts": "ログイン先",
+        "sec_m_admin_hosts": "使用したサーバー",
+        "sec_m_last_admin": "前回の使用",
+        "sec_m_files_now": "ファイル/時（現在）",
+        "sec_m_files_usual": "ファイル/時（通常）",
+        "sec_m_dns_now": "DNS クエリ/時（現在）",
+        "sec_m_dns_usual": "DNS クエリ/時（通常）",
+        "sec_m_dns_names": "種類の名前",
+        "sec_m_out_now": "MB/時を外部へ送信（現在）",
+        "sec_m_out_usual": "MB/時（通常）",
+        "sec_m_destinations": "主な宛先",
+        "sec_br_retro": "アーカイブとの照合：脅威リストの項目 {n} 件との接触がありました（{t} に照合）。",
         "sec_br_hunt": "AI 脅威ハンティングが確認を勧める項目：{n} 件（セキュリティページの「AI の判定」タブ）：",
         "sec_br_blocks": "AI がブロックを提案しているアドレス：{n} 件。担当者の判断待ちです（セキュリティページの「ブロックリスト」タブ）：",
         "sec_m_baseline": "件（停止前の 24 時間）",
         "sec_det_volume_anomaly": "レコード量の異常",
-        "sec_m_rate": "件/時（現在）", "sec_m_usual": "件/時（この時間帯の通常）",
+        "sec_m_rate": "件/時（現在）", "sec_m_usual": "件/時（通常）",
         "sec_m_ratio": "倍（通常比）",
         "datanode_fallback_title": "⚠️ Data Node が使用できないため、Graylog API でアーカイブしました",
         "datanode_fallback_body": ("スケジュール：{schedule}\nサーバー：{server}\n"
@@ -1323,12 +1443,18 @@ def _plain(value: str, limit: int = 120) -> str:
     return f"`{s}`"
 
 
-def _sec_stats(metrics: dict) -> str:
+# what these count are failed logins, and saying "events" left the reader to guess that
+_LOGIN_FAILS = ("auth_bruteforce", "auth_spray", "auth_multi_host", "auth_success_after_fail", "account_multi_host")
+
+
+def _sec_stats(metrics: dict, detector: str = "") -> str:
     parts = []
-    for k, v in metrics.items():
-        if v is None or (k == "count" and "rate" in metrics):   # volume: the rate says it
+    first = [k for k in ("count", "success") if k in metrics]
+    for k in first + [k for k in metrics if k not in first]:
+        v = metrics[k]
+        if v is None or (k == "count" and metrics.keys() & {"rate", "files_now", "dns_now", "out_now"}):   # the amount per hour says it
             continue
-        key = "sec_m_" + k.replace(":", "_")
+        key = "sec_m_fail" if k == "count" and detector in _LOGIN_FAILS else "sec_m_" + k.replace(":", "_")
         label = _t(key)
         if label == key:
             continue
@@ -1361,9 +1487,11 @@ _ENTITY_KIND = {
     "account_multi_host": "account", "account_new_source": "account",
     "account_off_hours": "account", "account_dormant": "account", "account_new_host": "account",
     "impossible_travel": "account", "new_destination": "host", "archive_lookback": "host",
+    "service_interactive": "account", "account_first_admin": "account", "mass_file_access": "account",
+    "dns_volume": "host", "outbound_volume": "host", "wazuh_alert": "host",
     "ids_alert_passed": "signature", "source_silent": "host",
 }
-_CONTEXT_ORDER = ("source", "vhost", "user_name", "source_ip", "destination_ip",
+_CONTEXT_ORDER = ("rule_description", "rule_mitre_id", "data_srcip", "source", "vhost", "user_name", "source_ip", "destination_ip",
                   "event_category", "uri", "http_response_code")
 
 
@@ -1387,7 +1515,11 @@ def _sec_detail(detector: str, entity: str, external, m: dict, *, size: bool = T
     reported it, where, how much."""
     sep = _t("sec_colon")
     kind = _ENTITY_KIND.get(detector, "entity")
-    lines = [f"{_t('sec_e_' + kind)}{sep}{_plain(entity)}{_t('sec_external') if external else ''}"]
+    where = _t("sec_external") if external else ""
+    if kind == "peer" and not external:      # an address of the site's own network is not "the attacker"
+        kind = "peer_src"
+        where = _t("sec_internal") if external is not None else ""
+    lines = [f"{_t('sec_e_' + kind)}{sep}{_plain(entity)}{where}"]
     steps = m.get("corr_steps") if isinstance(m.get("corr_steps"), list) else []
     if steps:
         lines.append(f"{_t('sec_l_corr')}{sep}" + " → ".join(
@@ -1412,20 +1544,43 @@ def _sec_detail(detector: str, entity: str, external, m: dict, *, size: bool = T
     for k in _CONTEXT_ORDER:
         if k in ("uri", "http_response_code"):
             continue
-        if ctx.get(k):
+        if k == "user_name" and m.get("login_failed"):
+            failed, ok = m["login_failed"], m.get("login_ok") or []
+            if len(failed) == len(ok) == 1 and account_key(failed[0][0]) == account_key(ok[0][0]):
+                lines.append(f"{_t('sec_l_both')}{sep}{_plain(str(ok[0][0]), 80)}")
+            else:
+                lines.append(f"{_t('sec_l_failed')}{sep}{_sec_values(failed)}")
+                lines.append(f"{_t('sec_l_ok')}{sep}{_sec_values(ok)}")
+        elif ctx.get(k):
             lines.append(f"{_t('sec_c_' + k)}{sep}{_sec_values(ctx[k])}")
     if "blocked" in m:
         b, pz = int(m.get("blocked") or 0), int(m.get("passed") or 0)
         waf = (_t("sec_waf_all", b=f"{b:,}") if not pz else
                _t("sec_waf_none", p=f"{pz:,}") if not b else _t("sec_waf_some", b=f"{b:,}", p=f"{pz:,}"))
+        if m.get("ordinary"):
+            waf += _t("sec_waf_ordinary", n=f"{int(m['ordinary']):,}")
         lines.append(f"{_t('sec_l_waf')}{sep}{waf}")
-    stats = _sec_stats(m) if size else ""
+    stats = _sec_stats(m, detector) if size else ""
     if stats:
         lines.append(f"{_t('sec_l_size')}{sep}{stats}")
     for k in ("uri", "http_response_code"):
         if ctx.get(k):
             lines.append(f"{_t('sec_c_' + k)}{sep}{_sec_values(ctx[k])}")
     return lines
+
+
+def _sec_note(detector: str, external, m: dict) -> str:
+    """One or two sentences for a failed-login incident: what happened and what to check."""
+    if detector not in _LOGIN_FAILS:
+        return ""
+    if detector != "auth_success_after_fail":
+        return _t("sec_n_" + detector)
+    at = str(m.get("login_ok_at") or "")
+    if at:
+        at = datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone().strftime("%Y-%m-%d %H:%M")
+    s = _t("sec_n_" + (m.get("login_kind") or "unknown"), a=_plain(str(m.get("login_account") or ""), 80),
+           n=f"{int(m.get('login_run') or 0):,}", t=at)
+    return s + (_t("sec_n_ext") if external else "")
 
 
 async def notify_security_incidents(items: list[dict], server: str, window_minutes: int):
@@ -1442,10 +1597,13 @@ async def notify_security_incidents(items: list[dict], server: str, window_minut
             flags.append(_t("sec_new"))
         if it.get("change") in ("escalated", "ongoing"):
             flags.append(_t("sec_" + it["change"]))
-        tids = [t["id"] for t in techniques_for(det, it.get("entity", ""), rule_tags(m))]
+        tids = [t["id"] for t in incident_techniques(it)]
         lines = [_t("sec_head", icon=_SEV_ICON.get(it["severity"], "⚪"),
                     sev=_t("sec_sev_" + it["severity"]), det=_sec_det(det, m))]
         lines += _sec_detail(det, it["entity"], it.get("external"), m)
+        note = _sec_note(det, it.get("external"), m)
+        if note:
+            lines.append(f"{_t('sec_l_note')}{sep}{note}")
         if flags:
             lines.append(f"{_t('sec_l_status')}{sep}{' · '.join(flags)}")
         if tids:
@@ -1669,7 +1827,8 @@ async def notify_ops_digest(server: str, day: str, rows: list[dict]):
             lines.append(line)
         else:
             lines.append("- " + _t("ops_digest_kind_" + (r.get("kind") if r.get("kind") in
-                                   ("field_limit", "node_unavailable") else "other"), n=r["count"]))
+                                   ("field_limit", "node_unavailable", "type_change", "too_long") else "other"),
+                                    n=r["count"], field=_plain(str(r.get("field") or ""), 60)))
     url = _link("/cluster-ops#refused")
     if url:
         lines.append(url)

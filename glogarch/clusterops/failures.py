@@ -23,12 +23,22 @@ from glogarch.opensearch import clause_limit
 _FIELD_TYPE = re.compile(r"failed to parse field \[([^\]]{1,300})\] of type \[([a-z_]{1,40})\]")
 _PREVIEW = re.compile(r"Preview of field's value: '(.{0,300}?)'\]")
 _PREVIEW_LOOSE = re.compile(r"Preview of field's value: '([^']{0,300})")
+# the first documents of a new index give one field two types at the same moment: one loses
+_TYPE_CHANGE = re.compile(r"mapper \[([^\]]{1,300})\] cannot be changed from type \[([a-z_]{1,40})\] to \[([a-z_]{1,40})\]")
+_TOO_LONG = re.compile(r"immense term in field=\\?\"([^\"\\]{1,300})\\?\"")
+_WRAP = re.compile(r"^(?:\w*Exception\[)?(?:OpenSearch|Elasticsearch) exception \[type=([a-z_]+), reason=", re.I)
+_DOC_ID = re.compile(r" in document with id '[^']{0,200}'")
 
 # kinds of failure; everything we cannot read is "other"
 FIELD_TYPE = "field_type"
 FIELD_LIMIT = "field_limit"
 NODE = "node_unavailable"
+TYPE_CHANGE = "type_change"
+TOO_LONG = "too_long"
 OTHER = "other"
+NUMERIC = {"long", "integer", "short", "byte", "double", "float", "half_float", "scaled_float"}
+PIN_TYPES = ("string", "double")       # Graylog's names of the custom field types offered here
+REASON_MAX = 300
 
 _RESERVED = {"_id", "_index", "_source", "message", "full_message", "source", "timestamp", "streams",
              "gl2_message_id", "gl2_source_input", "gl2_source_node", "gl2_remote_ip", "gl2_remote_port",
@@ -45,11 +55,36 @@ def parse(msg: str) -> dict:
         p = _PREVIEW.search(s) or _PREVIEW_LOOSE.search(s)
         return {"kind": FIELD_TYPE, "field": m.group(1), "type": m.group(2),
                 "value": p.group(1) if p else ""}
+    m = _TYPE_CHANGE.search(s)
+    if m:              # stored as one row per field, whichever of the two values came first
+        return {"kind": TYPE_CHANGE, "field": m.group(1), "type": " / ".join(sorted(m.group(2, 3))), "value": ""}
+    m = _TOO_LONG.search(s)
+    if m:
+        return {"kind": TOO_LONG, "field": m.group(1), "type": "", "value": ""}
     if "Limit of total fields" in s:
         return {"kind": FIELD_LIMIT, "field": "", "type": "", "value": ""}
     if "node_not_connected" in s or "NoNodeAvailable" in s or "cluster_block_exception" in s:
         return {"kind": NODE, "field": "", "type": "", "value": ""}
-    return {"kind": OTHER, "field": "", "type": "", "value": ""}
+    return {"kind": OTHER, "field": "", "type": "", "value": "", "reason": reason(s)}
+
+
+def reason(msg: str) -> str:
+    """A failure text this module has no kind for, short enough to show: the exception's type and
+    reason without the wrapper, the document id and anything after the first nested cause."""
+    s = str(msg or "").strip()
+    m = _WRAP.match(s)
+    if m:
+        s = f"{m.group(1)}: {s[m.end():]}".split("]]; nested:")[0].rstrip("]")
+        s += "]" * max(0, s.count("[") - s.count("]"))
+    s = " ".join(_DOC_ID.sub("", s).split())
+    return s if len(s) <= REASON_MAX else s[:REASON_MAX - 1] + "…"
+
+
+def pin_type(types) -> str:
+    """The type that takes every value of a field seen with `types` (a list or "a / b"): whole numbers
+    and decimals fit in `double`; anything else only fits in `string`."""
+    parts = [x.strip() for x in (types.split("/") if isinstance(types, str) else types or []) if x and x.strip()]
+    return "double" if len(parts) > 1 and all(p in NUMERIC for p in parts) else "string"
 
 
 _SYSLOG_TS = re.compile(r"^[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2}$")
@@ -139,7 +174,8 @@ def infer(values: list, os_type: str, rows: list[dict]) -> dict:
 
     certain: a sender's sample equals a rejected value.
     likely:  the only sender of the field, or senders whose sample looks like a rejected value
-             (same shape) and not like the index's type.
+             (same shape) and not like the index's type, or, when no sample tells more, the few
+             (at most 3) sources that send the field at all (one whose every message was refused is not seen).
     unknown: none of that.
     `setters` = senders whose sample fits the index's type (they are why the field got it)."""
     vals = [str(v) for v in values if str(v or "") != ""]
@@ -156,6 +192,8 @@ def infer(values: list, os_type: str, rows: list[dict]) -> dict:
             out = [dict(r, confidence=LIKELY, why="same_shape") for r in alike]
         elif len(rows) == 1:
             out = [dict(rows[0], confidence=LIKELY, why="only_sender")]
+        elif 1 < len(rows) <= 3:
+            out = [dict(r, confidence=LIKELY, why="one_of_few") for r in rows]
     setters = [{"input": r.get("input"), "source": r.get("source"), "sample": r.get("sample")}
                for r in rows if fits(shape(r.get("sample")), os_type) and r not in exact][:5]
     out.sort(key=lambda r: (r["confidence"] != CERTAIN, -int(r.get("count") or 0)))
