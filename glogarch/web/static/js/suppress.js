@@ -78,6 +78,7 @@ function supSuggestions(i) {
     const ctx = (i.metrics || {}).context || {}, names = i.context_fields || {};
     const terms = [];
     Object.keys(ctx).forEach(k => {
+        if (i.context_fields && !names[k]) return;      // found in other records: no field of the alert to match
         const fld = names[k] || k;
         (ctx[k] || []).slice(0, 3).forEach(r => {
             const v = Array.isArray(r) ? r[0] : r;

@@ -668,6 +668,9 @@ _MSG = {
         "sec_m_card_source_ip": "sources", "sec_m_card_uri": "paths", "sec_m_card_vhost": "sites",
         "sec_m_card_rule_id": "different rules", "sec_c_rule_description": "Wazuh rules", "sec_c_rule_mitre_id": "ATT&CK techniques",
         "sec_c_data_srcip": "Source IPs in the alert",
+        "sec_c_inside_host": "Inside hosts that contacted the same target", "sec_c_inside_program": "Programs that contacted the same target", "sec_c_outside_name": "Name of the target",
+        "sec_c_inside_host_other": "Inside hosts that contacted the same target on another port",
+        "sec_c_inside_program_other": "Programs that contacted the same target on another port",
         "sec_m_success": "successful logins", "sec_m_min_alert_severity": "IDS severity",
         "sec_det_corr": "Correlation: ",
         "sec_l_corr": "What happened",
@@ -688,6 +691,7 @@ _MSG = {
         "sec_n_usual": "{a} failed {n} times in a row and then logged in at {t}. It also logged in from this address in the 3 days before, so a typing mistake or a recently changed password is more likely. Ask the owner of the account to be sure.",
         "sec_n_spray": "Several accounts failed from this address, and {a} logged in after failing, at {t}. If several people share this address (a terminal server, a proxy), this can be ordinary use. Ask the owner of {a} whether this login was theirs.",
         "sec_n_mixed": "{a} both failed and succeeded from this address, and had logged in before it failed 5 times, so this does not look like a guessed password. A common cause is a scheduled job, service or device that still uses an old password. Check the passwords stored on this machine.",
+        "sec_n_paired": "{a} failed and succeeded equally often, starting and ending at the same time, so this does not look like a guessed password. One login usually leaves both records here: the host first tries the name as a local account, which fails, then accepts it from the domain. To confirm, check that both records carry the same time.",
         "sec_n_other": "The accounts that failed are not the ones that logged in, so no password looks guessed. A common cause is one user working normally while a job or service on the same machine uses an old password. Check the accounts that failed.",
         "sec_n_unknown": "This address failed to log in and also logged in within the same period. The records do not show clearly which account did which. Open the records and check whether an account that failed got in afterwards.",
         "sec_n_ext": " The address is outside your network, so check this one first.",
@@ -896,6 +900,9 @@ _MSG = {
         "sec_m_card_source_ip": "個來源", "sec_m_card_uri": "個路徑", "sec_m_card_vhost": "個網站",
         "sec_m_card_rule_id": "條不同規則", "sec_c_rule_description": "Wazuh 規則", "sec_c_rule_mitre_id": "ATT&CK 技術",
         "sec_c_data_srcip": "告警中的來源 IP",
+        "sec_c_inside_host": "連到同一目標的內部主機", "sec_c_inside_program": "連到同一目標的程式", "sec_c_outside_name": "目標名稱",
+        "sec_c_inside_host_other": "連到同一目標其他連接埠的內部主機",
+        "sec_c_inside_program_other": "連到同一目標其他連接埠的程式",
         "sec_m_success": "次登入成功", "sec_m_min_alert_severity": "IDS 嚴重度",
         "sec_det_corr": "關聯規則：",
         "sec_l_corr": "經過",
@@ -916,6 +923,7 @@ _MSG = {
         "sec_n_usual": "{a} 連續失敗 {n} 次後，於 {t} 登入成功。這個帳號在先前 3 天也曾從同一位址登入成功，較可能是輸入錯誤或剛換過密碼。請向帳號使用者確認。",
         "sec_n_spray": "這個位址有多個帳號登入失敗，其中 {a} 失敗後於 {t} 登入成功。如果這個位址由多人共用（例如終端機伺服器、代理伺服器），可能是一般使用。請向 {a} 的使用者確認這次登入是否為本人。",
         "sec_n_mixed": "{a} 從這個位址有失敗也有成功，而且在累積 5 次失敗之前就已登入成功，不像是密碼被猜中。常見的原因是排程、服務或裝置仍在使用舊密碼，請檢查這台主機上儲存的帳號密碼。",
+        "sec_n_paired": "{a} 的失敗與成功次數相同，開始與結束的時間也相同，不像是密碼被猜中。多半是同一次登入留下兩筆記錄：主機先當成本機帳號檢查而失敗，再由網域驗證通過。要確認時，請看兩筆記錄的時間是否相同。",
         "sec_n_other": "登入失敗與登入成功的不是同一個帳號，看不出有密碼被猜中。常見的原因是使用者正常工作，而同一台主機上的排程或服務使用舊密碼。請檢查登入失敗的帳號。",
         "sec_n_unknown": "這個位址在同一段時間內有登入失敗，也有登入成功，但記錄看不出各是哪個帳號。請開啟記錄，確認失敗的帳號之後是否登入成功。",
         "sec_n_ext": "來源是外部位址，請優先確認。",
@@ -1126,6 +1134,9 @@ _MSG = {
         "sec_m_card_source_ip": "送信元", "sec_m_card_uri": "パス", "sec_m_card_vhost": "サイト",
         "sec_m_card_rule_id": "種類のルール", "sec_c_rule_description": "Wazuh ルール", "sec_c_rule_mitre_id": "ATT&CK テクニック",
         "sec_c_data_srcip": "アラート内の送信元 IP",
+        "sec_c_inside_host": "同じ宛先に接続した内部ホスト", "sec_c_inside_program": "同じ宛先に接続したプログラム", "sec_c_outside_name": "宛先の名前",
+        "sec_c_inside_host_other": "同じ宛先の別ポートに接続した内部ホスト",
+        "sec_c_inside_program_other": "同じ宛先の別ポートに接続したプログラム",
         "sec_m_success": "回ログイン成功", "sec_m_min_alert_severity": "IDS 重大度",
         "sec_det_corr": "相関ルール：",
         "sec_l_corr": "経過",
@@ -1146,6 +1157,7 @@ _MSG = {
         "sec_n_usual": "{a} は {n} 回続けて失敗した後、{t} にログインに成功しました。直前の 3 日間にも同じアドレスからログインに成功しているため、入力ミスやパスワード変更直後の可能性が高いと考えられます。アカウントの利用者に確認してください。",
         "sec_n_spray": "このアドレスから複数のアカウントがログインに失敗し、そのうち {a} は失敗の後、{t} にログインに成功しました。複数の人が共有するアドレス（ターミナルサーバー、プロキシなど）であれば、通常の利用の可能性があります。このログインが本人のものか、{a} の利用者に確認してください。",
         "sec_n_mixed": "{a} はこのアドレスから失敗と成功の両方があり、失敗が 5 回に達する前にログインに成功しているため、パスワードを推測されたようには見えません。よくある原因は、古いパスワードを使い続けているスケジュール、サービス、機器です。このマシンに保存されているパスワードを確認してください。",
+        "sec_n_paired": "{a} は失敗と成功の回数が同じで、始まりと終わりの時刻も同じため、パスワードを推測されたようには見えません。多くは 1 回のログインが 2 件の記録を残したものです。ホストがまずローカルアカウントとして確認して失敗し、続いてドメインの認証で成功しています。確かめるには、2 件の記録の時刻が同じかどうかを見てください。",
         "sec_n_other": "失敗したアカウントと成功したアカウントは別のもので、パスワードを推測された様子は見られません。よくある原因は、利用者が通常どおり作業している一方で、同じマシンのスケジュールやサービスが古いパスワードを使っている場合です。失敗したアカウントを確認してください。",
         "sec_n_unknown": "このアドレスは同じ期間にログインの失敗と成功の両方がありますが、どのアカウントによるものか記録からははっきりしません。記録を開き、失敗したアカウントがその後ログインに成功していないか確認してください。",
         "sec_n_ext": "送信元は外部アドレスのため、優先して確認してください。",
@@ -1492,7 +1504,8 @@ _ENTITY_KIND = {
     "ids_alert_passed": "signature", "source_silent": "host",
 }
 _CONTEXT_ORDER = ("rule_description", "rule_mitre_id", "data_srcip", "source", "vhost", "user_name", "source_ip", "destination_ip",
-                  "event_category", "uri", "http_response_code")
+                  "outside_name", "inside_host", "inside_program", "inside_host_other",
+                  "inside_program_other", "event_category", "uri", "http_response_code")
 
 
 def _sec_det(detector: str, m: dict) -> str:

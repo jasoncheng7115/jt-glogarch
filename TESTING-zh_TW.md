@@ -791,7 +791,9 @@ GL_PASS='<graylog-admin-密碼>' bash scripts/e2e-archive-test.sh
       `tests/test_pack_privacy_gate.py::test_an_account_name_nobody_listed_is_caught_too` 證明名單上沒有的名字也抓得到。
 - [ ] **所有公開檔案都要查，不只套件（必做）**：`tests/test_published_privacy.py` 讀 `github/` 底下所有檔案：
       不能有拒絕清單「客戶與案場」段的名稱；e-mail 只能是文件用網域和我們自己的地址；owner 欄位同上。
-      `contentpack-guard.py preflight` 每次推送前再查一次客戶名稱。（1.41.7：告警管理頁的搜尋範例和 CHANGELOG
+      `contentpack-guard.py preflight` 每次推送前再查一次客戶名稱。推送閘門本身也會拒絕客戶名稱，
+      有同意也一樣：每個檔案的每個新版本、檔名、提交與標籤的訊息都查，後面的提交又刪掉的也算
+      （`tests/test_contentpack_guard.py`）。（1.41.7：告警管理頁的搜尋範例和 CHANGELOG
       出現客戶名稱，程式註解的範例和 TEST-RESULTS.md 的測試名稱出現員工 e-mail。）
 - [ ] **已公開套件的每個查詢都要指定欄位（必做）**：`tests/test_pack_queries_field_scoped.py`。沒有指定欄位的詞或片語
       會在所有欄位中搜尋；欄位超過 2,048 個時 OpenSearch 會拒絕，元件或告警無聲無息地失效（Graylog 不會顯示通知）。
@@ -1506,7 +1508,14 @@ UI 測試用的 jt-glogarch 也必須指向那台測試 Graylog（在任何主�
 - [ ] `tests/test_security_logins.py`（1.63.0）：登入失敗後又登入成功，依帳號與先後順序判斷：被猜中、平常就會登入、多個帳號、
       混合、不同帳號、沒有帳號名稱、清單被截斷、成功都在失敗之前（不記錄）、查詢失敗（事件維持原樣）；三種語言的通知：
       登入失敗次數、帳號、說明，內部位址不寫攻擊來源；來自記錄的名稱會跳脫。
+- [ ] `tests/test_security_logins.py`（1.63.1）：同一次登入留下失敗與成功兩筆記錄時判為 `paired`（內部為低、外部為高），
+      時間範圍切開其中一次登入時也相同，而且不會蓋住同時發生的猜中密碼、多帳號嘗試或舊密碼；1.63.1 之前的事件
+      只修正一次嚴重程度且不再每天提醒，已判為猜中的不調低，之後變成猜中會調高並通知。
 - [ ] `tests/test_security_context.py`（1.63.0）：新事件優先取得名稱；先前的名稱會保留。
+- [ ] `tests/test_security_inside.py`（1.64.0）：來源是自己對外位址的 IDS 告警：內部主機、程式（只有檔名）與目標名稱；先用告警的
+      連接埠，其他連接埠會標示；多個目標會分開；其他事件、沒有設定對外位址、目標在內部時都不增加查詢；查詢失敗會註明；
+      每次最多 5 個，新事件優先；不存在的欄位不查詢；之後的分析只在目標相同時保留結果；不列為抑制條件；三種語言。
+      `scripts/e2e-security-test.py` 在真實 Graylog 上測試，`scripts/ui-sim-test.py` 檢查事件清單。
 - [ ] `scripts/e2e-security-test.py`：在真實 Graylog 上，舊密碼加上一般使用為「低」，失敗 6 次後登入成功的帳號為「高」，外部位址會列出帳號。
 - [ ] `scripts/ui-sim-test.py`：登入事件顯示兩份帳號清單與說明，名稱以文字顯示。
 - [ ] `tests/test_security_attack.py`（1.62.1）：網站掃描對應到 T1595.003（大量不同路徑），不是 T1595.002；三種語言都有名稱；

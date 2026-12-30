@@ -498,6 +498,18 @@ async def main():
               shown and "failed logins" in txt and "alice" in txt and "svc-<b>x</b>" in txt, txt[:300])
         check("login incident: an account name from a log is shown as text",
               await pg.evaluate("() => !document.querySelector('#sec-tbody b b') && ![...document.querySelectorAll('#sec-tbody b')].some(e => e.textContent === 'x')"))
+        # an IDS alert from the site's own public address: who inside contacted the same target (1.64)
+        listed[:] = [{**inc, "id": 987656, "detector": "ids_alert_passed", "entity": "sig uisim", "external": None, "severity": "high",
+                      "context_fields": {"destination_ip": "destination_ip"},
+                      "metrics": {"count": 1, "context": {"destination_ip": [["198.51.100.9", 1]], "inside_host": [["10.0.0.7", 4]],
+                                                          "inside_program_other": [["<b>tool</b>.exe (pc-7)", 9]],
+                                                          "outside_name": [["mq.example.net", 5]]}}}]
+        await pg.evaluate("secLoad(0)")
+        shown = await _until(pg, "() => (document.getElementById('sec-tbody') || {innerText: ''}).innerText.includes('sig uisim')", 8000)
+        txt = await pg.evaluate("() => document.getElementById('sec-tbody').innerText")
+        check("IDS incident: inside host, program and name of the target are shown, as text",
+              shown and all(x in txt for x in ("10.0.0.7", "<b>tool</b>.exe (pc-7)", "mq.example.net", "on another port"))
+              and "sec_c_" not in txt, txt[:400])
         await pg.unroute(re.compile(r"/api/security/incidents\?"))
         await pg.unroute(re.compile(r"/api/security/incidents/987654/status$"))
         check("no JS errors while changing an incident's status", len(errs) == n2b, "; ".join(errs[n2b:])[:200])

@@ -27,6 +27,7 @@ Prints RESULT: ALL PASS.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import socket
@@ -534,6 +535,55 @@ async def text_severity_step(srv, tag: str) -> None:
           f"no severity field: the analysis still completes ({cov and (cov.events, cov.error)})")
 
 
+async def inside_step(srv, tag: str) -> None:
+    """Who inside is behind an IDS alert from the site's own public address (added 1.64)."""
+    from glogarch.security.context import add_context
+    from glogarch.security.detectors import DETECTORS
+    from glogarch.security.engine import InternalSpace, NetSet
+    from glogarch.security.fieldmap import FieldMap
+    from glogarch.security.graylog_fetch import make_group_fetch
+    from glogarch.security.inside import add_inside
+    from glogarch.security.sigma_library import graylog_fields
+    n = int(tag, 16)
+    own, dst = "203.0.113.10", f"45.{n % 200 + 1}.{n // 200 % 250 + 1}.{n // 50000 % 250 + 1}"      # this run's own target
+    s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
+
+    def ev(host, **f):
+        s.sendall(json.dumps({"version": "1.1", "host": host, "short_message": "inside", "timestamp": round(time.time() - 60, 3),
+                              "_e2e": tag, **{"_" + k: v for k, v in f.items()}}).encode() + b"\0")
+    ev("e2e-sensor", event_category="intrusion_detection", event_action="allowed", alert_signature=f"e2e inside {tag}",
+       alert_severity=1, source_ip=own, destination_ip=dst, destination_port=6800)
+    for _ in range(4):      # the firewall logged this pair on another port only
+        ev("e2e-fw", source_ip="10.99.0.7", destination_ip=dst, destination_port=1883, destination_hostname="mq.example.net")
+    ev("e2e-fw", source_ip=own, destination_ip=dst, destination_port=1883)
+    for _ in range(3):
+        ev("e2e-pc", DestinationIp=dst, DestinationPort=1883, Image="C:\\Users\\someone\\tool.exe")
+    s.close()
+    nets = [ipaddress.ip_network(own + "/32")]
+    only = {d.id: {"enabled": d.id == "ids_alert_passed"} for d in DETECTORS}
+    ctx, errors, sent = {}, [], 0
+    fm = FieldMap.from_config({})
+    async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as c:
+        for _ in range(30):
+            now = datetime.now(timezone.utc)
+            a, b = now - timedelta(minutes=30), now + timedelta(minutes=1)
+            res = await run_detectors(make_fetch(c), a, b, settings=only, global_exclude=f"_exists_:e2e AND NOT e2e:{tag}")
+            fs = [dict(vars(f)) for f in res.findings if f.entity == f"e2e inside {tag}"]
+            errors = []
+            await add_context(make_fetch(c), fs, fm, a, b, errors)
+            sent = await add_inside(make_group_fetch(c), fs, fm, NetSet(nets), InternalSpace(nets), a, b, errors,
+                                    known_fields=lambda: graylog_fields(srv, RateLimitConfig()))
+            ctx = fs[0]["metrics"].get("context", {}) if fs else {}
+            if ctx.get("inside_program_other") == [["tool.exe (e2e-pc)", 3]] and ctx.get("inside_host_other") == [["10.99.0.7", 4]]:
+                break
+            await asyncio.sleep(2)
+    check(not errors, f"inside lookup: every query answered ({sent} searches) {errors or ''}")
+    check(ctx.get("inside_host_other") == [["10.99.0.7", 4]] and "inside_host" not in ctx,
+          f"the inside host, marked as another port, without the site's own address ({ctx})")
+    check(ctx.get("inside_program_other") == [["tool.exe (e2e-pc)", 3]], "the program and its host, without the folder")
+    check(ctx.get("outside_name") == [["mq.example.net", 4]], "the name of the target")
+
+
 async def waf_step(srv, tag: str) -> None:
     """WAF scans (1.35): a scan the WAF refused entirely stays low
     unless it is very large, one that partly got through keeps its severity; both carry
@@ -862,6 +912,7 @@ async def main() -> int:
     await baseline_and_blind_step(srv, tag)
     await fieldmap_step(srv, tag)
     await text_severity_step(srv, tag)
+    await inside_step(srv, tag)
     await waf_step(srv, tag)
     await volume_step(srv, tag)
     await usage_step(srv, tag)

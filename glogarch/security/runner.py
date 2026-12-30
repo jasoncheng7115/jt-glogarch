@@ -22,6 +22,8 @@ from glogarch.security.baseline import critical_sources, decide_and_record
 from glogarch.security.context import add_context
 from glogarch.security.engine import run_detectors
 from glogarch.security.fieldmap import FieldMap
+from glogarch.security.inside import add_inside
+from glogarch.security.known_benign import own_networks
 from glogarch.security.graylog_fetch import make_fetch, make_group_fetch, make_pair_fetch, make_sum_fetch
 from glogarch.security.suppress import apply_conditions, split_suppressions
 from glogarch.security.usage import record_usage, usage_findings, volume_findings
@@ -121,7 +123,6 @@ def _ipam_nets(settings, db):
     except Exception as e:   # a broken cache must not stop the analysis
         log.warning("jt-ipam networks not read", error=str(e))
     doms = list(getattr(settings.security, "internal_domains", None) or [])
-    from glogarch.security.known_benign import own_networks
     own = own_networks(settings)     # the site's own public addresses (1.41) are not external
     if nets is None and not doms and not own:
         return None
@@ -246,11 +247,19 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
         # who reported it, which site, which paths (security/context.py): a few
         # top-value aggregations, stored with the incident, never fatal
         try:
+            from glogarch.security.sigma_library import graylog_fields
             async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
+                known = db.current_security_keys(server.name, now, cfg.reopen_hours)
                 res.queries += await add_context(
                     make_fetch(client), findings, FieldMap.from_config(cfg.field_map),
                     t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc), res.errors,
-                    known=db.current_security_keys(server.name, now, cfg.reopen_hours))
+                    known=known)
+                # an IDS alert from the site's own public address: who inside is behind the NAT (inside.py)
+                res.queries += await add_inside(
+                    make_group_fetch(client), findings, FieldMap.from_config(cfg.field_map),
+                    own_networks(settings), nets, t_from.replace(tzinfo=timezone.utc),
+                    now.replace(tzinfo=timezone.utc), res.errors, known=known,
+                    known_fields=lambda: graylog_fields(server, settings.rate_limit))
         except Exception as e:
             log.warning("Incident context not collected", error=str(e))
         # the jt-ipam record of each address (host, device, owner, switch port...): never fatal

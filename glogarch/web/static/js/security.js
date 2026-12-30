@@ -87,7 +87,7 @@ function secContext(m, waf) {
     const c = (m && m.context && typeof m.context === 'object') ? m.context : {};
     // a correlation finding: which steps happened, and when (metrics.corr_steps, 1.49)
     const steps = m && Array.isArray(m.corr_steps) && typeof corrChain === 'function' ? m.corr_steps : [];
-    const keys = ['rule_description', 'rule_mitre_id', 'data_srcip', 'source', 'vhost', 'user_name', 'source_ip', 'destination_ip', 'event_category', 'uri', 'http_response_code'];
+    const keys = ['rule_description', 'rule_mitre_id', 'data_srcip', 'source', 'vhost', 'user_name', 'source_ip', 'destination_ip', 'outside_name', 'inside_host', 'inside_program', 'inside_host_other', 'inside_program_other', 'event_category', 'uri', 'http_response_code'];
     const row = (label, list) => {
         const vals = list.map(([v, n]) => `<span class="sec-ctx-v"><code>${esc(String(v))}</code>${list.length > 1 ? ` ×${esc(formatNumber(n))}` : ''}</span>`).join('<span class="sep">·</span>');
         return `<div class="sec-ctx"><span class="text-muted">${esc(t(label))}${esc(t('sec_colon'))}</span>${vals}</div>`;

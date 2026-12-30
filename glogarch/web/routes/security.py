@@ -131,8 +131,9 @@ def _with_link(request: Request, inc: dict) -> dict:
         # the context keys are GIM names; a condition must name this site's fields (1.41)
         from glogarch.security.fieldmap import FieldMap
         fm = FieldMap.from_config(getattr(_settings(request).security, "field_map", None))
+        from glogarch.security.inside import KEYS as INSIDE_KEYS    # found in other records, not in the alert
         ids = inc.get("detector") == "ids_alert_passed"
-        inc["context_fields"] = {k: fm.field(k, ids) for k in m["context"]}
+        inc["context_fields"] = {k: fm.field(k, ids) for k in m["context"] if k not in INSIDE_KEYS}
     return inc
 
 

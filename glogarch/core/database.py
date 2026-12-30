@@ -2196,16 +2196,35 @@ class ArchiveDB:
         return {(r["detector"], r["entity"]) for r in rows}
 
     @staticmethod
-    def _keep_context(old: str | None, new: dict) -> dict:
+    def _metrics(stored: str | None) -> dict:
+        try:
+            m = json.loads(stored or "{}")
+        except ValueError:
+            return {}
+        return m if isinstance(m, dict) else {}
+
+    @staticmethod
+    def _keep_context(old: dict, new: dict) -> dict:
         """A run that did not look up who and where (it does so for a limited number of findings)
         must not take away what an earlier run found."""
-        if new.get("context"):
+        ctx = old.get("context")
+        if not ctx:
             return new
-        try:
-            ctx = (json.loads(old or "{}") or {}).get("context")
-        except ValueError:
+        now = new.get("context")
+        if not now:
+            return {**new, "context": ctx}
+        # who inside contacted the target (security/inside.py): a firewall logs the start of a flow, so a
+        # later run can find nothing. Kept as long as the alert names no target the earlier run did not
+        from glogarch.security.inside import KEYS as INSIDE_KEYS
+        inside = {k: ctx[k] for k in INSIDE_KEYS if ctx.get(k)}
+        if not inside or any(k in now for k in INSIDE_KEYS):
             return new
-        return {**new, "context": ctx} if ctx else new
+
+        def targets(c):
+            return {str(v[0]) for v in c.get("destination_ip") or []}
+        if targets(now) and targets(now) <= targets(ctx):
+            return {**new, "context": {**now, **inside}}
+        return new
 
     def apply_security_findings(self, server: str, findings: list[dict], now: datetime, *,
                                 reopen_hours: float, new_days: int,
@@ -2217,6 +2236,7 @@ class ArchiveDB:
         badge (the first day after the feature is enabled, when everything is
         "new")."""
         import json as _json
+        from glogarch.security.logins import kept_severity
         now_s = _dt_to_str(now)
         reopen_s = _dt_to_str(now - timedelta(hours=reopen_hours))
         new_s = _dt_to_str(now - timedelta(days=new_days))
@@ -2233,14 +2253,18 @@ class ArchiveDB:
                            ORDER BY id DESC LIMIT 1""",
                         (server, f["detector"], f["entity"], reopen_s)).fetchone()
                     if row:
-                        sev = f["severity"] if rank.get(f["severity"], 0) > rank.get(row["severity"], 0) \
-                            else row["severity"]
-                        change = "escalated" if sev != row["severity"] else "ongoing"
+                        old = self._metrics(row["metrics"])
+                        had = kept_severity(old, row["severity"], f.get("metrics") or {}, f["severity"])
+                        sev = f["severity"] if rank.get(f["severity"], 0) > rank.get(had, 0) else had
+                        change = "escalated" if rank.get(sev, 0) > rank.get(row["severity"], 0) else "ongoing"
+                        met = self._keep_context(old, f.get("metrics") or {})
+                        if met.get("login_kind") or old.get("login_level"):
+                            met = {**met, "login_level": sev}
                         self.conn.execute(
                             """UPDATE sec_incidents SET severity = ?, last_seen = ?, runs = runs + 1,
                                peak_count = MAX(peak_count, ?), last_count = ?, metrics = ?, query = ?,
                                entity_field = ? WHERE id = ?""",
-                            (sev, now_s, cnt, cnt, _json.dumps(self._keep_context(row["metrics"], f.get("metrics") or {})),
+                            (sev, now_s, cnt, cnt, _json.dumps(met),
                              f.get("query") or "", f.get("entity_field") or "", row["id"]))
                         out.append({"id": row["id"], "change": change, "severity": sev,
                                     "notified_at": row["notified_at"],
@@ -2250,6 +2274,9 @@ class ArchiveDB:
                             "SELECT last_seen FROM sec_seen WHERE server = ? AND detector = ? AND entity = ?",
                             (server, f["detector"], f["entity"])).fetchone()
                         is_new = int(not learning and (seen is None or seen["last_seen"] < new_s))
+                        met = f.get("metrics") or {}
+                        if met.get("login_kind"):
+                            met = {**met, "login_level": f["severity"]}
                         cur = self.conn.execute(
                             """INSERT INTO sec_incidents (server, detector, entity, entity_field, severity,
                                status, is_new, external, first_seen, last_seen, runs, peak_count,
@@ -2257,7 +2284,7 @@ class ArchiveDB:
                                VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
                             (server, f["detector"], f["entity"], f.get("entity_field") or "",
                              f["severity"], is_new, ext, now_s, now_s, cnt, cnt,
-                             _json.dumps(f.get("metrics") or {}), f.get("query") or ""))
+                             _json.dumps(met), f.get("query") or ""))
                         out.append({"id": cur.lastrowid, "change": "new", "severity": f["severity"],
                                     "notified_at": None, "notified_severity": None})
                     self.conn.execute(

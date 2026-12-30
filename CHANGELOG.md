@@ -2,6 +2,25 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.64.0] - 2026-12-30
+
+### Added
+- **An IDS alert that names the site's own public address now says which inside host may be behind it.** A sensor outside the address translation records only the public address. For such an alert the analysis reads, for the same period, which inside hosts contacted the same target (firewall records), which programs did (Sysmon through NXLog, Winlogbeat or Wazuh, or `process_name`), and the name the firewall has for the target. The result is shown in the incident list and the notification, and the AI analysis uses it. Only the file name of a program is shown, not its folder.
+  - The alert's own port is tried first. When no record has it, records of the same target on other ports are shown and labelled as such. A firewall usually logs the start of a connection, so a long-running one may not appear.
+  - These records share the target and the period. They do not prove that it was the same connection.
+
+### Upgrade
+- No setting changes. The lookup runs only when "Own public addresses" is set in the security settings, for up to five incidents of level medium or high per analysis, and adds up to 14 searches for each. Fields that Graylog does not have are not searched.
+
+## [1.63.1] - 2026-12-30
+
+### Fixed
+- **A login that leaves both a failure and a success is no longer described as an old password.** A Linux host that belongs to a domain checks the account locally first and logs a failure, then accepts it from the domain. When the failures and successes of an account are equal in number and start and end together, the incident now says so. From an address inside the network its level is low. An address outside stays high.
+- **Incidents opened before 1.63.0 kept the level "high" and were sent again every day**, although the text already said that no password was guessed. Their level is now corrected once, on the next run that finds no guess. The incident stays open and listed. A level that was judged by account and order is still never lowered, and an incident that turns into a guessed password is raised and sent again.
+
+### Upgrade
+- No setting changes. Open incidents of "Login failed, then succeeded, from the same address" may move to low or medium at the first analysis after the upgrade.
+
 ## [1.63.0] - 2026-12-29
 
 ### Changed

@@ -89,6 +89,8 @@ _EXPLAIN = {
                                 "= the same, but it had logged in from this address in those days (a typing mistake or a "
                                 "changed password is more likely); spray = many accounts failed and one got in; mixed = "
                                 "the account got in before it had failed 5 times (a stored old password is more likely); "
+                                "paired = its failures and successes are equal in number and start and end together: one "
+                                "login recorded twice, first refused as a local account, then accepted by the directory; "
                                 "other = the accounts that failed are not the ones that got in. Empty = the accounts are "
                                 "not named in the records."),
     "waf_scanner": ("One client asked for many different paths. metrics.count = all its requests in the WAF log, "
@@ -105,6 +107,13 @@ _EXPLAIN = {
                        "the breakdown shows what the extra messages are."),
     "source_silent": ("The host sent metrics.baseline messages in the 24 hours before and none in the last "
                       "metrics.silent_hours hours."),
+    "ids_alert_passed": ("One IDS signature matched and the traffic was not blocked. When metrics.context has inside_host or "
+                         "inside_program, the alert's source is this site's own public address (the sensor sees traffic after "
+                         "address translation), and these are the inside hosts and the programs that contacted the same "
+                         "destination in the same period, read from firewall and endpoint records; outside_name = the name "
+                         "the firewall knows for that destination. inside_host_other/inside_program_other = the same destination on another "
+                         "port, a weaker match. Same destination and period, not proof of the same "
+                         "connection: say so. Judge the program and the destination, and name the host to check."),
     "account_new_source": ("The account logged in successfully from metrics.new_sources, sources it had not used "
                            "in the previous 30 days."),
     "account_off_hours": ("The account logged in successfully at a time it had not used before: metrics.off_hours = the "

@@ -1014,7 +1014,9 @@ failure.
 - [ ] **Every published file, not only packs (mandatory)**: `tests/test_published_privacy.py` reads everything under
       `github/`: no customer or site name from the denylist's customer section, no e-mail except documentation domains
       and our own addresses, owner fields as above. `contentpack-guard.py preflight` repeats the customer-name check at
-      every push. (1.41.7: a customer name was a search example on the Alerting page and in the CHANGELOG, and a staff
+      every push. The push gate refuses such a name itself, with or without
+      consent: in every new version of a file, in file names and in commit and tag messages, also when a later commit
+      removes it again (`tests/test_contentpack_guard.py`). (1.41.7: a customer name was a search example on the Alerting page and in the CHANGELOG, and a staff
       member's e-mail was an example in a code comment and a test id in TEST-RESULTS.md.)
 - [ ] **Every query a published pack carries names its field (mandatory)**: `tests/test_pack_queries_field_scoped.py`.
       A bare word or phrase is searched in every field; past 2,048 fields OpenSearch refuses it and the widget or
@@ -1253,7 +1255,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       field is tried (`client_ip` for the WAF); detections sharing a search share one
       aggregation; one failing search is recorded and the rest still run; per-site
       thresholds and exclusions, the machine-account regex; an entity is quoted in the
-      Graylog query; incident lifecycle (new, ongoing, escalated, never lowered, new
+      Graylog query; incident lifecycle (new, ongoing, escalated, never lowered except once for logins (1.63.1), new
       after `reopen_hours`, closed then new, NEW badge and learning period); notify
       decision (held while ongoing, again after `renotify_hours`); notification text
       neutralised (control characters, markdown, backticks) and e-mail/Slack bodies
@@ -1928,7 +1930,17 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       usual, several accounts, mixed, other accounts, accounts not named, list cut off, all successes first (dropped),
       a failing query (the incident stays as before); the notification in three languages: failed logins, accounts,
       explanation, no "attacker" for an inside address; names from logs are escaped.
+- [ ] `tests/test_security_logins.py` (1.63.1): one login recorded as a failure and a success is `paired` (low inside, high
+      outside), also when the time window cuts a login in two, and hides no guess, spray or old password next to it; an
+      incident from before 1.63.1 is corrected once and gets no daily reminder, a judged guess is never lowered, a later
+      guess is raised and sent.
 - [ ] `tests/test_security_context.py` (1.63.0): new incidents get their names first; earlier names are kept.
+- [ ] `tests/test_security_inside.py` (1.64.0): an IDS alert from the site's own public address: inside hosts, programs (file
+      name only) and the target's name; the alert's port first, another port labelled; several targets told apart; other
+      findings, a site without own addresses and an inside target cost nothing; a failed query is noted; at most five per
+      run, new ones first; missing fields are not searched; a later run keeps the result for the same target only; not
+      offered as a suppression condition; three languages. `scripts/e2e-security-test.py` does it on a real Graylog,
+      `scripts/ui-sim-test.py` checks the incident list.
 - [ ] `scripts/e2e-security-test.py`: against a real Graylog an old password next to ordinary use is low, an account
       that gets in after six failures is high, and the outside address names its account.
 - [ ] `scripts/ui-sim-test.py`: a login incident shows both account lists and the explanation, names as text.
