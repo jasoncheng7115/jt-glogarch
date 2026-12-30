@@ -186,7 +186,7 @@ function _unitFor(jobType) {
     // and the row appends the right unit so "3,454" never gets misread as
     // "only 3,454 messages" when verify actually scanned 3,454 archives
     // containing millions of messages.
-    if (jobType === 'verify')  return t('unit_archives');
+    if (jobType === 'verify' || jobType === 'offsite') return t('unit_archives');
     if (jobType === 'cleanup') return t('unit_files');
     if (jobType === 'alerting') return t('unit_definitions');
     return t('unit_records'); // export, import, default
@@ -195,7 +195,7 @@ function _unitFor(jobType) {
 function jobTypeName(v) {
     const k = {export: 'sched_type_export', cleanup: 'sched_type_cleanup', verify: 'sched_type_verify',
         report_cleanup: 'sched_type_report_cleanup', import: 'job_type_import', report: 'job_type_report',
-        alerting: 'job_type_alerting'}[v];
+        alerting: 'job_type_alerting', offsite: 'job_type_offsite', drill: 'job_type_drill'}[v];
     return k ? t(k) : (v || '');
 }
 
@@ -5131,6 +5131,7 @@ async function loadSettingsPage() {
     loadMispSettings();
     loadWebSearchSettings();
     loadCveLookupSettings();
+    loadPrivacySettings();
 }
 
 // Settings form twin of onGelfHostChange: the API URL is required for every
@@ -6177,6 +6178,27 @@ async function testCveLookupConfig() {
     if (!r || r.error) { _setResult('settings-cve-result', false, `${t('test_failed')}: ${(r && r.error) || ''}`); return; }
     const parts = Object.entries(r.sources || {}).map(([k, x]) => `${k.toUpperCase()} ${x.ok ? '✓ ' + x.ms + ' ms' : '✗ ' + trSrv(x.error || '')}`);
     _setResult('settings-cve-result', !!r.ok, parts.length ? parts.join(' · ') : t('cve_no_source'));
+}
+
+// ---- personal data masking: national ID numbers in notifications and in what a model is given ----
+async function loadPrivacySettings() {
+    const el = document.getElementById('settings-priv-form');
+    if (!el) return;
+    const d = await fetchJSON(`${API}/privacy`);
+    if (!d || d.error) { el.innerHTML = `<div class="pk-err">${esc((d && d.error) || '')}</div>`; return; }
+    const c = d.config || {};
+    const chk = (id, on, key) => `<div class="form-group"><label class="u065"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${esc(t(key))}</label>`
+        + `<div class="text-muted fs-08 ipam-hint">${esc(t(key + '_hint'))}</div></div>`;
+    el.innerHTML = chk('priv-id-notify', c.mask_tw_id_notify, 'priv_id_notify') + chk('priv-id-ai', c.mask_tw_id_ai, 'priv_id_ai');
+}
+
+async function savePrivacyConfig() {
+    _setResult('settings-priv-result', true, t('loading') + '...');
+    const on = id => !!document.getElementById(id)?.checked;
+    const r = await fetchJSON(`${API}/privacy/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({mask_tw_id_notify: on('priv-id-notify'), mask_tw_id_ai: on('priv-id-ai')})});
+    _setResult('settings-priv-result', !r.error, r.error || t('settings_saved'));
+    if (!r.error) loadPrivacySettings();
 }
 
 async function refreshIpamSubnets() {

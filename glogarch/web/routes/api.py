@@ -1202,6 +1202,9 @@ def cancel_job(request: Request, job_id: str):
         log.warning("Export cancel trigger failed — the run may keep holding "
                     "the per-server lock", job=job_id, error=str(e))
 
+    from glogarch.utils import jobctl         # off-site copies and restore drills
+    jobctl.cancel(job_id)
+
     # Check in-memory jobs first (Web UI triggered)
     if job_id in _job_progress:
         # An informational event, NOT a synthetic error at 100%: the exporter

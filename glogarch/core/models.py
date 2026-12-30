@@ -28,6 +28,8 @@ class JobType(str, Enum):
     VERIFY = "verify"
     REPORT = "report"
     ALERTING = "alerting"
+    OFFSITE = "offsite"      # copying archives to the off-site target
+    DRILL = "drill"          # restoring one archive into a throwaway index
 
 
 class JobStatus(str, Enum):

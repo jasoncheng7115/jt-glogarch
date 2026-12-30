@@ -654,6 +654,104 @@ cve_lookup:
 
 ---
 
+## privacy — 個人資料遮罩（v1.65，預設關閉）
+
+```yaml
+privacy:
+  mask_tw_id_notify: false           # 通知裡的身分證字號
+  mask_tw_id_ai: false               # 提供給語言模型的記錄內容
+```
+
+網站與 WAF 記錄的網址常帶有身分證字號或居留證號碼。開啟後，送出本機的內容會把 `A123456789` 改成
+`A1xxxxxx89`。請在「系統設定 → 個人資料遮罩」設定。
+
+- 會遮罩：檢查碼正確而且獨立出現的號碼，包含接在網址跳脫字元（`%3D`）後面的號碼；身分證字號與新舊兩種居留證號碼都適用。
+- `mask_tw_id_notify` 適用所有通知管道。附加的 PDF 報表不遮罩。
+- `mask_tw_id_ai` 適用智慧問答、事件分析、威脅獵捕、摘要，以及 `/mcp` 端點傳回的內容。使用者在問題裡輸入的號碼會照原樣送出，
+  因為搜尋需要它。
+- 不會更動：Graylog 的記錄、歸檔檔案，以及 jt-glogarch 自己頁面上顯示的內容。
+- 限制：被截短而只剩一半的號碼無法辨識；格式相同（一個英文字母加九個數字）的其他編號，約有十分之一的檢查碼剛好相符，也會被遮罩。
+
+---
+
+## offsite — 歸檔的異地副本（v1.65，預設關閉）
+
+```yaml
+offsite:
+  enabled: false
+  kind: path                         # path（已掛載在本機的 NAS）| s3（S3 相容儲存）
+  path: ""                           # /mnt/nas/jt-glogarch
+  s3_endpoint: ""                    # https://s3.ap-northeast-1.amazonaws.com、https://minio.example.com:9000
+  s3_region: us-east-1
+  s3_bucket: ""
+  s3_prefix: ""                      # 可不填：儲存貯體裡的資料夾
+  s3_access_key: ""
+  s3_secret_key: ""
+  s3_path_style: true                # https://host/bucket/key；false = https://bucket.host/key
+  verify_ssl: true
+  check_hours: 1                     # 每隔幾小時檢查新的歸檔，1-24
+  max_mb_per_second: 0               # 0 = 不限速
+  timeout_seconds: 60                # 每個請求，10-600
+```
+
+把每個歸檔複製到第二個儲存空間，本機毀損時仍保有歸檔。請在「異地副本」頁面設定（先測試連線，再儲存）。
+`site_id` 由頁面寫入，請勿更動。
+
+- 每個檔案都會讀回（NAS）或由儲存端核對（S3）SHA-256，相符才算完成。本機歸檔已經與自己的 SHA-256 不符時，會列為問題，不會複製。
+- 第一次執行會複製現有的全部歸檔，之後只複製新的。中斷後會從停下的地方繼續。
+- jt-glogarch 不會刪除或覆寫儲存端的副本。本機的保留期限不影響副本，儲存端需要自己的生命週期規則或清理方式。
+- 如果儲存端中斷很久，本機的保留期限可能在複製之前就刪除歸檔。頁面會顯示等待複製的數量，持續失敗時會送出通知。
+- 儲存端會有一個小的標記檔（`.jt-glogarch-offsite`）。找不到時會停止執行，因為沒有掛載的網路磁碟看起來就是空資料夾。
+  屬於另一套 jt-glogarch 的儲存空間，需要你確認才能使用。
+
+**NAS 資料夾**：請先掛載在本機，並讓服務帳號可以寫入。systemd 單元只允許服務寫入自己的資料夾，需要加入掛載點：
+
+```bash
+sudo systemctl edit jt-glogarch
+# [Service]
+# ReadWritePaths=/mnt/nas/jt-glogarch
+sudo systemctl restart jt-glogarch
+```
+
+**S3**：金鑰需要列出儲存貯體，以及讀取與寫入該前置碼底下物件的權限，不需要刪除權限。測試會留下一個小物件（`.test`）。
+接受 Signature V4 的儲存（AWS S3、MinIO 等）與啟用 Object Lock 的儲存貯體都可以使用。
+
+**取回副本**：儲存端的資料夾結構與歸檔資料夾相同。複製回來後重建資料庫的記錄：
+
+```bash
+sudo rsync -a --exclude='.jt-glogarch-offsite*' /mnt/nas/jt-glogarch/ /data/graylog-archives/
+sudo chown -R jt-glogarch:jt-glogarch /data/graylog-archives
+sudo -u jt-glogarch glogarch db-rebuild
+```
+
+---
+
+## restore_drill — 還原演練（v1.65，預設關閉）
+
+```yaml
+restore_drill:
+  enabled: false
+  interval_days: 30                  # 1-365
+  hour: 5                            # 可以開始的時間（本地時間的小時），0-23
+  source: local                      # local | offsite（讀取異地副本）
+  max_messages: 200000               # 只挑選不超過這個筆數的歸檔，100-1,000,000
+  target_url: ""                     # 空白 = 歸檔來源伺服器的 OpenSearch
+  target_username: ""
+  target_password: ""
+  verify_ssl: false
+```
+
+定期還原一個歸檔，並與歸檔時的內容比對。請在「異地副本」頁面的「還原演練」分頁設定；演練記錄可以下載為 CSV，作為稽核佐證。
+
+- 通過的條件：檔案符合 SHA-256、筆數與記錄相同、全部寫入並能依時間查到，而且抽樣的 20 筆內容沒有改變。
+- 資料會寫入暫時索引 `jt-restore-drill-…`（1 個分片、沒有複本）。它不屬於任何 Graylog 索引集，結束時會刪除。
+  不想用到正式叢集時，請填入另一套 OpenSearch 作為目標。
+- 叢集為紅色狀態、記憶體堆積達 90% 或磁碟達 85% 時不會執行，隔天再試。
+- 演練不包含匯入 Graylog 本身（輸入、串流、欄位型別）。
+- 演練失敗時會透過通知管道送出。
+
+---
+
 ## web — Web UI
 
 ```yaml

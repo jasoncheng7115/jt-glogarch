@@ -225,6 +225,9 @@ def outbound_problem(query: str, settings, db=None) -> str:
         if w and w in low:
             return ("Not searched: the text holds a word this site never sends to the internet. Search with "
                     "general words instead.")
+    from glogarch.utils import idmask
+    if idmask.on("ai") and idmask.has_tw_id(q):
+        return "Not searched: the text holds a national ID number. Search with general words instead."
     return ""
 
 

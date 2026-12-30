@@ -217,11 +217,18 @@ class LLMRefused(LLMError):
     response_format it does not support), so a caller may retry without it."""
 
 
+def outgoing(messages: list[dict]) -> list[dict]:
+    """The messages as they may leave this host (privacy.mask_tw_id_ai)."""
+    from glogarch.utils import idmask
+    return idmask.mask_messages(messages) if idmask.on("ai") else messages
+
+
 async def chat(cfg, messages: list[dict], tools: list[dict] | None = None,
                max_tokens: int = 2048, response_format: dict | None = None, no_tools: bool = False) -> Reply:
     reason = check_url(cfg.url or ("https://api.anthropic.com" if is_claude(cfg) else ""), cfg.allow_external)
     if reason:
         raise LLMError(reason)
+    messages = outgoing(messages)
     if is_claude(cfg):
         from glogarch.ai import claude_api
         return await claude_api.chat(cfg, messages, tools, max_tokens, no_tools=no_tools,
@@ -317,6 +324,7 @@ async def chat_stream(cfg, messages: list[dict], tools: list[dict] | None = None
     reason = check_url(cfg.url or ("https://api.anthropic.com" if is_claude(cfg) else ""), cfg.allow_external)
     if reason:
         raise LLMError(reason)
+    messages = outgoing(messages)
     if is_claude(cfg):
         from glogarch.ai import claude_api
         return await claude_api.chat(cfg, messages, tools, max_tokens, no_tools=no_tools,

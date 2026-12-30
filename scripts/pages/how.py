@@ -66,10 +66,12 @@ def arch():
         (L("Notifier", "通知", "通知"), L("8 channels, 3 languages", "8 種管道、3 種語言", "8 チャネル・3 言語"))]):
         d.box(40 + i * 170, 400, 150, 58, "svc", title, sub)
     d.box(40, 482, 150, 58, "svc", L("Graylog Ops", "叢集維運", "Graylog 運用"), L("lost logs, performance", "記錄未到、效能分析", "未着のログ・性能分析"))
+    d.box(210, 482, 150, 58, "svc", L("Off-site copies", "異地副本", "遠隔コピー"), L("copy, restore drill", "複製、還原演練", "コピー、リストア訓練"))
     # files
     d.box(40, 618, 260, 60, "file", L("Database and case evidence", "資料庫與調查證據", "データベースと調査証拠"), mono="jt-glogarch.db · case-evidence/")
     d.box(330, 618, 260, 60, "file", L("Archive files", "歸檔檔案", "アーカイブファイル"), mono="/data/graylog-archives/*.json.gz")
     d.box(620, 618, 260, 60, "file", L("Settings and certificates", "設定與憑證", "設定と証明書"), mono="config.yaml · certs/")
+    d.box(330, 760, 260, 58, "ext", L("NAS or S3 storage", "NAS 或 S3 儲存", "NAS または S3 ストレージ"), L("second copy, checked by SHA-256", "第二份副本，以 SHA-256 核對", "2 つ目のコピー、SHA-256 で照合"), dash=True)
     # outside
     d.box(940, 20, 240, 58, "ext", L("Graylog users", "Graylog 使用者", "Graylog ユーザー"), L("browser · API tokens", "瀏覽器・API token", "ブラウザ・API トークン"))
     d.box(940, 122, 240, 58, "ext", L("nginx", "nginx", "nginx"), L("in front of Graylog", "擋在 Graylog 前面", "Graylog の前段"))
@@ -105,6 +107,7 @@ def arch():
            L("search text, CVE id, when on", "搜尋文字、CVE 編號（啟用時）", "検索文・CVE 番号（有効時）"), 780, 858, w=170)
     for x in (170, 460, 750):
         d.edge(f"M{x},558 L{x},618", "data", both=True)
+    d.edge("M460,678 L460,760", "dash", L("copy, when enabled", "複製（啟用時）", "コピー（有効時）"), 468, 724, anchor="start", w=130)
     d.text(164, 594, L("read / write", "讀取/寫入", "読み書き"), "el", anchor="end", into=d.labels)
     legend = [("l main", t("records and requests", "記錄與請求", "レコードと要求")), ("l data", t("control and files", "控制與檔案", "制御とファイル")),
               ("l dash", t("optional", "選用", "任意")), ("k-core", t("entry points", "進入點", "入口")), ("k-svc", t("workers (threads)", "工作執行緒", "ワーカー（スレッド）")),
@@ -231,6 +234,8 @@ def integrity():
         (t("Verify", "驗證", "検証"), t("Scheduled re-verification with several workers in parallel.", "依排程以多個工作程序平行重新驗證。", "スケジュールで複数ワーカーが並列に再検証します。")),
         (t("Status", "狀態", "状態"), t("Ok, corrupted (SHA256 differs), tampered (HMAC differs) or missing.", "正常、損毀（SHA256 不符）、遭竄改（HMAC 不符）或遺失。", "正常、破損（SHA256 不一致）、改ざん（HMAC 不一致）、欠落。")),
         (t("Self-heal", "自我修復", "自己修復"), t("A deleted archive frees its time range, and the next export fetches it again while Graylog still has it.", "被刪除的歸檔會釋出它的時間範圍，下次匯出會在 Graylog 仍保有資料時重新抓取。", "削除されたアーカイブは時間範囲を空け、Graylog にまだあれば次のエクスポートで取り直します。")),
+        (t("Copy elsewhere", "異地副本", "別の場所へコピー"), t("When enabled, every archive is copied to a NAS or S3 storage and counts as copied only after its SHA-256 matches there. jt-glogarch does not delete copies.", "啟用後，每個歸檔會複製到 NAS 或 S3 儲存，SHA-256 在該處相符才算完成。jt-glogarch 不會刪除副本。", "有効にすると、各アーカイブを NAS または S3 にコピーし、そこで SHA-256 が一致して初めて完了とします。jt-glogarch はコピーを削除しません。")),
+        (t("Drill", "還原演練", "リストア訓練"), t("When enabled, one archive at a time is restored into a temporary OpenSearch index and compared; the result is kept as evidence. Graylog itself is not involved.", "啟用後，定期把一個歸檔還原到 OpenSearch 的暫時索引並比對，結果保留作為佐證。過程不經過 Graylog 本身。", "有効にすると、定期的に 1 つのアーカイブを OpenSearch の一時インデックスにリストアして照合し、結果を証跡として残します。Graylog 自体は使いません。")),
     ])
     lim = ticks([
         t("A plain checksum only shows a change against the stored value: whoever edits the file and the database together forges a consistent pair. The keyed HMAC cannot be forged without the key.",

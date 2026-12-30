@@ -1,25 +1,25 @@
 {
  "bomFormat": "CycloneDX",
  "specVersion": "1.5",
- "serialNumber": "urn:uuid:9de64676-b209-4ec1-bb48-a96e29e97e67",
+ "serialNumber": "urn:uuid:58b6fdea-89b0-4736-a172-d1f19f2a64c0",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-30T03:13:50+00:00",
+  "timestamp": "2026-12-30T11:18:38+00:00",
   "tools": {
    "components": [
     {
      "type": "application",
      "name": "glogarch.sbom",
-     "version": "1.64.0"
+     "version": "1.65.0"
     }
    ]
   },
   "component": {
    "type": "application",
-   "bom-ref": "pkg:pypi/jt-glogarch@1.64.0",
+   "bom-ref": "pkg:pypi/jt-glogarch@1.65.0",
    "name": "jt-glogarch",
-   "version": "1.64.0",
-   "purl": "pkg:pypi/jt-glogarch@1.64.0",
+   "version": "1.65.0",
+   "purl": "pkg:pypi/jt-glogarch@1.65.0",
    "licenses": [
     {
      "license": {
@@ -949,7 +949,7 @@
  ],
  "dependencies": [
   {
-   "ref": "pkg:pypi/jt-glogarch@1.64.0",
+   "ref": "pkg:pypi/jt-glogarch@1.65.0",
    "dependsOn": [
     "pkg:pypi/click@8.3.1",
     "pkg:pypi/httpx@0.28.1",

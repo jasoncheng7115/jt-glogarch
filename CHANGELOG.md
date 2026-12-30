@@ -2,6 +2,20 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.65.0] - 2026-12-30
+
+### Added
+- **Off-site copies of the archives (off by default).** New page "Off-site Copies". Every archive is also copied to a NAS folder mounted on this host or to S3-compatible storage, so that losing the host does not lose the archives. A copy counts only after its SHA-256 matches on the other side.
+  - New archives are looked for every 1 to 24 hours, with an optional speed limit. An interrupted run goes on where it stopped.
+  - A network drive that is not mounted looks like an empty folder. A marker file on the storage tells the two apart, and without it nothing is written.
+  - An archive that no longer matches its own SHA-256 is reported and not copied. jt-glogarch does not delete or replace copies. A notification is sent when copying keeps failing.
+- **Restore drill (off by default).** On a schedule, one archive is restored into a temporary OpenSearch index and compared: file SHA-256, number of records, search by time, and 20 sampled records. The index belongs to no Graylog index set and is deleted afterwards. The history downloads as CSV. A drill can read the off-site copy instead of the original, and use another OpenSearch than the production one. It does not test the import into Graylog itself.
+- **Personal data masking (off by default).** Taiwanese national ID and resident certificate numbers can be masked in notifications and in the records given to AI (AI chat, incident analysis, threat hunting, summaries, `/mcp`), for example `A1xxxxxx89`. URLs in web server and WAF records often carry them. Records in Graylog and the archives are not changed. PDF reports are not masked.
+
+### Upgrade
+- All three are off until switched on; archiving, schedules and existing settings stay as they are. The database gets two new tables, for the copies and the drill history.
+- A NAS folder needs a line in the systemd unit, because the service may only write to its own folders. See `offsite` in CONFIG.md.
+
 ## [1.64.0] - 2026-12-30
 
 ### Added

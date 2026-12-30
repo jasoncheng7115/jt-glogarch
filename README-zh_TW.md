@@ -1,4 +1,4 @@
-# jt-glogarch v1.64.0
+# jt-glogarch v1.65.0
 
 **語言**： [English](README.md) | **繁體中文** | [日本語](README-ja.md)  
 **網站**： <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open (6.x / 7.x) 的記錄歸檔與還原工具
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.64.0-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.65.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 Graylog Open 版本不支援 Enterprise 版的 Archive 功能。
@@ -105,6 +105,8 @@ Graylog Open 版本不支援 Enterprise 版的 Archive 功能。
 - **選用的防竄改機制** — 帶秘鑰 HMAC-SHA256 + 機外雜湊清單，能偵測「蓄意竄改」而非僅「損毀」（見下方）
 - 排程定期 SHA256 重新檢查
 - 保留天數自動清理（含寫入中檔案保護，避免清理與匯出競態）
+- **異地副本（選用）** — 每個歸檔另外複製到 NAS 資料夾或 S3 相容儲存，並以 SHA-256 核對
+- **還原演練（選用）** — 定期把一個歸檔還原到暫時索引並比對，演練記錄可下載為 CSV
 - 從磁碟重新掃描歸檔（偵測殘留檔案 / 遺失檔案）
 - **DB 備份** — `glogarch db-backup` 線上快照，支援自動清理舊備份
 - **DB 重建** — `glogarch db-rebuild` 從歸檔檔案重建 metadata DB（災難復原用）

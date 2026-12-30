@@ -23,6 +23,7 @@ import httpx
 
 from glogarch.ai.chat import _audit_tool
 from glogarch.ai.graylog_tools import Ctx, available_tools, call_tool, for_ctx
+from glogarch.utils import idmask
 from glogarch.utils.logging import get_logger
 
 log = get_logger("ai.mcp")
@@ -161,6 +162,8 @@ async def handle(msg, ctx: Ctx, version: str, ip: str = "") -> dict | None:
         text = res["result"] if res.get("ok") else f"Error: {res.get('error')}"
         if res.get("truncated"):
             text += "\n[truncated]"
+        if idmask.on("ai"):
+            text = idmask.mask_tw_ids(text)
         return _ok(id_, {"content": [{"type": "text", "text": text}], "isError": not res.get("ok")})
     return _err(id_, -32601, f"Method not found: {method}")
 

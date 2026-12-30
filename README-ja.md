@@ -1,4 +1,4 @@
-# jt-glogarch v1.64.0
+# jt-glogarch v1.65.0
 
 **Language**: [English](README.md) | [繁體中文](README-zh_TW.md) | **日本語**  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Graylog Open（6.x / 7.x）向けのログのアーカイブ・リストアツール
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.64.0-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.65.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 > **作者：** Jason Cheng（[Jason Tools](https://github.com/jasoncheng7115)）
@@ -146,6 +146,8 @@ v1.14.0 から、アーカイブファイルを **Graylog にインポートし�
 - **エクスポート** — cron 形式、API / OpenSearch モードを選択
 - **クリーンアップ** — 保持期間を過ぎたアーカイブを削除（書き込み中ファイルの誤削除防止付き）
 - **検証** — 全アーカイブの SHA256 を定期的に再検証
+- **遠隔コピー（任意）** — すべてのアーカイブを NAS のフォルダーまたは S3 互換ストレージにもコピーし、SHA-256 で照合
+- **リストア訓練（任意）** — 定期的に 1 つのアーカイブを一時インデックスにリストアして照合。履歴は CSV でダウンロード可能
 - すべての種類で「今すぐ実行」が可能です。
 
 ### 検証（SHA256 + オプションの HMAC）

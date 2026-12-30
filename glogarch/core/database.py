@@ -529,6 +529,44 @@ CREATE TABLE IF NOT EXISTS ops_sources (
     notified    TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (server, field)
 );
+CREATE TABLE IF NOT EXISTS offsite_copies (
+    target      TEXT NOT NULL,             -- which storage (offsite.targets.target_id)
+    file_path   TEXT NOT NULL,             -- archives.file_path: an archive's id changes when it is written again
+    db_sha      TEXT NOT NULL DEFAULT '',  -- archives.checksum_sha256 when it was copied
+    sha256      TEXT NOT NULL DEFAULT '',
+    size        INTEGER NOT NULL DEFAULT 0,
+    key         TEXT NOT NULL DEFAULT '',  -- name on the target
+    status      TEXT NOT NULL,             -- ok | failed | bad_local
+    error       TEXT,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    tried_at    TEXT NOT NULL,
+    copied_at   TEXT,
+    PRIMARY KEY (target, file_path)
+);
+
+CREATE TABLE IF NOT EXISTS restore_drills (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    started_by  TEXT NOT NULL DEFAULT '',  -- scheduled | the user name that started it
+    source      TEXT NOT NULL,             -- local | offsite
+    status      TEXT NOT NULL,             -- passed | failed (the archive) | error (could not be run)
+    file_path   TEXT NOT NULL DEFAULT '',
+    server_name TEXT NOT NULL DEFAULT '',
+    stream_name TEXT,
+    time_from   TEXT,
+    time_to     TEXT,
+    expected    INTEGER NOT NULL DEFAULT 0,
+    read_count  INTEGER NOT NULL DEFAULT 0,
+    indexed     INTEGER NOT NULL DEFAULT 0,
+    sampled     INTEGER NOT NULL DEFAULT 0,
+    sha256      TEXT NOT NULL DEFAULT '',
+    target      TEXT NOT NULL DEFAULT '',
+    seconds     REAL NOT NULL DEFAULT 0,
+    error       TEXT,
+    job_id      TEXT
+);
+
 CREATE TABLE IF NOT EXISTS ops_state (
     server     TEXT NOT NULL,
     k          TEXT NOT NULL,
@@ -4760,6 +4798,95 @@ class ArchiveDB:
             except Exception:
                 self._rollback_safely()
                 raise
+
+    # --- off-site copies and restore drills (1.65) ----------------------------------------------
+
+    _OFFSITE_JOIN = ("FROM archives a LEFT JOIN offsite_copies c ON c.target = ? AND c.file_path = a.file_path "
+                     "AND c.db_sha = a.checksum_sha256 WHERE a.status = 'completed'")
+
+    def offsite_pending(self, target: str, run_start: datetime, bad_since: datetime, limit: int = 200) -> list[dict]:
+        """Archives without a good copy on this target, newest first. Left out: what this run already
+        tried, and archives whose own file was missing or damaged when looked at after `bad_since`."""
+        rows = self.conn.execute(
+            f"""SELECT a.file_path, a.checksum_sha256, a.file_size_bytes, c.attempts {self._OFFSITE_JOIN}
+                AND (c.status IS NULL OR (c.status = 'failed' AND c.tried_at < ?)
+                     OR (c.status = 'bad_local' AND c.tried_at < ?))
+                ORDER BY a.time_from DESC, a.id DESC LIMIT ?""",  # nosec B608 - fixed SQL fragment, values are bound
+            (target, _dt_to_str(run_start), _dt_to_str(bad_since), limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def offsite_counts(self, target: str) -> dict:
+        r = self.conn.execute(
+            f"""SELECT COUNT(*) AS archives, COALESCE(SUM(a.file_size_bytes), 0) AS bytes,
+                       COALESCE(SUM(c.status = 'ok'), 0) AS copied,
+                       COALESCE(SUM(CASE WHEN c.status = 'ok' THEN a.file_size_bytes ELSE 0 END), 0) AS copied_bytes,
+                       COALESCE(SUM(c.status IN ('failed', 'bad_local')), 0) AS failed,
+                       MIN(CASE WHEN c.status IS NULL OR c.status <> 'ok' THEN a.time_from END) AS oldest_pending,
+                       MAX(c.copied_at) AS last_copied_at {self._OFFSITE_JOIN}""",  # nosec B608 - fixed SQL fragment
+            (target,)).fetchone()
+        return dict(r)
+
+    def offsite_problems(self, target: str, limit: int = 50) -> list[dict]:
+        rows = self.conn.execute(
+            f"""SELECT a.file_path, c.status, c.error, c.attempts, c.tried_at {self._OFFSITE_JOIN}
+                AND c.status IN ('failed', 'bad_local') ORDER BY c.tried_at DESC LIMIT ?""",  # nosec B608 - as above
+            (target, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def offsite_record(self, target: str, file_path: str, *, db_sha: str, status: str, sha256: str = "",
+                       size: int = 0, key: str = "", error: str | None = None) -> None:
+        now = _dt_to_str(datetime.utcnow())
+        with self._lock:
+            try:
+                self.conn.execute(
+                    """INSERT INTO offsite_copies (target, file_path, db_sha, sha256, size, key, status, error,
+                                                   attempts, tried_at, copied_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                       ON CONFLICT(target, file_path) DO UPDATE SET db_sha = excluded.db_sha, sha256 = excluded.sha256,
+                           size = excluded.size, key = excluded.key, status = excluded.status, error = excluded.error,
+                           attempts = offsite_copies.attempts + 1, tried_at = excluded.tried_at,
+                           copied_at = excluded.copied_at""",
+                    (target, file_path, db_sha, sha256, size, key, status, error, now, now if status == "ok" else None))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def drill_candidates(self, max_messages: int, target: str = "", limit: int = 20) -> list[dict]:
+        """Random archives to restore: with records, not over the limit, not one of the last 50 tried.
+        With `target`, only archives that have a good copy there (its name and hash come along)."""
+        join = ("JOIN offsite_copies c ON c.target = ? AND c.file_path = a.file_path AND c.db_sha = a.checksum_sha256 "
+                "AND c.status = 'ok'") if target else ""
+        cols = ", c.key AS copy_key, c.sha256 AS copy_sha" if target else ""
+        rows = self.conn.execute(
+            f"""SELECT a.file_path, a.checksum_sha256, a.file_size_bytes, a.message_count, a.server_name,
+                       a.stream_name, a.time_from, a.time_to{cols}
+                FROM archives a {join} WHERE a.status = 'completed' AND a.message_count BETWEEN 1 AND ?
+                ORDER BY a.file_path IN (SELECT file_path FROM restore_drills ORDER BY id DESC LIMIT 50), RANDOM()
+                LIMIT ?""",  # nosec B608 - fixed SQL fragments, values are bound
+            ((target, max_messages, limit) if target else (max_messages, limit))).fetchall()
+        return [dict(r) for r in rows]
+
+    def drill_add(self, row: dict) -> int:
+        cols = ("started_at", "finished_at", "started_by", "source", "status", "file_path", "server_name", "stream_name",
+                "time_from", "time_to", "expected", "read_count", "indexed", "sampled", "sha256", "target", "seconds",
+                "error", "job_id")
+        vals = [_dt_to_str(v) if isinstance(v := row.get(c), datetime) else v for c in cols]
+        with self._lock:
+            try:
+                cur = self.conn.execute(
+                    f"INSERT INTO restore_drills ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",  # nosec B608 - fixed column names
+                    [("" if v is None and c not in ("finished_at", "stream_name", "time_from", "time_to", "error", "job_id")
+                      else v) for c, v in zip(cols, vals)])
+                self.conn.commit()
+                return int(cur.lastrowid)
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def drill_list(self, limit: int = 100) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM restore_drills ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
 
     def perf_add(self, server: str, at: float, sample: dict) -> None:
         with self._lock:

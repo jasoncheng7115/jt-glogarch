@@ -2296,6 +2296,28 @@ Automated: `tests/test_settings_rev.py` (also fails when a new settings form is 
 - [ ] `tests/test_static_sweeps.py::test_the_security_page_redraws_on_a_language_switch`: the security page listens for `langchange` and redraws the status, incidents, suppressions and the open tab, never the settings form.
 - [ ] By hand on .36: switch the language on /security (incidents tab open, suppression list unfolded): everything follows without a reload; with the schedule on, the "schedule is off" note is not shown.
 
+### Off-site copies, restore drill, ID number masking (1.65.0)
+
+- [ ] `tests/test_id_masking.py`: the check digit rule (national ID, both resident certificate formats), what is masked
+      and what keeps its text, both switches off by default, every notification channel, both request kinds of the model
+      client, the MCP endpoint; a number typed in a question is sent as typed; no code sends to a model or a channel
+      around the masking.
+- [ ] `tests/test_offsite.py`: every archive arrives and the folder can be copied back; a second run copies nothing; a drive that
+      is not mounted, a missing or unreadable marker, another installation's storage and a full disk stop the run with a
+      reason; a damaged archive is not copied while the others are; an existing file of the same name is kept; a copy that
+      reads back wrong does not count; one lost connection is survived; one message per failing streak. S3 against a local
+      fake: signature example of AWS, wrong secret, short upload, path style and virtual host.
+- [ ] `tests/test_restore_drill.py`: a good archive passes; missing, changed or damaged records fail; a red or full cluster is
+      "not run" and no failure of the archive; only `jt-restore-drill-*` is touched and it is removed on success, failure,
+      cancel and after a killed run; archives take turns.
+- [ ] `scripts/e2e-archive-test.sh` step [11] on a real OpenSearch: API and OpenSearch archives are copied and compared, drills
+      from the original and from the copy pass, a damaged copy fails, no drill index is left.
+- [ ] `scripts/ui-sim-test.py`: the Off-site Copies page (kind dropdown shows the right fields, test, save, the question
+      about another installation's storage), the drill tab with a failed drill and its reason, the masking switches.
+- [ ] By hand once per larger change: a real NAS mount with the `ReadWritePaths` drop-in from CONFIG.md, unmount it (the
+      next run stops with "may not be mounted" and writes nothing below the mount point), mount again (it goes on).
+- [ ] **Never point a drill at a production cluster while testing.** An empty target means the OpenSearch of the archive's server.
+
 ## Upgrade Compatibility Test (mandatory)
 
     REPO=/path/to/git-clone bash scripts/upgrade-compat-test.sh [version ...]

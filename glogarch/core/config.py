@@ -562,6 +562,48 @@ class OpsConfig(BaseModel):
     perf_days: int = 7               # samples kept this long
 
 
+class PrivacyConfig(BaseModel):
+    """Personal data in what leaves this host. Off until switched on; records and archives never change."""
+    mask_tw_id_notify: bool = False  # national ID / resident certificate numbers in notifications
+    mask_tw_id_ai: bool = False      # ... in log content given to a language model (AI features and /mcp)
+
+
+class OffsiteConfig(BaseModel):
+    """A second copy of every archive on another storage (`glogarch/offsite/`). Off until switched on.
+    Copies are added and checked; nothing on the target is ever deleted or replaced by jt-glogarch."""
+    enabled: bool = False
+    kind: str = "path"               # path (a mounted NAS or disk) | s3 (S3-compatible storage)
+    path: str = ""
+    # written into the marker file on the target; a run stops when the marker is not there
+    # (a network drive that is not mounted looks like an empty folder)
+    site_id: str = ""
+    s3_endpoint: str = ""            # https://s3.ap-northeast-1.amazonaws.com, https://minio.example.com:9000
+    s3_region: str = "us-east-1"
+    s3_bucket: str = ""
+    s3_prefix: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_path_style: bool = True       # https://host/bucket/key; off = https://bucket.host/key
+    verify_ssl: bool = True
+    check_hours: int = 1             # how often new archives are looked for, 1-24
+    max_mb_per_second: int = 0       # 0 = no limit
+    timeout_seconds: int = 60        # per network request, 10-600
+
+
+class RestoreDrillConfig(BaseModel):
+    """Restore one archive now and then into a throwaway index and compare it. Off until switched on."""
+    enabled: bool = False
+    interval_days: int = 30          # 1-365
+    hour: int = 5                    # local hour of the day it may run, 0-23
+    source: str = "local"            # local | offsite (reads the copy, not the original)
+    max_messages: int = 200000       # only archives up to this many records, 100-1,000,000
+    # empty = the OpenSearch of the server the archive came from
+    target_url: str = ""
+    target_username: str = ""
+    target_password: str = ""
+    verify_ssl: bool = False
+
+
 class Settings(BaseModel):
     servers: list[GraylogServerConfig] = Field(default_factory=list)
     default_server: str = ""
@@ -581,6 +623,9 @@ class Settings(BaseModel):
     misp: MispConfig = Field(default_factory=MispConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
     cve_lookup: CveLookupConfig = Field(default_factory=CveLookupConfig)
+    privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+    offsite: OffsiteConfig = Field(default_factory=OffsiteConfig)
+    restore_drill: RestoreDrillConfig = Field(default_factory=RestoreDrillConfig)
     ops: OpsConfig = Field(default_factory=OpsConfig)
     web: WebConfig = Field(default_factory=WebConfig)
     database_path: str = "glogarch.db"

@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
@@ -104,6 +104,9 @@ async def deliver_to_channels(config: NotifyConfig, title: str, message: str,
     it, so every new channel had to be added twice and a missed copy meant "Send
     test" silently skipped a channel that real notifications used (or the other
     way round)."""
+    from glogarch.utils import idmask
+    if idmask.on("notify"):
+        title, message = idmask.mask_tw_ids(title), idmask.mask_tw_ids(message)
     results = []
     # Blank line before the footer. Without it the send time is glued to the
     # last body line, and when that line is an indented bullet — the overflow
@@ -758,6 +761,15 @@ _MSG = {
                                    "This run archived through the Graylog API instead, so nothing was skipped.\n"
                                    "Not reachable: check that the Data Node is running and port 9200 is open to this host. "
                                    "Certificate refused: reconnect Data Node access in Settings → Graylog servers."),
+        "offsite_failed_title": "⚠️ Off-site copy of the archives is failing",
+        "offsite_failed_body": ("Storage: {where}\nProblem: {problem}\nArchives without a copy: {n}\nSince: {since}\n"
+                                "Archiving goes on. The copies are tried again at every check; see Off-site Copies."),
+        "drill_failed_title": "🚨 Restore drill failed",
+        "drill_failed_body": ("Archive: {name}\nProblem: {problem}\n"
+                              "This archive did not come back as it should. See Off-site Copies → Restore Drill."),
+        "drill_error_title": "⚠️ Restore drill could not be run",
+        "drill_error_body": ("Problem: {problem}\n"
+                             "This says nothing about the archives. A scheduled drill is tried again the next day."),
         "datanode_renew_failed_title": "⚠️ Data Node certificate renewal failed",
         "datanode_renew_failed_body": ("Server: {server}\nThe certificate expires {expires} ({days} day(s) left).\n"
                                        "Error: {problem}\n"
@@ -990,6 +1002,15 @@ _MSG = {
                                    "本次已改用 Graylog API 歸檔，沒有略過任何資料。\n"
                                    "連不上：請確認 Data Node 正在執行，且本機連得到它的 9200 埠。"
                                    "憑證被拒：請到「設定 → Graylog 伺服器」重新連接 Data Node。"),
+        "offsite_failed_title": "⚠️ 歸檔的異地副本複製失敗",
+        "offsite_failed_body": ("儲存位置：{where}\n問題：{problem}\n還沒有副本的歸檔：{n} 份\n開始時間：{since}\n"
+                                "歸檔作業照常執行，每次檢查都會再試一次。詳情請看「異地副本」頁面。"),
+        "drill_failed_title": "🚨 還原演練未通過",
+        "drill_failed_body": ("歸檔：{name}\n問題：{problem}\n"
+                              "這份歸檔還原後與原本不符。詳情請看「異地副本 → 還原演練」。"),
+        "drill_error_title": "⚠️ 還原演練無法執行",
+        "drill_error_body": ("問題：{problem}\n"
+                             "這不代表歸檔有問題。排程的演練隔天會再試一次。"),
         "datanode_renew_failed_title": "⚠️ Data Node 憑證更新失敗",
         "datanode_renew_failed_body": ("伺服器：{server}\n憑證到期：{expires}（剩 {days} 天）。\n"
                                        "錯誤：{problem}\n"
@@ -1224,6 +1245,15 @@ _MSG = {
                                    "今回は Graylog API でアーカイブしたため、スキップされたデータはありません。\n"
                                    "接続できない場合：Data Node が稼働中で、このホストからポート 9200 に接続できるか確認してください。"
                                    "証明書が拒否された場合：「設定 → Graylog サーバー」で Data Node に再接続してください。"),
+        "offsite_failed_title": "⚠️ アーカイブの遠隔コピーに失敗しています",
+        "offsite_failed_body": ("保存先：{where}\n問題：{problem}\nコピーのないアーカイブ：{n} 件\n開始時刻：{since}\n"
+                                "アーカイブ処理は継続しています。コピーは確認のたびに再試行します。詳細は「遠隔コピー」ページをご覧ください。"),
+        "drill_failed_title": "🚨 リストア訓練で不一致が見つかりました",
+        "drill_failed_body": ("アーカイブ：{name}\n問題：{problem}\n"
+                              "このアーカイブは元どおりにリストアできませんでした。詳細は「遠隔コピー → リストア訓練」をご覧ください。"),
+        "drill_error_title": "⚠️ リストア訓練を実行できませんでした",
+        "drill_error_body": ("問題：{problem}\n"
+                             "アーカイブに問題があるという意味ではありません。スケジュールされた訓練は翌日に再試行します。"),
         "datanode_renew_failed_title": "⚠️ Data Node 証明書の更新に失敗しました",
         "datanode_renew_failed_body": ("サーバー：{server}\n証明書の有効期限：{expires}（残り {days} 日）。\n"
                                        "エラー：{problem}\n"
@@ -1251,7 +1281,6 @@ def _fmt_overflow_ts(ts: str) -> str:
     whole point of listing these timestamps is that the window can be re-run,
     and a bare UTC string invites re-running the wrong eight hours.
     """
-    from datetime import datetime, timezone
     raw = (ts or "").strip()
     try:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
@@ -1421,6 +1450,32 @@ async def notify_datanode_renew_failed(server: str, expires: str, days, problem:
         _t("datanode_renew_failed_body", server=server, expires=expires, days=days,
            problem=problem[:300]),
     )
+
+
+def _local(at: str) -> str:
+    """A stored UTC time in local time; the text as it is when it cannot be read."""
+    try:
+        d = datetime.fromisoformat((at or "").replace("Z", "+00:00"))
+    except ValueError:
+        return at or "-"
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+async def notify_offsite_failed(where: str, problem: str, waiting: int, since: str):
+    """Copies to the off-site storage have been failing; once per streak, again after a week."""
+    await send_notification(
+        NotifyEvent.ERROR, _t("offsite_failed_title"),
+        _t("offsite_failed_body", where=where, problem=problem[:300], n=waiting, since=_local(since)))
+
+
+async def notify_drill_failed(result: str, name: str, problem: str):
+    """`failed`: the archive did not come back as it should. `error`: the drill could not be run."""
+    kind = "drill_failed" if result == "failed" else "drill_error"
+    await send_notification(
+        NotifyEvent.VERIFY_FAILED if result == "failed" else NotifyEvent.ERROR,
+        _t(kind + "_title"), _t(kind + "_body", name=name, problem=problem[:300]))
 
 
 async def notify_disk_low(remaining_months: float, available_bytes: int,

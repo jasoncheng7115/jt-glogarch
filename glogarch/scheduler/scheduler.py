@@ -1570,8 +1570,57 @@ class ArchiveScheduler:
             next_run_time=datetime.now().astimezone() + timedelta(seconds=1) if soon else self._next_run_after(last, hours))
         return True
 
+    OFFSITE_JOB_ID = "internal-offsite-copy"
+    DRILL_JOB_ID = "internal-restore-drill"
+
+    def _run_offsite(self) -> None:
+        """Internal job (only while off-site copies are on). In a thread of its own: a network drive that
+        hangs would hold one of the scheduler's threads, and with it the end of the service."""
+        from glogarch.offsite import runner
+        runner.start(get_settings(), self.db, "scheduled:offsite")
+
+    def apply_offsite_schedule(self) -> bool:
+        """(Re)register the off-site copy from the CURRENT settings (at start and after they are saved)."""
+        from glogarch.offsite import runner
+        try:
+            self.scheduler.remove_job(self.OFFSITE_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No off-site job to remove", error=str(e))
+        cfg = get_settings().offsite
+        if not runner.ready(cfg):
+            return False
+        hours = max(1, min(int(cfg.check_hours or 1), 24))
+        st, _ = self.db.ops_get("", runner.STATE)
+        self.scheduler.add_job(
+            self._run_offsite, trigger=IntervalTrigger(hours=hours), id=self.OFFSITE_JOB_ID,
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600,
+            next_run_time=self._next_run_after([(st or {}).get("ran_at")], hours))
+        return True
+
+    def _run_restore_drill(self) -> None:
+        """Internal job, once a day while drills are on: is one due?"""
+        from glogarch.offsite import drill
+        settings = get_settings()
+        if drill.due(settings.restore_drill, self.db.drill_list(100), datetime.utcnow()):
+            drill.start(settings, self.db, "scheduled", source="scheduled:drill")
+
+    def apply_drill_schedule(self) -> bool:
+        try:
+            self.scheduler.remove_job(self.DRILL_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No restore drill job to remove", error=str(e))
+        cfg = get_settings().restore_drill
+        if not cfg.enabled:
+            return False
+        self.scheduler.add_job(
+            self._run_restore_drill, trigger=CronTrigger(hour=max(0, min(int(cfg.hour), 23)), minute=30),
+            id=self.DRILL_JOB_ID, replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=3600)
+        return True
+
     def start(self) -> None:
         """Start the scheduler."""
+        from glogarch.utils import jobctl
+        jobctl.start()
         self.setup()
         try:
             self.apply_security_schedule()
@@ -1587,6 +1636,14 @@ class ArchiveScheduler:
             self.apply_misp_schedule()
         except Exception as e:
             log.warning("Failed to register the MISP sync", error=str(e))
+        try:
+            self.apply_offsite_schedule()
+        except Exception as e:
+            log.warning("Failed to register the off-site copy", error=str(e))
+        try:
+            self.apply_drill_schedule()
+        except Exception as e:
+            log.warning("Failed to register the restore drill", error=str(e))
         try:
             self.apply_identity_schedule()
         except Exception as e:
@@ -1623,6 +1680,8 @@ class ArchiveScheduler:
 
     def stop(self) -> None:
         """Stop the scheduler."""
+        from glogarch.utils import jobctl
+        jobctl.stop_all(wait=5)
         self.scheduler.shutdown(wait=False)
         self.db.close()
         log.info("Scheduler stopped")

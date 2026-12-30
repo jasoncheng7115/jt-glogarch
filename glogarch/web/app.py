@@ -306,6 +306,10 @@ def create_app() -> FastAPI:
     app.include_router(websearch_router, prefix="/api")
     from glogarch.web.routes.cve import router as cve_router
     app.include_router(cve_router, prefix="/api")
+    from glogarch.web.routes.privacy import router as privacy_router
+    app.include_router(privacy_router, prefix="/api")
+    from glogarch.web.routes.offsite import router as offsite_router
+    app.include_router(offsite_router, prefix="/api")
     from glogarch.web.routes.identity import router as identity_router
     app.include_router(identity_router, prefix="/api")
     app.include_router(mcp_router)

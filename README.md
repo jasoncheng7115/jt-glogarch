@@ -1,4 +1,4 @@
-# jt-glogarch v1.64.0
+# jt-glogarch v1.65.0
 
 **Language**: **English** | [繁體中文](README-zh_TW.md) | [日本語](README-ja.md)  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Archive & restore logs for Graylog Open (6.x / 7.x)
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.64.0-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.65.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 Graylog Open does not include the Archive feature available in the Enterprise edition.
@@ -106,6 +106,8 @@ and can restore them back into any Graylog instance via GELF (UDP / TCP).
 - **Optional tamper-evidence** — keyed HMAC-SHA256 + off-box ledger detects deliberate tampering, not just corruption (see below)
 - Scheduled SHA256 re-verification
 - Retention-based auto-cleanup (with write-in-progress race guard)
+- **Off-site copies (optional)** — every archive is also copied to a NAS folder or S3-compatible storage and checked by SHA-256
+- **Restore drill (optional)** — one archive at a time is restored into a temporary index and compared; the history downloads as CSV
 - Rescan archives from disk (detect orphan / missing files)
 - **DB backup** — `glogarch db-backup` online snapshot with auto-prune
 - **DB rebuild** — `glogarch db-rebuild` reconstruct metadata DB from archive files (disaster recovery)

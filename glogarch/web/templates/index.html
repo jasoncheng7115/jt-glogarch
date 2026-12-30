@@ -20,6 +20,7 @@
             {% if access != 'ai' %}
             <li><a href="/" class="{% if page == 'dashboard' %}active{% endif %}" data-i18n="nav_dashboard" data-icon="dashboard"><span>Dashboard</span></a></li>
             <li><a href="/archives" class="{% if page == 'archives' %}active{% endif %}" data-i18n="nav_archives" data-icon="archive"><span>Archives</span></a></li>
+            <li><a href="/offsite" class="{% if page == 'offsite' %}active{% endif %}" data-i18n="nav_offsite" data-icon="copy"><span>Off-site Copies</span></a></li>
             <li><a href="/jobs" class="{% if page == 'jobs' %}active{% endif %}" data-i18n="nav_jobs" data-icon="task"><span>Jobs</span></a></li>
             <li><a href="/schedules" class="{% if page == 'schedules' %}active{% endif %}" data-i18n="nav_schedules" data-icon="clock"><span>Schedules</span></a></li>
             <li><a href="/notify-settings" class="{% if page == 'notify-settings' %}active{% endif %}" data-i18n="nav_notify_settings" data-icon="bell"><span>Notify</span></a></li>
@@ -1677,6 +1678,16 @@
             </div>
         </div>
 
+        {% elif page == 'offsite' %}
+        <h1 data-i18n="page_offsite" data-icon="copy">Off-site Copies</h1>
+
+        <div class="arch-tabs" id="ofs-tabs">
+            <button type="button" class="arch-tab active" data-act="ofsTab" data-arg="copies"><span data-i18n="ofs_tab_copies" data-icon="archive">Archive Copies</span></button>
+            <button type="button" class="arch-tab" data-act="ofsTab" data-arg="drill"><span data-i18n="ofs_tab_drill" data-icon="check">Restore Drill</span></button>
+        </div>
+        <div id="ofs-pane-copies"><div class="card mb15"><span class="spinner-text" data-i18n="loading">Loading</span></div></div>
+        <div id="ofs-pane-drill" class="is-hidden"></div>
+
         {% elif page == 'cluster-ops' %}
         <h1 data-i18n="page_cluster_ops" data-icon="server">Graylog Ops</h1>
 
@@ -2022,6 +2033,19 @@
             </div>
         </div>
 
+        <!-- Personal data masking: national ID numbers in what leaves this host -->
+        <div class="section">
+            <h2 data-i18n="priv_title" data-icon="shield">Personal Data Masking</h2>
+            <div class="text-muted fs-085 mb8" data-i18n="priv_desc"></div>
+            <div class="form-card">
+                <div id="settings-priv-form"></div>
+                <div class="u106 card-actions">
+                    <button class="btn-primary" data-act="savePrivacyConfig" data-i18n="btn_save" data-icon="check">Save</button>
+                    <span id="settings-priv-result"></span>
+                </div>
+            </div>
+        </div>
+
         <!-- Emergency local admin -->
         <div class="section">
             <h2 data-i18n="settings_admin" data-icon="lock">Emergency Local Admin</h2>
@@ -2085,6 +2109,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/ops-arrival.js?v={{ version }}"></script>
     <script src="/static/js/ops-capture.js?v={{ version }}"></script>
     <script src="/static/js/ops-perf.js?v={{ version }}"></script>
+    <script src="/static/js/offsite.js?v={{ version }}"></script>
     <script src="/static/js/security.js?v={{ version }}"></script>
     <script src="/static/js/cases.js?v={{ version }}"></script>
     <script src="/static/js/risk.js?v={{ version }}"></script>

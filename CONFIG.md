@@ -707,6 +707,113 @@ Each lookup is audited as an `ai_tool_call`.
 
 ---
 
+## privacy — Personal data masking (v1.65, default OFF)
+
+```yaml
+privacy:
+  mask_tw_id_notify: false           # Taiwanese national ID numbers in notifications
+  mask_tw_id_ai: false               # ... in log content given to a language model
+```
+
+URLs in web server and WAF records often carry a national ID or resident certificate number. With these switches on,
+such a number leaves this host as `A1xxxxxx89` instead of `A123456789`. Set them in System Settings → Personal
+Data Masking.
+
+- Masked: numbers with a correct check digit that stand alone, including behind URL escapes (`%3D`). National ID numbers
+  and both resident certificate formats.
+- `mask_tw_id_notify` covers every notification channel. Attached PDF reports are not masked.
+- `mask_tw_id_ai` covers AI chat, incident analysis, threat hunting, summaries and what the `/mcp` endpoint returns.
+  A number somebody types in a question is sent as it is, because the search needs it.
+- Not changed: records in Graylog, the archives, and what jt-glogarch shows on its own pages.
+- Limits: a number cut in half by a shortened text is not recognised, and about one in ten other codes of the same
+  shape (one letter and nine digits) has a matching check digit and is masked too.
+
+---
+
+## offsite — Off-site copy of the archives (v1.65, default OFF)
+
+```yaml
+offsite:
+  enabled: false
+  kind: path                         # path (a NAS mounted on this host) | s3 (S3-compatible storage)
+  path: ""                           # /mnt/nas/jt-glogarch
+  s3_endpoint: ""                    # https://s3.ap-northeast-1.amazonaws.com, https://minio.example.com:9000
+  s3_region: us-east-1
+  s3_bucket: ""
+  s3_prefix: ""                      # optional folder in the bucket
+  s3_access_key: ""
+  s3_secret_key: ""
+  s3_path_style: true                # https://host/bucket/key; false = https://bucket.host/key
+  verify_ssl: true
+  check_hours: 1                     # how often new archives are looked for, 1-24
+  max_mb_per_second: 0               # 0 = no limit
+  timeout_seconds: 60                # per request, 10-600
+```
+
+Copies every archive to a second storage, so that losing this host does not lose the archives. Set it on the
+**Off-site Copies** page (Test connection first, then Save). `site_id` is written by the page; leave it alone.
+
+- A file is read back (NAS) or checked by the storage (S3) against its SHA-256 before it counts as copied. An archive that
+  no longer matches its own SHA-256 is reported and not copied.
+- The first run copies everything there is; later runs copy what is new. A run that stopped goes on where it was.
+- jt-glogarch does not delete or replace copies on the storage. Retention on this host does not touch them, so the
+  storage needs a lifecycle rule or a clean-up of its own.
+- Retention may delete an archive here before it was copied, if the storage was away for that long. The page shows how many
+  archives are waiting, and a notification is sent when copying keeps failing.
+- The storage carries a small marker file (`.jt-glogarch-offsite`). Without it a run stops: a network drive that is not
+  mounted looks like an empty folder. A storage that belongs to another jt-glogarch is refused unless you confirm.
+
+**NAS folder.** Mount it on this host and let the service account write to it. The systemd unit makes the file system
+read-only for the service except for its own folders, so add the mount point:
+
+```bash
+sudo systemctl edit jt-glogarch
+# [Service]
+# ReadWritePaths=/mnt/nas/jt-glogarch
+sudo systemctl restart jt-glogarch
+```
+
+**S3.** The key needs to list the bucket and to read and write objects below the prefix; delete is not needed. The test leaves
+one small object (`.test`). Buckets with Object Lock and AWS S3, MinIO and similar storages that accept Signature V4 work.
+
+**Getting the copies back.** The storage keeps the folder layout of the archive folder. Copy it back and rebuild the records:
+
+```bash
+sudo rsync -a --exclude='.jt-glogarch-offsite*' /mnt/nas/jt-glogarch/ /data/graylog-archives/
+sudo chown -R jt-glogarch:jt-glogarch /data/graylog-archives
+sudo -u jt-glogarch glogarch db-rebuild
+```
+
+---
+
+## restore_drill — Restore drill (v1.65, default OFF)
+
+```yaml
+restore_drill:
+  enabled: false
+  interval_days: 30                  # 1-365
+  hour: 5                            # local hour it may start, 0-23
+  source: local                      # local | offsite (reads the off-site copy)
+  max_messages: 200000               # only archives up to this many records, 100-1,000,000
+  target_url: ""                     # empty = the OpenSearch of the server the archive came from
+  target_username: ""
+  target_password: ""
+  verify_ssl: false
+```
+
+Restores one archive now and then and compares it with what was archived. Set it on the **Off-site Copies** page, tab
+**Restore Drill**; the history can be downloaded as CSV as evidence for an audit.
+
+- A drill passes when the file matches its SHA-256, holds the recorded number of records, all of them are indexed and found by
+  time, and 20 sampled records come back unchanged.
+- The records go into a temporary index `jt-restore-drill-…` with one shard and no replica. It belongs to no Graylog index
+  set and is deleted at the end. Enter another OpenSearch as the target to keep this off the production cluster.
+- A drill is not run while the cluster is red, or its heap (90%) or disk (85%) is nearly full; it is tried again the next day.
+- It does not test the import into Graylog itself (inputs, streams, field types).
+- A failed drill is sent through the notification channels.
+
+---
+
 ## web — Web UI
 
 ```yaml

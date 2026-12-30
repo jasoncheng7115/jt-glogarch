@@ -15,6 +15,8 @@
 #       Direct re-run fetches EXACTLY the missing 500 through the coverage hole
 #   [10] The archive index and the look back (1.53) find a seeded connection in the
 #       archives of BOTH export modes, with its count, source and account
+#   [11] Off-site copies (1.65) of both modes' archives on another disk, then a restore drill
+#       from the original AND from the copy; a damaged copy must fail; no drill index stays behind
 #
 # Uses throwaway configs + DBs + archive dirs under /tmp, so it never touches
 # the live service's database. A GELF TCP input must be listening on GELF_PORT.
@@ -178,6 +180,53 @@ PYEOF
     then echo "  PASS: the look back found the seeded connection in the $m archives"
     else echo "FAIL: look back over the $m archives"; FAIL=1; fi
 done
+
+echo "=== [11] Off-site copies and restore drill ==="
+NAS=/dev/shm/jt-e2e-nas          # memory: another disk than $W, as a mounted NAS is
+rm -rf "$NAS"; mkdir -p "$NAS"; chown jt-glogarch: "$NAS"
+for m in api os; do
+    if sudo -u jt-glogarch python3 - "$W/cfg_$m.yaml" "$NAS/$m" <<'PYEOF'
+import hashlib, os, sys
+from pathlib import Path
+import httpx
+import glogarch.notify.sender as S
+from glogarch.core.config import OffsiteConfig, load_settings
+from glogarch.core.database import ArchiveDB
+from glogarch.offsite import drill as D, runner as R, targets as T
+async def _quiet(*a, **k): pass
+S.notify_offsite_failed = S.notify_drill_failed = _quiet
+st = load_settings(sys.argv[1]); nas = Path(sys.argv[2]); nas.mkdir()
+st.offsite = OffsiteConfig(enabled=True, path=str(nas), site_id="e" * 32)
+db = ArchiveDB(st.database_path); db.connect()
+T.make(st.offsite, st.export.base_path).check("create")
+r = R.run(st, db, "manual:offsite"); s = R.status(st, db)
+root = Path(st.export.base_path)
+same = all(hashlib.sha256((nas / f.relative_to(root)).read_bytes()).digest() == hashlib.sha256(f.read_bytes()).digest()
+           for f in root.rglob("*.json.gz"))
+again = R.run(st, db, "manual:offsite")
+print(f"  {nas.name}: {s['copied']}/{s['archives']} archives copied, identical={same}; a second run copied {again.get('copied')}")
+ok = s["archives"] > 0 and s["copied"] == s["archives"] and same and not again.get("copied")
+st.restore_drill.max_messages = 100_000_000
+for src in ("local", "offsite"):
+    st.restore_drill.source = src
+    d = D.run(st, db, "manual:drill", "e2e")
+    print(f"  drill from {src}: {d['status']} {d['indexed']}/{d['expected']} records, {d['sampled']} compared, {d['seconds']} s {d['error'] or ''}")
+    ok = ok and d["status"] == "passed" and d["indexed"] == d["expected"] > 0 and d["sampled"] > 0
+for f in nas.rglob("*.json.gz"):                      # one changed byte in every copy
+    b = bytearray(f.read_bytes()); b[len(b) // 2] ^= 1; os.chmod(f, 0o600); f.write_bytes(b)
+d = D.run(st, db, "manual:drill", "e2e")
+print(f"  drill from a damaged copy: {d['status']} ({d['error']})")
+ok = ok and d["status"] == "failed"
+o = st.opensearch
+left = httpx.get(o.hosts[0] + "/_cat/indices/jt-restore-drill-*?h=index", verify=False,
+                 auth=(o.username, o.password) if o.username else None).text.strip()
+print(f"  drill indices left: {left or 'none'}")
+db.close(); sys.exit(0 if ok and not left else 1)
+PYEOF
+    then echo "  PASS: $m archives copied, restored from both places, damage noticed"
+    else echo "FAIL: off-site copies / restore drill of the $m archives"; FAIL=1; fi
+done
+rm -rf "$NAS"
 
 echo "=== [3] GELF import back into :$GELF_PORT ==="
 yest="$(date -d 'yesterday' +%Y-%m-%d)"

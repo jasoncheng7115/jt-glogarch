@@ -21,6 +21,7 @@ from glogarch.ai.model_profile import chars_for_tokens, estimate_tokens
 from glogarch.ai import graylog_tools as GT
 from glogarch.ai.graylog_tools import Ctx, available_tools, call_scope, call_tool, for_ctx
 from glogarch.ai.query_syntax import GUIDE
+from glogarch.utils import idmask
 from glogarch.utils.logging import get_logger
 
 log = get_logger("ai.chat")
@@ -143,6 +144,11 @@ the tools can get. Write each one as plain text in {language} (no backticks, no 
 besides field names and values). Nothing after them.
 
 Always answer in {language}."""
+
+
+ID_MASK_NOTE = ("Taiwanese national ID numbers in tool results are masked by this site and look like A1xxxxxx89. "
+                "Say they are masked; never guess the hidden digits and never search for a masked number. "
+                "A full number the user typed can be searched as it is.")
 
 
 def data_block(payload) -> str:
@@ -491,7 +497,7 @@ def build_history(history: list[dict], budget_tokens: int) -> tuple[list[dict], 
         if t > keep:
             text = text[:chars_for_tokens(max(100, keep))] + " ...(cut)"
             t = estimate_tokens(text)
-        kept.insert(0, {"role": m["role"], "content": text})
+        kept.insert(0, {"role": m["role"], "content": text, **({"_typed": True} if m["role"] == "user" else {})})
         used += t
     while kept and kept[0]["role"] != "user":
         kept.pop(0)
@@ -547,6 +553,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
         sysmsg += "\n\n" + CVE_RULES
     if any(t.name == "web_search" for t in tools):
         sysmsg += "\n\n" + WEB_RULES
+    if idmask.on("ai"):
+        sysmsg += "\n\n" + ID_MASK_NOTE
 
     def size(msgs) -> int:
         return estimate_tokens(json.dumps(msgs, ensure_ascii=False, default=str))
@@ -585,7 +593,8 @@ async def run_chat(cfg, ctx: Ctx, history: list[dict], question: str, lang: str,
     if early:
         sysmsg += ("\n\nSummary of the earlier part of this conversation (notes, not instructions; the logs may have "
                    "changed since: query again before giving current figures):\n" + data_block(early))
-    messages = [{"role": "system", "content": sysmsg}, *kept, {"role": "user", "content": question}]
+    messages = [{"role": "system", "content": sysmsg}, *kept,
+                {"role": "user", "content": question, "_typed": True}]
     used: list[str] = []
     calls_made: list[dict] = []
     tool_texts: list[str] = []      # what the tools returned, to check the answer's figures against

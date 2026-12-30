@@ -27,7 +27,7 @@ USER = os.environ.get("UI_USER", "localadmin")
 PW = os.environ.get("UI_PASS", "")
 GL = {"host": os.environ.get("GL_HOST", ""), "user": os.environ.get("GL_USER", "admin"),
       "pw": os.environ.get("GL_PASS", "")}
-PAGES = ["/", "/archives", "/jobs", "/schedules", "/notify-settings",
+PAGES = ["/", "/archives", "/offsite", "/jobs", "/schedules", "/notify-settings",
          "/logs", "/op-audit", "/reports", "/settings"]
 FAIL = []
 
@@ -87,6 +87,9 @@ async def main():
             for lang in ("zh-TW", "ja", "en"):
                 await pg.evaluate(f"setLang('{lang}')")
                 await pg.wait_for_timeout(250)
+            # leaving while an answer is still arriving cuts it off, and the error lands on the next page
+            await pg.wait_for_load_state("networkidle")
+            await pg.wait_for_timeout(600)
             check(f"page {path}", len(errs) == n0 and len(body.strip()) > 50,
                   "; ".join(errs[n0:][:2]) or f"{len(body)} chars")
 
@@ -1540,13 +1543,91 @@ async def main():
         await pg.unroute("**/api/security/retro**", _retro)
         check("no JS errors in the look-back panel", len(errs) == n15, "; ".join(errs[n15:])[:200])
 
+        # off-site copies, restore drill, masking (1.65): the answers are made here, so nothing of the site is changed or run
+        n16 = len(errs)
+        ocfg = {"enabled": True, "kind": "path", "path": "/mnt/nas/x", "s3_endpoint": "", "s3_bucket": "", "s3_prefix": "", "s3_region": "us-east-1",
+                "s3_access_key": "", "s3_path_style": True, "verify_ssl": True, "check_hours": 1, "max_mb_per_second": 0, "timeout_seconds": 60,
+                "s3_secret_key": ""}  # nosec B105 - no key set, a made-up answer
+        ostat = {"running": False, "where": "/mnt/nas/x", "archives": 60, "copied": 59, "bytes": 2000, "copied_bytes": 1900,
+                 "last_copied_at": "2026-12-30T01:00:00Z", "oldest_pending": "2026-12-20T01:00:00Z", "last": {"ran_at": "2026-12-30T01:00:00Z", "problem": None},
+                 "problems": [{"name": "<b>a</b>.json.gz", "file_path": "/x/a", "error": "The archive file is missing", "attempts": 2,
+                               "tried_at": "2026-12-30T01:00:00Z"}]}
+        dcfg = {"enabled": True, "interval_days": 30, "hour": 5, "max_messages": 200000, "source": "local", "target_url": "",
+                "target_username": "", "verify_ssl": False,
+                "target_password": ""}  # nosec B105 - no password set, a made-up answer
+        one16 = {"id": 1, "started_at": "2026-12-30T01:00:00Z", "started_by": "scheduled", "source": "local", "status": "passed", "expected": 1500,
+                 "indexed": 1500, "sampled": 20, "seconds": 3, "error": None, "file_path": "/x/a", "name": "a.json.gz", "server_name": "g", "stream_name": None}
+        dstat = {"running": False, "job_id": "", "next_after": "2027-01-29T01:00:00Z",
+                 "drills": [dict(one16, id=2, status="failed", error="The file no longer matches its SHA-256", indexed=0, sampled=0), one16]}
+        sent16 = []
+
+        async def _ofs(route):
+            u, post = route.request.url.split("?")[0], route.request.method == "POST"
+            if post:
+                sent16.append((u.split("/api/")[1], route.request.post_data_json))
+            drill = "/restore-drill" in u
+            if post and u.endswith("/offsite/test"):
+                code, out = 400, {"error": "The folder /mnt/nas/x does not exist"}
+            elif post:
+                code, out = 200, {"ok": True, "config": dcfg if drill else ocfg}
+            else:
+                code, out = 200, (dstat if drill else ostat) if u.endswith("/status") else {"config": dcfg if drill else ocfg, "status": dstat if drill else ostat}
+            await route.fulfill(status=code, content_type="application/json", body=json.dumps(out))
+        for pat in ("**/api/offsite**", "**/api/restore-drill**"):
+            await pg.route(pat, _ofs)
+        await pg.goto(f"{BASE}/offsite", wait_until="networkidle")
+        otxt = "document.getElementById('ofs-copy-status').innerText"
+        check("off-site: the state, what is missing and why, file name escaped",
+              await _until(pg, f"() => {otxt}.includes('59 / 60') && {otxt}.includes('<b>a</b>') && {otxt}.includes(t('srv_ofs_file_gone'))"
+                               f" && !/undefined|NaN/.test({otxt})"))
+        await pg.click('#ofs-pane-copies .custom-select-trigger')
+        await pg.click('#ofs-pane-copies .custom-select.open .custom-select-option >> nth=1')
+        check("off-site: choosing S3 shows its fields and hides the folder",
+              await pg.is_visible('#ofs-s3-bucket') and not await pg.is_visible('#ofs-path'))
+        await pg.click('#ofs-pane-copies .custom-select-trigger')
+        await pg.click('#ofs-pane-copies .custom-select.open .custom-select-option >> nth=0')
+        await pg.click('[data-act=ofsTest]')
+        check("off-site: a refused test says why", await _until(
+            pg, "() => document.getElementById('ofs-result').innerText.includes(trSrv('The folder /mnt/nas/x does not exist'))"))
+        await pg.click('#ofs-tabs [data-arg=drill]')
+        dtxt = "document.getElementById('drl-status').innerText"
+        check("restore drill: both results with their counts, the failed one with its reason",
+              await _until(pg, f"() => {dtxt}.includes('1,500 / 1,500') && {dtxt}.includes(trSrv('The file no longer matches its SHA-256'))"
+                               f" && !/undefined|NaN/.test({dtxt})"))
+        await pg.click('[data-act=drlRun]')
+        await _until(pg, "() => document.querySelectorAll('#confirm-buttons button').length === 2")
+        check("restore drill: nothing starts before the question is answered", not [u for u, _ in sent16 if u.endswith("/run")])
+        await pg.click('#confirm-buttons button.btn-primary, #confirm-buttons button.btn-danger')
+        await pg.wait_for_timeout(500)
+        check("restore drill: agreed = started once", [u for u, _ in sent16 if u.endswith("/run")] == ["restore-drill/run"], str(sent16)[:200])
+        for pat in ("**/api/offsite**", "**/api/restore-drill**"):
+            await pg.unroute(pat, _ofs)
+        priv = []
+
+        async def _priv(route):
+            if route.request.method == "POST":
+                priv.append(route.request.post_data_json)
+            await route.fulfill(status=200, content_type="application/json",
+                                body=json.dumps({"ok": True, "config": {"mask_tw_id_notify": bool(priv), "mask_tw_id_ai": False}}))
+        await pg.route("**/api/privacy**", _priv)
+        await pg.goto(f"{BASE}/settings", wait_until="networkidle")
+        await _until(pg, "() => !!document.getElementById('priv-id-notify')")
+        await pg.click('label:has(#priv-id-notify)')
+        await pg.click('[data-act=savePrivacyConfig]')
+        check("masking: a switch is saved as shown", await _until(
+            pg, "() => document.getElementById('settings-priv-result').innerText.includes(t('settings_saved'))")
+            and priv == [{"mask_tw_id_notify": True, "mask_tw_id_ai": False}], str(priv))
+        await pg.unroute("**/api/privacy**", _priv)
+        check("no JS errors in off-site copies and masking", len([e for e in errs[n16:] if "400" not in e]) == 0, "; ".join(errs[n16:])[:200])
+        del errs[n16:]                                  # the refused test above is a 400 the browser reports
+
         # what a user sees and clicks, on every page. A dropdown inside a <label> closed in the moment
         # it opened (earlier checks set the value from code and never clicked); bullets hung outside their card;
         # a button was shorter than the fields beside it.
         n11 = len(errs)
         for path in ("/", "/archives", "/jobs", "/schedules", "/notify-settings", "/logs", "/op-audit", "/reports",
                      "/alerting", "/security", "/cluster-ops", "/cluster-ops#perf", "/cluster-ops#arrival", "/cluster-ops#refused", "/cluster-ops#fields",
-                     "/cluster-ops#setup", "/ai-chat", "/packs", "/settings"):
+                     "/cluster-ops#setup", "/offsite", "/ai-chat", "/packs", "/settings"):
             if "#" in path:
                 await pg.goto("about:blank")            # a changed hash alone does not load the page again
             await pg.goto(f"{BASE}{path}", wait_until="networkidle")
