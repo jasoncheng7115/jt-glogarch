@@ -6,9 +6,12 @@ jt-glogarch never signs in to a firewall and stores no firewall password. It off
 list under a secret address; the firewall reads it (FortiGate threat feed, Palo Alto external
 dynamic list, OPNsense / pfSense URL table alias) and a rule there does the blocking. OFF by default.
 
-* Only a signed-in person puts an address on the list. The AI analysis may PROPOSE one, and the
+* A signed-in person puts an address on the list. The AI analysis may PROPOSE one, and the
   address comes from the incident the code opened, never from text the model wrote: log text that
   talks the model into naming an address cannot get that address proposed.
+* `block_auto` (added 1.67, OFF by default) blocks without a person, for a few hours, when fixed
+  conditions AND the AI verdict agree (_why_not_judged, _why_not_entity). "observe" notes what it would have blocked and
+  blocks nothing. A person can release such a block, and it is then not made again for QUIET_DAYS.
 * Every entry ends (at most MAX_HOURS). The end is judged when the list is read, so it needs no
   job, but a firewall that cannot reach jt-glogarch keeps the list it read last.
 * What must not be blocked is refused when an entry is made and left out again when the list is
@@ -23,9 +26,11 @@ import hmac
 import ipaddress
 import re
 import secrets
+import threading
 from datetime import datetime, timedelta
 
 from glogarch.security.netset import NetSet, as_netset
+from glogarch.security.shared_sources import CDN_RANGES
 from glogarch.utils.logging import get_logger
 
 log = get_logger("security.blocking")
@@ -37,6 +42,14 @@ MAX_LIST = 100                       # protected addresses, firewalls
 MIN_PREFIX = {4: 24, 6: 48}
 PROPOSAL_DAYS = 7                    # an unanswered proposal is no longer offered
 QUIET_DAYS = 30                      # a rejected or released address is not proposed again this long
+AUTO_MODES = ("off", "observe", "on")
+AUTO_MAX_HOURS = 24
+AUTO_MAX_PER_HOUR = 50
+AUTO_RECENT_HOURS = 6                # an older incident is not blocked on its own any more
+AUTO_REPEATS, AUTO_REPEAT_DAYS = 5, 7    # how often one address may be blocked without a person
+# detections whose entity is the address the attack comes from
+AUTO_DETECTORS = ("auth_bruteforce", "auth_spray", "auth_multi_host", "ids_alert_passed", "waf_scanner",
+                  "ai_service_probe", "multi_attack")
 PLACEHOLDER = {4: "192.0.2.1", 6: "2001:db8::1"}
 PUBLIC_DNS = ("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "208.67.222.222",
               "208.67.220.220", "168.95.1.1", "168.95.192.1", "101.101.101.101", "101.102.103.104",
@@ -112,6 +125,7 @@ class Guard:
             (" is on the list of protected addresses", self._nets(sec.block_protected)),
             (" is a registered asset", self._nets(a["value"] for a in db.list_security_assets() if a["kind"] in ("ip", "cidr"))),
             (" is a public DNS server", self._nets(PUBLIC_DNS)),
+            (" is a shared address of a content delivery network", self._nets(CDN_RANGES)),
             (" is a configured server", self._nets(_server_addresses(settings))),
             (" is a firewall that reads this list", self._nets(sec.block_readers)),
         ]
@@ -165,8 +179,8 @@ def hours_of(value) -> int:
 
 
 def state(row: dict, now: datetime | None = None) -> str:
-    """proposed | lapsed | active | expired | rejected | released | merged (a person blocked the address
-    without answering the proposal). `lapsed` and `expired` are not stored."""
+    """proposed | lapsed | active | expired | rejected | released | merged (blocked without answering the
+    proposal) | observed (would have been blocked). `lapsed` and `expired` are not stored."""
     from glogarch.security.runner import parse_db_ts
     now, s = now or datetime.utcnow(), row["status"]
     if s == "active" and (parse_db_ts(row["expires_at"]) or now) <= now:
@@ -178,6 +192,24 @@ def state(row: dict, now: datetime | None = None) -> str:
 
 def waiting(db, now: datetime | None = None) -> list[dict]:
     return [r for r in db.list_blocks(status="proposed") if state(r, now) == "proposed"]
+
+
+def blocked_until(address: str, active: list[dict]) -> str:
+    """When the block of an address ends ("" = not on the list), by the entries in force."""
+    try:
+        ip = ipaddress.ip_address(str(address))
+    except ValueError:
+        return ""
+    ends = []
+    for r in active:
+        try:
+            net = parse_net(r["value"])
+        except ValueError as e:
+            log.warning("Block list entry not readable", value=str(r["value"])[:60], error=str(e)[:200])
+            continue
+        if ip.version == net.version and ip in net:
+            ends.append(str(r["expires_at"]))
+    return max(ends, default="")
 
 
 def held_back(guard: Guard, value: str) -> str:
@@ -259,6 +291,164 @@ def propose(settings, db, inc: dict, row: dict) -> int | None:
                         "incident_id": inc["id"], "created_at": now, "created_by": row.get("model") or ""})
     db.audit("security_block_proposed", f"address={text_of(net)} incident={inc['id']} block={bid}", "AI analysis", "")
     return bid
+
+
+# --- blocking without a person (1.67) ---------------------------------------------------
+
+_auto_lock = threading.Lock()
+
+
+def hours_auto(value) -> int:
+    return _whole(value, AUTO_MAX_HOURS, f"The time of an automatic block must be 1 to {AUTO_MAX_HOURS} hours")
+
+
+def per_hour(value) -> int:
+    return _whole(value, AUTO_MAX_PER_HOUR, f"The limit of automatic blocks must be 1 to {AUTO_MAX_PER_HOUR} per hour")
+
+
+def _whole(value, top: int, msg: str) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        n = 0
+    if not 1 <= n <= top:
+        raise ValueError(msg)
+    return n
+
+
+def _why_not_judged(row: dict) -> str:
+    """Why this analysis cannot block anything. It must be certain, complete, and free of text in the
+    records that tries to steer the model."""
+    res = row.get("result") or {}
+    if row.get("error") or row.get("verdict") != "malicious" or row.get("confidence") != "high":
+        return "not judged malicious with high confidence"
+    if (res.get("injection") or {}).get("found"):
+        return "the records hold text aimed at the AI"
+    if row.get("unverified") or res.get("bad_citations"):
+        return "the analysis names something the records do not show"
+    if (row.get("evidence") or {}).get("errors"):
+        return "part of the evidence could not be read"
+    return ""
+
+
+def _why_not_entity(settings, db, inc: dict, now: datetime) -> tuple[str, str]:
+    """(the address, "") or ("", why it is not blocked without a person). No AI in here."""
+    from glogarch.security.runner import parse_db_ts
+    from glogarch.security.shared_sources import shared_kind
+    out = (inc.get("metrics") or {}).get("outcome") or {}
+    if inc.get("detector") not in AUTO_DETECTORS:
+        return "", "this detection does not name the address an attack comes from"
+    if inc.get("status") == "closed":
+        return "", "the incident is closed"
+    if (parse_db_ts(inc.get("last_seen")) or datetime.min) < now - timedelta(hours=AUTO_RECENT_HOURS):
+        return "", "the attack is over"
+    try:
+        net = check(Guard(settings, db), inc["entity"])
+    except ValueError as e:
+        return "", str(e)
+    v = text_of(net)
+    if net.num_addresses != 1:
+        return "", "only a single address is blocked without a person"
+    if out.get("shared") or shared_kind(v):
+        return "", "many users share this address"
+    if "reply" in (out.get("basis") or []):
+        return "", "the connection was opened from inside"
+    # an employee outside the office or a stolen account: a person decides
+    if out.get("logins") or "login" in (out.get("basis") or []) or db.entity_logins(v, 1)[1]:
+        return "", "someone signed in successfully from this address"
+    if any(_covers(a, net) for a in db.signed_in_from(now - timedelta(days=90))):
+        return "", "someone signed in to jt-glogarch from this address"
+    if any(s["entity"] != "*" and _in_force(s, now) and _covers(s["entity"], net) for s in db.list_suppressions()):
+        return "", "a suppression covers this address"
+    return v, ""
+
+
+def _too_often(db, value: str, status: str, now: datetime) -> bool:
+    return len(db.auto_blocks(now - timedelta(days=AUTO_REPEAT_DAYS), value, status)) >= AUTO_REPEATS
+
+
+def _auto_add(settings, db, inc: dict, value: str, reason: str, by: str, now: datetime) -> dict | None:
+    """Stores the block (or what it would have been); None when the limit, the list or a person says no."""
+    sec = settings.security
+    on = sec.block_auto == "on"
+    with _auto_lock:        # the limit and the entry belong together: two analyses can end at once
+        if db.block_answered(value, now, now - timedelta(days=QUIET_DAYS), observed=not on):
+            return None
+        status = "active" if on else "observed"
+        if _too_often(db, value, status, now):
+            log.info("Not blocked automatically", incident=inc["id"], address=value, why="blocked that way too often already")
+            return None
+        if len(db.auto_blocks(now - timedelta(hours=1), status=status)) >= sec.block_auto_max_per_hour:
+            log.warning("Not blocked automatically", incident=inc["id"], address=value, why="the limit per hour is reached")
+            return None
+        hours = sec.block_auto_hours
+        entry = {"value": value, "status": status, "origin": "auto", "reason": reason, "incident_id": inc["id"],
+                 "created_at": now, "created_by": by, "expires_at": now + timedelta(hours=hours)}
+        bid = db.add_block(entry, MAX_ACTIVE)
+    if bid is None:
+        log.warning("Not blocked automatically", incident=inc["id"], address=value, why="the block list is full")
+        return None
+    db.audit("security_block_auto" if on else "security_block_observed",
+             f"address={value} hours={hours} incident={inc['id']} block={bid}", "Automatic block", "")
+    return {**entry, "id": bid, "hours": hours}
+
+
+def auto_consider(settings, db, inc: dict, row: dict) -> dict | None:
+    """After an AI analysis: the entry made when `block_auto` is not off and everything agrees."""
+    sec = settings.security
+    if not sec.block_enabled or sec.block_auto not in ("observe", "on") or row.get("verdict") != "malicious":
+        return None
+    now = datetime.utcnow()
+    value, why = "", _why_not_judged(row)
+    if not why:
+        value, why = _why_not_entity(settings, db, inc, now)
+    if why:
+        log.info("Not blocked automatically", incident=inc["id"], why=why)
+        return None
+    reason = " ".join(str((row.get("result") or {}).get("summary") or "").split())[:500]
+    return _auto_add(settings, db, inc, value, reason, row.get("model") or "", now)
+
+
+def auto_renew(settings, db, incident_ids: list[int]) -> list[dict]:
+    """An address whose automatic block ended by itself and that attacks again is blocked again, without
+    another analysis: the incident's newest verdict still has to stand, and every other condition too.
+    After AUTO_REPEATS times a person is asked instead (a proposal, when those are on)."""
+    sec = settings.security
+    if not sec.block_enabled or sec.block_auto not in ("observe", "on") or not incident_ids:
+        return []
+    now = datetime.utcnow()
+    status = "active" if sec.block_auto == "on" else "observed"
+    before = {}
+    for r in db.auto_blocks(now - timedelta(days=AUTO_REPEAT_DAYS), status=status):
+        before.setdefault(r["incident_id"], r)
+    ids = [i for i in incident_ids if i in before]
+    verdicts, out = db.latest_security_verdicts(ids), []
+    for i in ids:
+        v, inc = verdicts.get(i) or {}, db.get_security_incident(i)
+        if not inc or v.get("verdict") != "malicious" or v.get("confidence") != "high":
+            continue
+        value, why = _why_not_entity(settings, db, inc, now)
+        if why or value != before[i]["value"]:
+            continue
+        if _too_often(db, value, status, now):
+            propose(settings, db, inc, {**v, "model": before[i]["created_by"], "result": {"summary": before[i]["reason"]}})
+            continue
+        made = _auto_add(settings, db, inc, value, before[i]["reason"], before[i]["created_by"], now)
+        if made:
+            out.append(made)
+    return out
+
+
+async def tell(settings, db, entry: dict) -> None:
+    """Notification of an automatic block. Never fatal; nothing for what was only observed."""
+    if entry["status"] != "active" or settings.security.notify_min_severity == "off":
+        return
+    try:
+        from glogarch.notify.sender import notify_auto_block
+        inc = db.get_security_incident(entry["incident_id"]) or {}
+        await notify_auto_block(entry, inc)
+    except Exception as e:
+        log.warning("Notification of an automatic block failed", block=entry["id"], error=str(e)[:200])
 
 
 def _in_force(suppression: dict, now: datetime) -> bool:

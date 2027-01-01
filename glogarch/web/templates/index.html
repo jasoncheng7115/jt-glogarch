@@ -1134,6 +1134,7 @@
         <div class="arch-tabs mb15" id="sec-tabs">
           <button class="arch-tab active" data-act="secTab" data-arg="overview" data-i18n="sec_tab_overview" data-icon="dashboard">Overview</button>
           <button class="arch-tab" data-act="secTab" data-arg="incidents" data-i18n="sec_tab_incidents" data-icon="shield">Incidents</button>
+          <button class="arch-tab" data-act="secTab" data-arg="attacks" data-i18n="sec_tab_attacks" data-icon="warning">Attackers</button>
           <button class="arch-tab" data-act="secTab" data-arg="cases" data-i18n="sec_tab_cases" data-icon="log">Investigations</button>
           <button class="arch-tab" data-act="secTab" data-arg="risk" data-i18n="sec_tab_risk" data-icon="report">Assets &amp; risk</button>
           <button class="arch-tab" data-act="secTab" data-arg="corr" data-i18n="sec_tab_corr" data-icon="link">Correlation rules</button>
@@ -1246,6 +1247,28 @@
         </div>
 
         <div class="hidden" id="sec-identity-panel"></div>
+        <div class="card hidden" id="sec-attacks-panel">
+            <div class="filters sec-filters">
+                <h3 class="risk-h" data-i18n="camp_title">Attackers</h3>
+                <span class="u028" id="atkr-state"></span>
+                <button class="btn-secondary sec-c-new hidden" id="atkr-check" data-act="atkrCheck"></button>
+                <button class="btn-primary hidden" id="atkr-close" data-act="atkrClose"></button>
+            </div>
+            <p class="text-muted fs-085" data-i18n="camp_help"></p>
+            <div class="filters sec-filters">
+                <select id="atkr-f" data-act-change="atkrFilter">
+                    <option value="" data-i18n-opt="camp_f_all">All results</option>
+                    <option value="look" data-i18n-opt="sec_out_look">Needs a look</option>
+                    <option value="unknown" data-i18n-opt="sec_out_unknown">Cannot tell</option>
+                    <option value="none" data-i18n-opt="camp_unchecked">Not looked up</option>
+                    <option value="no_sign" data-i18n-opt="sec_out_no_sign">No sign of success</option>
+                    <option value="stopped" data-i18n-opt="sec_out_stopped">Refused</option>
+                    <option value="multi" data-i18n-opt="camp_f_multi">Several ways of attacking</option>
+                </select>
+                <input type="search" id="atkr-q" class="sec-f-q" maxlength="200" data-act-input="atkrSearch" data-i18n-placeholder="camp_f_search" placeholder="Address, target or detection" autocomplete="off">
+            </div>
+            <div id="atkr-body"></div>
+        </div>
         <div class="card hidden" id="sec-blocks-panel">
             <div class="filters sec-filters">
                 <h3 class="risk-h" data-i18n="blk_title">Block list for firewalls</h3>
@@ -2122,6 +2145,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/secai.js?v={{ version }}"></script>
     <script src="/static/js/hunt.js?v={{ version }}"></script>
     <script src="/static/js/block.js?v={{ version }}"></script>
+    <script src="/static/js/attacks.js?v={{ version }}"></script>
     <script src="/static/js/blind.js?v={{ version }}"></script>
     <script src="/static/js/upkeep.js?v={{ version }}"></script>
     <script src="/static/js/retro.js?v={{ version }}"></script>

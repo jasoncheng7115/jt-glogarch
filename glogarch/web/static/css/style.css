@@ -4119,6 +4119,10 @@ td .tgl-switch + .rule-mode { display: flex; }
 .blk-facts li { display: flex; gap: 6px; padding: 2px 0; overflow-wrap: anywhere; }
 .blk-reason { max-height: 140px; overflow-y: auto; overflow-wrap: anywhere; font-size: 0.9em; }
 #blk-value[readonly] { background: var(--hover-bg); color: var(--text-muted); cursor: default; }
+.blk-auto { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.blk-auto > div { flex: 1 1 150px; min-width: 0; }
+.blk-auto input[type="number"] { width: 100%; }
+@media (max-width: 640px) { .blk-table td:nth-child(2) { min-width: 200px; } }
 .blk-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .blk-url code { overflow-wrap: anywhere; min-width: 0; }
 .inv-box > .hunt-hist { margin-top: 6px; }
@@ -4192,3 +4196,24 @@ td .tgl-switch + .rule-mode { display: flex; }
 .ofs-file { overflow-wrap: anywhere; min-width: 240px; }
 .ofs-tbl { margin-top: 14px; }
 a.ofs-csv { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Attackers (added 1.66) */
+.sec-tag.out-stopped, .sec-tag.out-no_sign { color: var(--success); border-color: var(--success); }
+.sec-tag.out-look { color: var(--danger-text); border-color: var(--danger); font-weight: 600; }
+.atkr-out .sec-tag:first-child, .atkr-kinds .sec-tag, .sec-ctx > .sec-tag:first-child { margin-left: 0; }
+.atkr-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.atkr-why { margin-top: 3px; min-width: 160px; }
+.atkr-table td { vertical-align: top; }
+.atkr-table .sec-entity .sec-sev { font-size: 0.72em; }
+.atkr-table code { overflow-wrap: anywhere; }
+.atkr-targets { min-width: 150px; }
+.atkr-targets > div { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atkr-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.atkr-caret { display: inline-flex; vertical-align: middle; transform: rotate(-90deg); transition: transform .15s; }
+[aria-expanded="true"] > .atkr-caret { transform: none; }
+.atkr-detail > td { background: var(--hover-bg); }
+.atkr-detail ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.atkr-detail li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.atkr-detail li > .sec-tag, .atkr-detail li > .sec-sev { margin-left: 0; }
+.atkr-more { margin-top: 10px; }
+@media (max-width: 640px) { #atkr-check { margin-left: 0; } }

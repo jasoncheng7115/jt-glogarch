@@ -235,6 +235,20 @@ CREATE TABLE IF NOT EXISTS sec_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_sec_runs ON sec_runs (server, id);
 
+-- The quick checks (added 1.67, security/fastlane.py). Apart from sec_runs on purpose: the next full run, the
+-- coverage and the failing alert are worked out from sec_runs, and a quick check covers a few detections only.
+CREATE TABLE IF NOT EXISTS sec_fast_runs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    server      TEXT NOT NULL DEFAULT '',
+    started_at  TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    ms          INTEGER NOT NULL DEFAULT 0,
+    queries     INTEGER NOT NULL DEFAULT 0,
+    findings    INTEGER NOT NULL DEFAULT 0,
+    opened      INTEGER NOT NULL DEFAULT 0,
+    note        TEXT NOT NULL DEFAULT ''
+);
+
 -- AI analysis of a security incident (added 1.22). Advisory text from the model
 -- plus the evidence it was given, WITHOUT the example messages (no second copy
 -- of log text). Deleted with its incident.
@@ -1126,13 +1140,19 @@ class ArchiveDB:
 
     @property
     def conn(self) -> sqlite3.Connection:
-        if self._conn is None:
+        c = self._conn   # read once: close() in another thread may clear it
+        if c is None:
             self.connect()
-        return self._conn  # type: ignore[return-value]
+            c = self._conn
+        return c  # type: ignore[return-value]
 
     def close(self) -> None:
-        if self._conn:
-            self._conn.close()
+        """Let go of the connection; SQLite closes it when its last user is done.
+
+        Reads take no lock, so a background job may be inside a query at this moment. Closing
+        the connection under it ends the whole process with a segmentation fault.
+        """
+        with self._lock:   # a write in progress finishes first
             self._conn = None
 
     # --- Archives ---
@@ -2233,6 +2253,16 @@ class ArchiveDB:
                 (server, _dt_to_str(now - timedelta(hours=reopen_hours)))).fetchall()
         return {(r["detector"], r["entity"]) for r in rows}
 
+    def current_security_outcomes(self, server: str, now: datetime, reopen_hours: float) -> dict[tuple[str, str], dict]:
+        """What came of the attack (security/outcome.py) so far, for the incidents of `current_security_keys`
+        where it was looked up."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT detector, entity, metrics FROM sec_incidents WHERE server = ? AND last_seen >= ? "
+                "AND status IN ('open', 'acknowledged')",
+                (server, _dt_to_str(now - timedelta(hours=reopen_hours)))).fetchall()
+        return {(r["detector"], r["entity"]): o for r in rows if (o := self._metrics(r["metrics"]).get("outcome"))}
+
     @staticmethod
     def _metrics(stored: str | None) -> dict:
         try:
@@ -2266,15 +2296,19 @@ class ArchiveDB:
 
     def apply_security_findings(self, server: str, findings: list[dict], now: datetime, *,
                                 reopen_hours: float, new_days: int,
-                                learning: bool) -> list[dict]:
+                                learning: bool, quick: bool = False) -> list[dict]:
         """Merge one run's findings into sec_incidents, in ONE transaction.
 
         Returns one dict per finding: {id, change: new|escalated|ongoing,
-        severity, notified_at, notified_severity}. `learning` suppresses the NEW
+        severity, notified_at, notified_severity}; an ongoing one also has `answered`: the
+        attack got an answer or got in now and had not before (security/outcome.py). `learning` suppresses the NEW
         badge (the first day after the feature is enabled, when everything is
-        "new")."""
+        "new"). `quick`: the findings cover a short window (security/fastlane.py), so an
+        open incident keeps the numbers of the full run unless these are higher, and its
+        level only rises."""
         import json as _json
         from glogarch.security.logins import kept_severity
+        from glogarch.security.outcome import turned, worse
         now_s = _dt_to_str(now)
         reopen_s = _dt_to_str(now - timedelta(hours=reopen_hours))
         new_s = _dt_to_str(now - timedelta(days=new_days))
@@ -2292,19 +2326,28 @@ class ArchiveDB:
                         (server, f["detector"], f["entity"], reopen_s)).fetchone()
                     if row:
                         old = self._metrics(row["metrics"])
-                        had = kept_severity(old, row["severity"], f.get("metrics") or {}, f["severity"])
+                        had = row["severity"] if quick else kept_severity(old, row["severity"], f.get("metrics") or {}, f["severity"])
                         sev = f["severity"] if rank.get(f["severity"], 0) > rank.get(had, 0) else had
                         change = "escalated" if rank.get(sev, 0) > rank.get(row["severity"], 0) else "ongoing"
                         met = self._keep_context(old, f.get("metrics") or {})
+                        query, last, seen_again = f.get("query") or "", cnt, 1
+                        if quick:
+                            seen_again = 0          # `runs` counts full runs
+                            if change == "ongoing" and cnt <= int(row["last_count"] or 0):
+                                met = {**old, **{k: met[k] for k in ("context", "outcome") if met.get(k)}}
+                                query, last = row["query"], int(row["last_count"] or 0)
+                        answered = turned(old.get("outcome"), met.get("outcome"))
+                        if old.get("outcome") or met.get("outcome"):
+                            met = {**met, "outcome": worse(old.get("outcome"), met.get("outcome"))}
                         if met.get("login_kind") or old.get("login_level"):
                             met = {**met, "login_level": sev}
                         self.conn.execute(
-                            """UPDATE sec_incidents SET severity = ?, last_seen = ?, runs = runs + 1,
+                            """UPDATE sec_incidents SET severity = ?, last_seen = ?, runs = runs + ?,
                                peak_count = MAX(peak_count, ?), last_count = ?, metrics = ?, query = ?,
                                entity_field = ? WHERE id = ?""",
-                            (sev, now_s, cnt, cnt, _json.dumps(met),
-                             f.get("query") or "", f.get("entity_field") or "", row["id"]))
-                        out.append({"id": row["id"], "change": change, "severity": sev,
+                            (sev, now_s, seen_again, cnt, last, _json.dumps(met),
+                             query, f.get("entity_field") or "", row["id"]))
+                        out.append({"id": row["id"], "change": change, "severity": sev, "answered": answered,
                                     "notified_at": row["notified_at"],
                                     "notified_severity": row["notified_severity"]})
                     else:
@@ -2360,6 +2403,23 @@ class ArchiveDB:
                     (status, username, _dt_to_str(datetime.utcnow()), incident_id))
                 self.conn.commit()
                 return cur.rowcount > 0
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def set_security_outcome(self, incident_id: int, outcome: dict) -> bool:
+        """metrics.outcome found after the run (security/campaign.py); the worst one is kept."""
+        from glogarch.security.outcome import worse
+        with self._lock:
+            try:
+                row = self.conn.execute("SELECT metrics FROM sec_incidents WHERE id = ?", (incident_id,)).fetchone()
+                if not row:
+                    return False
+                m = self._metrics(row["metrics"])
+                m["outcome"] = worse(m.get("outcome"), outcome)
+                self.conn.execute("UPDATE sec_incidents SET metrics = ? WHERE id = ?", (json.dumps(m), incident_id))
+                self.conn.commit()
+                return True
             except Exception:
                 self._rollback_safely()
                 raise
@@ -2470,6 +2530,33 @@ class ArchiveDB:
             except Exception:
                 self._rollback_safely()
                 raise
+
+    FAST_RUN_DAYS = 3
+
+    def add_fast_run(self, row: dict) -> None:
+        from glogarch.utils.sanitize import sanitize
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO sec_fast_runs (server, started_at, status, ms, queries, findings, opened, note) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (row["server"], _dt_to_str(row["started_at"]), row["status"], int(row.get("ms") or 0),
+                     int(row.get("queries") or 0), int(row.get("findings") or 0), int(row.get("opened") or 0),
+                     sanitize(str(row.get("note") or ""))[:500]))
+                self.conn.execute("DELETE FROM sec_fast_runs WHERE started_at < ?",
+                                  (_dt_to_str(row["started_at"] - timedelta(days=self.FAST_RUN_DAYS)),))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def fast_run_stats(self, since: datetime) -> dict:
+        """The newest quick check, and how many of each result since `since`."""
+        r = self.conn.execute("SELECT * FROM sec_fast_runs ORDER BY id DESC LIMIT 1").fetchone()
+        rows = self.conn.execute("SELECT status, COUNT(*) AS n, SUM(opened) AS opened, MAX(ms) AS ms FROM sec_fast_runs "
+                                 "WHERE started_at >= ? GROUP BY status", (_dt_to_str(since),)).fetchall()
+        return {"last": dict(r) if r else None, "by_status": {x["status"]: x["n"] for x in rows},
+                "opened": sum(int(x["opened"] or 0) for x in rows), "max_ms": max((int(x["ms"] or 0) for x in rows), default=0)}
 
     def list_security_runs(self, server: str | None = None, limit: int = 20) -> list[dict]:
         import json as _json
@@ -2769,6 +2856,7 @@ class ArchiveDB:
         """A proposal or an approved entry. None when an active entry is refused: the address is on the
         list already, or the list is full (checked under the lock)."""
         now = _dt_to_str(row["created_at"])
+        by = "" if row["origin"] == "auto" else row["created_by"]       # nobody approved an automatic one
         with self._lock:
             try:
                 if row["status"] == "active" and not self._block_room(row["value"], now, max_active):
@@ -2778,11 +2866,11 @@ class ArchiveDB:
                     "INSERT INTO sec_blocks (value, status, origin, reason, incident_id, created_at, created_by, "
                     "approved_at, approved_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (row["value"], row["status"], row["origin"], row["reason"], row.get("incident_id"), now,
-                     row["created_by"], now if active else None, row["created_by"] if active else "",
-                     _dt_to_str(row["expires_at"]) if active else None))
-                if active:      # the person decided: an open proposal for the same address is answered with it
+                     row["created_by"], now if active else None, by if active else "",
+                     _dt_to_str(row["expires_at"]) if row.get("expires_at") else None))
+                if active:      # decided: an open proposal for the same address is answered with it
                     self.conn.execute("UPDATE sec_blocks SET status = 'merged', closed_at = ?, closed_by = ? "
-                                      "WHERE status = 'proposed' AND value = ?", (now, row["created_by"], row["value"]))
+                                      "WHERE status = 'proposed' AND value = ?", (now, by, row["value"]))
                 self.conn.commit()
                 return cur.lastrowid
             except Exception:
@@ -2813,6 +2901,27 @@ class ArchiveDB:
             "SELECT 1 FROM sec_blocks WHERE value = ? AND ((status = 'active' AND expires_at > ?) OR "
             "(status = 'proposed' AND created_at > ?) OR (status IN ('rejected', 'released') AND closed_at > ?)) LIMIT 1",
             (value, _dt_to_str(now), _dt_to_str(proposed_since), _dt_to_str(closed_since))).fetchone() is not None
+
+    def block_answered(self, value: str, now: datetime, closed_since: datetime, observed: bool = False) -> bool:
+        """Whether this address is blocked (`observed`: or noted as one that would be), or a person turned it
+        down or released it lately. Unlike block_known, a proposal nobody answered yet does not count."""
+        states = "('active', 'observed')" if observed else "('active')"
+        return self.conn.execute(
+            f"SELECT 1 FROM sec_blocks WHERE value = ? AND ((status IN {states} AND expires_at > ?) OR "  # nosec B608 - one of two fixed texts
+            "(status IN ('rejected', 'released') AND closed_at > ?)) LIMIT 1",
+            (value, _dt_to_str(now), _dt_to_str(closed_since))).fetchone() is not None
+
+    def auto_blocks(self, since: datetime, value: str = "", status: str = "") -> list[dict]:
+        """The entries made without a person since `since`, newest first."""
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM sec_blocks WHERE origin = 'auto' AND created_at >= ? AND (? = '' OR value = ?) "
+            "AND (? = '' OR status = ?) ORDER BY id DESC LIMIT 1000", (_dt_to_str(since), value, value, status, status))]
+
+    def signed_in_from(self, since: datetime) -> list[str]:
+        """Addresses people signed in to jt-glogarch from."""
+        return [r[0] for r in self.conn.execute(
+            "SELECT DISTINCT ip_address FROM audit_log WHERE timestamp >= ? AND action = 'login_success' "
+            "AND COALESCE(ip_address, '') != '' LIMIT 2000", (_dt_to_str(since),))]
 
     def approve_block(self, bid: int, by: str, now: datetime, expires: datetime, proposed_since: datetime,
                       max_active: int = 0) -> bool:
@@ -4004,7 +4113,7 @@ class ArchiveDB:
             return {}
         marks = ",".join("?" * len(ids))
         rows = self.conn.execute(
-            f"""SELECT incident_id, verdict, confidence, created_at, evidence FROM sec_ai_analyses
+            f"""SELECT incident_id, verdict, confidence, created_at, evidence, result FROM sec_ai_analyses
                 WHERE id IN (SELECT MAX(id) FROM sec_ai_analyses
                              WHERE incident_id IN ({marks}) AND verdict IS NOT NULL
                              GROUP BY incident_id)""", ids).fetchall()  # nosec B608 - placeholders only, bound values
@@ -4016,8 +4125,14 @@ class ArchiveDB:
             except (TypeError, ValueError):
                 return False
             return isinstance(ev, dict) and not ev.get("errors")
+
+        def outcome(raw) -> str:                # how far it got, in the model's words (1.66)
+            try:
+                return str((json.loads(raw) or {}).get("outcome") or "") if raw else ""
+            except (TypeError, ValueError, AttributeError):
+                return ""
         return {r["incident_id"]: {"verdict": r["verdict"], "confidence": r["confidence"],
-                                   "created_at": r["created_at"], "evidence_complete": complete(r["evidence"])}
+                                   "created_at": r["created_at"], "evidence_complete": complete(r["evidence"]), "outcome": outcome(r["result"])}
                 for r in rows}
 
     def security_entity_history(self, server: str, detector: str, entity: str, exclude_id: int) -> dict:

@@ -2318,6 +2318,41 @@ Automated: `tests/test_settings_rev.py` (also fails when a new settings form is 
       next run stops with "may not be mounted" and writes nothing below the mount point), mount again (it goes on).
 - [ ] **Never point a drill at a production cluster while testing.** An empty target means the OpenSearch of the archive's server.
 
+### What came of an attack, Attackers tab, detections against AI-driven attacks (1.66.0)
+
+- [ ] `tests/test_security_outcome.py`: each result and what it rests on (refused, redirected, answered, 500, login, firewall,
+      an inside host that called back), a missing field gives "cannot be told" and not "no sign", an incident keeps the
+      worst result of its runs, one that turns to "needs a look" is notified once, CDN and public DNS addresses are not one
+      attacker, `multi_attack` counts ways and not alerts, bulk close leaves out what changed since the page was read and
+      what the AI found to have succeeded, a Graylog that does not answer holds up neither the run nor the analysis.
+- [ ] Same file, text aimed at an AI: percent signs, entities, invisible characters and full-width letters are decoded first,
+      ordinary log lines are not flagged, a verdict of "benign" becomes "unclear" when the records carry such text.
+- [ ] `scripts/e2e-security-test.py` `attack_step` (real Graylog): requests for AI paths and the text in a URL are found, answered
+      paths and codes are right, refusals and no login give "no sign", an inside host that contacts the attacker is named,
+      one address in four ways becomes one incident and its query finds the events again.
+- [ ] `scripts/ui-sim-test.py`: the Attackers tab with faked rows (escaping, opening a row, filter, search, look up, close
+      with the question), nothing on a real server is closed. By eye: both themes and phone width.
+- [ ] `tests/test_database_close.py`: closing the database while other threads read does not end the process, and the file is
+      released afterwards.
+- [ ] By hand on a site with a WAF: the result of a few incidents agrees with the records behind them.
+
+### Quick check between two runs, blocking without a person (1.67.0)
+
+- [ ] `tests/test_security_fast.py`: off by default and after an upgrade, nothing before the first full run, gives way to a full run,
+      a loaded or silent Graylog, the same limits as a full run, one incident whichever of the two saw it first, a change of the
+      settings takes effect without a restart, the AI works on one incident at a time; under a broad attack (30 sources) only three findings are looked up further, and an
+      attack that was let in is not asked about again.
+- [ ] `tests/test_security_auto_block.py`: every condition on its own prevents a block, "observe" puts nothing on the list a firewall
+      reads, the limit per hour, an address a person took off is left alone for 30 days, a repeated attack, the 5-in-7-days question
+      to a person, the notification.
+- [ ] `scripts/e2e-security-test.py` `quick_step` (real Graylog): skipped before the first full run, then finds the attack; the
+      next one opens nothing new and asks less, neither more than 50 searches; a block only after a sure verdict.
+- [ ] `scripts/ui-sim-test.py`: choosing "Observe only" with a real click, what would have been blocked is listed apart, the quick
+      check in the security settings is sent.
+- [ ] By hand: with "Observe only", read the list of the firewall with `curl -k`: an observed address is not in it. Turn the
+      quick check on and look at the time of its queries on the Graylog host; the "Next run" tile names it.
+- [ ] Both themes, three languages and 390 px: block list settings and the observed list.
+
 ## Upgrade Compatibility Test (mandatory)
 
     REPO=/path/to/git-clone bash scripts/upgrade-compat-test.sh [version ...]

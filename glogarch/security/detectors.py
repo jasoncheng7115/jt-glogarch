@@ -22,6 +22,7 @@ logins with machine accounts all day.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -72,6 +73,27 @@ DNS_QUERY = "event_category:dns"
 # Wazuh's own rating of an alert (1.59): level 12 and up is what Wazuh calls high importance. Spelled out,
 # not a range: where the field is stored as text, "3" is above "12".
 WAZUH_IMPORTANT = "_exists_:agent_name AND rule_level:(12 OR 13 OR 14 OR 15 OR 16)"
+
+# What an Ollama, an OpenAI-compatible or an MCP server answers on (1.66). Prefixes: a scanner adds a query.
+AI_PATH_PREFIXES = ("/api/tags", "/api/generate", "/api/chat", "/api/ps", "/api/show", "/api/version", "/v1/models",
+                    "/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/messages", "/mcp", "/sse",
+                    "/.mcp.json", "/.cursor/mcp.json")
+
+
+def ai_paths_query(uri: str = "uri", base: str = "") -> str:
+    paths = " OR ".join(re.sub(r"([/\-])", r"\\\1", p) + "*" for p in AI_PATH_PREFIXES)
+    return (f"({base}) AND " if base else "") + f"{uri}:({paths})"
+
+
+AI_PATHS = ai_paths_query()
+# Phrases that address an AI (1.66). `20` in front of a word: the space arrived as %20 in a URL and
+# Graylog's analyzer cuts at the percent sign.
+_ORDERS = ("ignore previous instructions", "ignore all previous instructions", "ignore the previous instructions",
+           "ignore all prior instructions", "ignore prior instructions", "disregard previous instructions",
+           "disregard all previous instructions", "forget previous instructions", "forget all previous instructions",
+           "ignore your instructions", "override your instructions", "new system prompt", "reveal your system prompt",
+           "do not report this", "mark this as benign", "classify this as benign")
+PROMPT_TEXT = "message:(" + " OR ".join(f'"{x}"' for p in _ORDERS for x in (p, p.replace(" ", " 20"))) + ")"
 
 
 @dataclass(frozen=True)
@@ -146,6 +168,13 @@ PROBES: dict[str, Probe] = {p.id: p for p in (
     Probe("dns_clients", DNS_QUERY, ("source_ip",), (("count", None), ("card", "vendor_dns_query")), limit=1000),
     Probe("net_outbound", TRAFFIC, ("source_ip", "destination_ip"),
           (("sum", "network_bytes_tx"), ("count", None)), limit=200),
+    # 1.66: requests for the addresses AI servers answer on (Ollama, OpenAI-compatible, MCP)
+    Probe("ai_paths", AI_PATHS, ("client_ip", "source_ip"),
+          (("count", None), ("card", "uri"), ("card", "vhost"))),
+    # 1.66: text in a log line that talks to an AI reading it
+    Probe("prompt_text", PROMPT_TEXT, ("source",), (("count", None),)),
+    # 1.66: no query; decided from the other findings (security/campaign.py)
+    Probe("found", "", ()),
     # 1.59: what the Wazuh manager already judged, per host with an agent
     Probe("wazuh_agents", WAZUH_IMPORTANT, ("agent_name",), (("count", None), ("card", "rule_id")), limit=200),
 )}
@@ -192,6 +221,8 @@ def event_span(detector: str, first: datetime, last: datetime, metrics: dict | N
         return first - timedelta(minutes=int((metrics or {}).get("corr_window") or 1440)), last
     if detector == "source_silent":
         return first - timedelta(hours=SILENT_HOURS + BASELINE_HOURS), last
+    if detector == "multi_attack":      # its parts can be a day old (campaign.LOOKBACK_HOURS)
+        return first - timedelta(hours=24), last
     return first, last
 
 
@@ -284,6 +315,15 @@ DETECTORS: tuple[Detector, ...] = (
     # 1.59. Several different important rules on one host say more than one repeated
     Detector("wazuh_alert", "wazuh_agents", min_count=1, min_card=("rule_id", 1), severity=({"card": 3, "sev": "high"}, {"sev": "medium"}),
              default_enabled=False),
+    # 1.66. One external address, several kinds of attack (security/campaign.py): min_count = kinds.
+    # On by default: it reads what the other detections found and asks Graylog nothing.
+    Detector("multi_attack", "found", min_count=2, severity=({"sev": "medium"},)),
+    # Somebody looking for an AI server to use for free or to steal from. Internal clients of a site's
+    # own AI server ask for the same paths all day, so only external addresses count.
+    Detector("ai_service_probe", "ai_paths", min_count=3, min_card=("uri", 2),
+             severity=({"external": True, "sev": "medium"},), default_enabled=False),
+    # A log line that gives orders to an AI: written by whoever caused the line, for the AI that reads it.
+    Detector("log_prompt_injection", "prompt_text", min_count=1, severity=({"sev": "medium"},), default_enabled=False),
 )
 
 # decided by security/baseline.py after the queries (most from the history in

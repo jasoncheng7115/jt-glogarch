@@ -1114,16 +1114,45 @@ class ArchiveScheduler:
 
     def _run_security_analysis(self) -> None:
         """Internal job (only while security.enabled): one detector run."""
-        from glogarch.security.runner import RUN_LOCK, run_security_analysis
-        if not RUN_LOCK.acquire(blocking=False):
+        from glogarch.security.runner import RUN_LOCK, _auto_ai_analysis, run_security_analysis, take_run_lock
+        if not take_run_lock():
             log.info("Security analysis skipped: a run (Run now) is still going")
             return
+        res: dict = {}
         try:
-            asyncio.run(run_security_analysis(get_settings(), self.db, source="scheduled"))
+            res = asyncio.run(run_security_analysis(get_settings(), self.db, source="scheduled", ai_inline=False)) or {}
         except Exception as e:
             log.warning("Security analysis run failed", error=str(e))
         finally:
             RUN_LOCK.release()
+        if res.get("_changes"):
+            # minutes per incident: not under the lock, or no quick check could run meanwhile
+            try:
+                asyncio.run(_auto_ai_analysis(get_settings(), self.db, res["_changes"]))
+            except Exception as e:
+                log.warning("Automatic AI analysis failed", error=str(e))
+
+    FAST_JOB_ID = "internal-security-quick-check"
+
+    def _run_security_fast(self) -> None:
+        """Internal job (only while security.enabled and fast_enabled): a few detections over a short window."""
+        from glogarch.security.fastlane import run_quick_check
+        try:
+            run_quick_check(get_settings(), self.db)
+        except Exception as e:
+            log.warning("Quick check failed", error=str(e))
+
+    def _apply_fast_schedule(self, cfg) -> None:
+        try:
+            self.scheduler.remove_job(self.FAST_JOB_ID)
+        except Exception as e:  # JobLookupError: nothing registered yet
+            log.debug("No quick check job to remove", error=str(e))
+        from glogarch.security.fastlane import minutes_of
+        minutes = minutes_of(cfg)
+        if not minutes:
+            return
+        self.scheduler.add_job(self._run_security_fast, trigger=IntervalTrigger(minutes=minutes), id=self.FAST_JOB_ID,
+                               replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=60)
 
     def apply_security_schedule(self) -> bool:
         """(Re)register or remove the security job from the CURRENT settings.
@@ -1136,7 +1165,8 @@ class ArchiveScheduler:
             log.debug("No security job to remove", error=str(e))
         # each on its own: one that fails (a hand-edited value) must not stop the analysis job
         for step in (self._apply_ti_schedule, self._apply_sigma_library_schedule, self._apply_digest_schedule,
-                     self._apply_briefing_schedule, self._apply_hunt_schedule, self._apply_archive_index_schedule):
+                     self._apply_briefing_schedule, self._apply_hunt_schedule, self._apply_archive_index_schedule,
+                     self._apply_fast_schedule):
             try:
                 step(cfg)
             except Exception as e:

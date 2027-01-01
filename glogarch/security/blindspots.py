@@ -35,7 +35,8 @@ QUERY_OF_PROBE = {"auth_fail_peer": "q_auth_failure", "auth_fail_account": "q_au
                   "net_destinations": "q_traffic", "net_outbound": "q_traffic",
                   # interactive logins are successful logins already
                   "interactive_hosts": "q_auth_success", "admin_hosts": "q_admin",
-                  "file_accounts": "q_file", "dns_clients": "q_dns", "wazuh_agents": "q_wazuh"}
+                  "file_accounts": "q_file", "dns_clients": "q_dns", "wazuh_agents": "q_wazuh",
+                  "ai_paths": "q_web_attack"}
 READ_QUERIES = tuple(dict.fromkeys(QUERY_OF_PROBE.values()))
 STEPS = 3 + len(READ_QUERIES)        # aggregations per check
 

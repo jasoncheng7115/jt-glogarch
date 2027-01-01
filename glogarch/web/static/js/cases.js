@@ -7,7 +7,7 @@ const _case = {list: [], cur: null, pickFor: null};
 function secTab(which) {
     document.querySelectorAll('#sec-tabs .arch-tab').forEach(b => b.classList.toggle('active', b.dataset.arg === which));
     tabIntoView('#sec-tabs');
-    ['overview', 'incidents', 'cases', 'risk', 'corr', 'sigma', 'retro', 'identity', 'ai', 'blocks'].forEach(k => { const p = document.getElementById(`sec-${k}-panel`); if (p) p.classList.toggle('hidden', which !== k); });
+    ['overview', 'incidents', 'cases', 'risk', 'corr', 'sigma', 'retro', 'identity', 'ai', 'blocks', 'attacks'].forEach(k => { const p = document.getElementById(`sec-${k}-panel`); if (p) p.classList.toggle('hidden', which !== k); });
     if (which === 'identity' && typeof idLoad === 'function') idLoad();
     if (which === 'overview' && typeof ovLoad === 'function') ovLoad();
     if (which === 'corr' && typeof corrLoad === 'function') corrLoad(); else if (typeof btStop === 'function') btStop();
@@ -15,6 +15,7 @@ function secTab(which) {
     if (which === 'sigma' && typeof slLoad === 'function') slLoad();
     if (which === 'ai' && typeof saiLoad === 'function') saiLoad();
     if (which === 'blocks') blkLoad();
+    if (which === 'attacks') atkrLoad();
     if (which === 'cases') caseLoadList();
     if (which === 'retro') retroLoad();
     if (which === 'risk' && typeof riskInit === 'function') riskInit();

@@ -62,10 +62,14 @@ def list_blocks(request: Request):
     sec, guard = settings.security, B.Guard(settings, db)
     rows = [{**r, "state": B.state(r, now)} for r in db.list_blocks()]
     active = [{**r, "held_back": B.held_back(guard, r["value"])} for r in rows if r["state"] == "active"]
-    ended = [r for r in rows if r["state"] not in ("active", "proposed")]
+    ended = [r for r in rows if r["state"] not in ("active", "proposed", "observed")]
+    observed = [r for r in rows if r["state"] == "observed"]
     return {
         "enabled": sec.block_enabled, "hours": sec.block_hours, "hours_choices": B.HOURS,
         "ai_propose": sec.block_ai_propose, "protected": sec.block_protected, "readers": sec.block_readers,
+        "auto": sec.block_auto, "auto_hours": sec.block_auto_hours, "auto_max_per_hour": sec.block_auto_max_per_hour,
+        "ai_auto": sec.ai_auto and settings.ai.analysis_enabled,
+        "observed": observed[:HISTORY], "observed_total": len(observed),
         "has_url": bool(sec.block_token_hash), "ai_ready": settings.ai.llm() is not None,
         "active": sorted(active, key=lambda r: r["expires_at"]),
         "proposed": [r for r in rows if r["state"] == "proposed"], "proposal_days": B.PROPOSAL_DAYS,
@@ -119,8 +123,13 @@ async def save_block_settings(request: Request):
     for k in ("enabled", "ai_propose"):
         if not isinstance(b.get(k, False), bool):
             return _err(f"{k} must be true or false")
+    if b.get("auto", cur.block_auto) not in B.AUTO_MODES:
+        return _err("Automatic blocking must be off, observe or on")
     try:
-        new = {"block_enabled": b.get("enabled", cur.block_enabled),
+        new = {"block_auto": b.get("auto", cur.block_auto),
+               "block_auto_hours": B.hours_auto(b.get("auto_hours", cur.block_auto_hours)),
+               "block_auto_max_per_hour": B.per_hour(b.get("auto_max_per_hour", cur.block_auto_max_per_hour)),
+               "block_enabled": b.get("enabled", cur.block_enabled),
                "block_ai_propose": b.get("ai_propose", cur.block_ai_propose),
                "block_hours": B.hours_of(b.get("hours", cur.block_hours)),
                "block_protected": B.normalize_list(b.get("protected", cur.block_protected), f"At most {B.MAX_LIST} protected addresses"),
@@ -129,6 +138,7 @@ async def save_block_settings(request: Request):
         return _err(str(e))
     _store(request, new)
     _audit(request, "security_block_settings", f"enabled={new['block_enabled']} ai_propose={new['block_ai_propose']} "
+           f"auto={new['block_auto']}/{new['block_auto_hours']}h/{new['block_auto_max_per_hour']} "
            f"hours={new['block_hours']} protected={len(new['block_protected'])} readers={','.join(new['block_readers'])}")
     return {"status": "saved"}
 

@@ -35,7 +35,7 @@ FORCE_HEADER = "X-JT-Overwrite"
 
 _TI = ("ti_enabled", "ti_feeds", "ti_refresh_hours")
 _SIGMA_LIB = ("sigma_library_enabled", "sigma_library_package", "sigma_library_auto_update")
-_BLOCK = ("block_enabled", "block_hours", "block_ai_propose", "block_protected", "block_readers")
+_BLOCK = ("block_enabled", "block_hours", "block_ai_propose", "block_auto", "block_auto_hours", "block_auto_max_per_hour", "block_protected", "block_readers")
 _MAPS = ("field_map", "sigma_field_map")
 
 # form -> (settings attribute, only these keys, all but these keys)

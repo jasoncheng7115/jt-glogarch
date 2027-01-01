@@ -16,7 +16,7 @@ from glogarch.core.config import SecurityConfig
 from glogarch.integrations.ipam_assets import inventory, suggestions
 from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, incident_techniques, techniques_for
 from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span, rule_title
-from glogarch.security import blocking, investigate as inv
+from glogarch.security import blocking, fastlane, investigate as inv
 from glogarch.security.entity import current_risk, entity_view, trends
 from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, split_nameless
 from glogarch.security.threat_intel import FEEDS, matcher_for
@@ -28,7 +28,7 @@ from glogarch.web.routes.api import _audit, _config_path, _db, _settings
 log = get_logger("web.security")
 router = APIRouter()
 
-from glogarch.security.runner import RUN_LOCK as _run_lock   # shared with the scheduled run
+from glogarch.security.runner import QUICK, RUN_LOCK as _run_lock, take_run_lock   # shared with the scheduled run
 _STATUSES = ("open", "acknowledged", "closed")
 _LANGS = ("en", "zh-TW", "ja")
 _AI_FILTER = ("none", "malicious", "suspicious", "benign", "unclear")     # "none" = without an AI verdict
@@ -463,6 +463,18 @@ async def analyze(request: Request, incident_id: int):
     return JSONResponse({"status": "running"}, status_code=202)
 
 
+def _next_run(request: Request, job_attr: str) -> str | None:
+    sched = getattr(request.app.state, "scheduler", None)
+    if sched is None:
+        return None
+    try:
+        job = sched.scheduler.get_job(getattr(sched, job_attr))
+        return job.next_run_time.isoformat() if job and job.next_run_time else None
+    except Exception as e:
+        log.debug("Could not read the security job", job=job_attr, error=str(e))
+        return None
+
+
 @router.get("/security/overview")
 def overview(request: Request):
     settings = _settings(request)
@@ -471,15 +483,11 @@ def overview(request: Request):
     now = datetime.utcnow()
     runs = db.list_security_runs(limit=10)
     last_done = next((r for r in runs if r["status"] in ("ok", "partial")), None)
-    next_run = None
-    sched = getattr(request.app.state, "scheduler", None)
-    if sched is not None:
-        try:
-            job = sched.scheduler.get_job(sched.SECURITY_JOB_ID)
-            if job and job.next_run_time:
-                next_run = job.next_run_time.isoformat()
-        except Exception as e:
-            log.debug("Could not read the security job", error=str(e))
+    next_run = _next_run(request, "SECURITY_JOB_ID")
+    fast = None
+    if cfg.enabled and cfg.fast_enabled:
+        fast = {"minutes": fastlane.minutes_of(cfg), "next": _next_run(request, "FAST_JOB_ID"),
+                **db.fast_run_stats(now - timedelta(hours=24))}
     return {
         "enabled": cfg.enabled,
         "server": cfg.server or settings.default_server,
@@ -494,7 +502,8 @@ def overview(request: Request):
         "coverage": (last_done or {}).get("coverage", []),
         "coverage_at": (last_done or {}).get("finished_at"),
         "next_run": next_run,
-        "running": _run_lock.locked(),
+        "running": _run_lock.locked() and not QUICK.is_set(),
+        "fast": fast,
         "ai": {"analysis_enabled": settings.ai.analysis_enabled, "configured": settings.ai.llm() is not None,
                "chat_enabled": settings.ai.enabled},
     }
@@ -1430,7 +1439,7 @@ async def run_now(request: Request):
     settings = _settings(request)
     if not settings.servers:
         return JSONResponse({"error": "No Graylog server configured"}, status_code=400)
-    if not _run_lock.acquire(blocking=False):
+    if not await asyncio.to_thread(take_run_lock):          # waits for a quick check, which is short
         return JSONResponse({"error": "A security analysis is already running"}, status_code=409)
     db = _db(request)
     _audit(request, "security_run_now", f"server={settings.security.server or settings.default_server}")
@@ -1496,6 +1505,7 @@ async def save_settings(request: Request):
     new.ai_investigate_rounds = max(1, min(int(new.ai_investigate_rounds), inv.MAX_ROUNDS))
     new.interval_minutes = max(5, min(int(new.interval_minutes), 1440))
     new.window_minutes = max(5, min(int(new.window_minutes), 1440))
+    new.fast_minutes = fastlane.clamp(new.fast_minutes)
     # an empty box arrives as 0: retention 0 would delete every incident at the next run.
     # 0/empty keeps what is stored (never shorten retention by accident), then clamp.
     old = settings.security
@@ -1544,7 +1554,7 @@ async def save_settings(request: Request):
         registered = sched.apply_security_schedule()
     _audit(request, "security_settings_saved",
            f"enabled={new.enabled} server={new.server or '(default)'} "
-           f"interval={new.interval_minutes}m window={new.window_minutes}m "
+           f"interval={new.interval_minutes}m window={new.window_minutes}m quick={new.fast_enabled}/{new.fast_minutes}m "
            f"ai_auto={new.ai_auto}/{new.ai_auto_min_severity}/{new.ai_auto_max_per_run} "
            f"ai_investigate={new.ai_investigate}/{new.ai_investigate_rounds} "
            f"digest={new.digest_enabled}/{new.digest_cron} briefing={new.briefing_enabled}/{new.briefing_cron} "

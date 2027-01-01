@@ -418,6 +418,8 @@ security:
   server: ""                  # 空白 = default_server
   interval_minutes: 15        # 5 到 1440
   window_minutes: 60          # 每次統計最近 N 分鐘
+  fast_enabled: false         # v1.67.0：兩次分析之間進行快速檢查，只執行「正在發生的攻擊」相關偵測
+  fast_minutes: 5             # 2 到 30；必須小於 interval_minutes，否則不會執行快速檢查
   reopen_hours: 24            # 沉寂這麼久就視為事件結束；之後再出現會開新事件
   new_days: 90                # 偵測項目 N 天內沒看過這個來源，就標示「首次出現」
   notify_min_severity: high   # high｜medium｜low｜off
@@ -448,12 +450,26 @@ security:
       enabled: false                 #   每個帳號先學習 7 天）
     new_destination:                 # v1.52.0，預設關閉（只看資產清單中列為關鍵或高的位址；
       enabled: false                 #   每個位址先學習 7 天）
+    multi_attack:                    # v1.66.0，預設啟用：同一個外部位址在 24 小時內用了兩種以上的手法；
+      enabled: true                  #   讀取既有事件，不另外查詢
+    ai_service_probe:                # v1.66.0，預設關閉（自己有 AI 服務的站台會看到自己的用戶端）
+      enabled: false
+    log_prompt_injection:            # v1.66.0，預設關閉（記錄中出現對 AI 下指令的文字）
+      enabled: false
   ai_auto: false              # v1.22.0：每次分析後由 AI 分析（需要 ai.analysis_enabled）
   ai_auto_min_severity: high  # high、medium 或 low：從這個嚴重程度起的新增或升級事件
   ai_auto_max_per_run: 3      # 1 到 10；每件呼叫一次模型，並對 Graylog 查詢約十次
   ai_investigate: false       # v1.51.0：AI 下判斷前，從固定清單中再選幾項檢查
   ai_investigate_rounds: 3    # 1 到 6 輪，每輪最多 3 項；最多 30 次查詢、60,000 token、15 分鐘
   ai_notify_verdicts: []      # v1.29.0：例如 [malicious, suspicious]，自動分析後送出一則後續通知
+  block_enabled: false        # v1.56.0：給防火牆讀取的封鎖名單，請見 BLOCKLIST-zh_TW.md
+  block_hours: 24             # 沒有另外選擇時，一筆封鎖持續幾小時
+  block_ai_propose: false     # AI 分析可以提案封鎖位址，由人核准
+  block_auto: "off"           # v1.67.0：off、observe（只觀察）、on：固定條件全部成立時，不經人核准就封鎖
+  block_auto_hours: 4         # 1 到 24
+  block_auto_max_per_hour: 5  # 每小時 1 到 50 個位址
+  block_protected: []         # 不可封鎖的位址與網段
+  block_readers: []           # 可讀取名單的防火牆；空白代表知道網址的都可讀取
   use_wazuh_vulns: false      # v1.59.0：從 Wazuh 記錄保存每台主機未修補的弱點，並提高其風險排名
   own_addresses: []           # v1.39.0：自家公網位址與網段（最多 10,000 筆）
   service_accounts: []        # v1.58.0：給程式使用的帳號（"svc_*"，* 代表任意文字），

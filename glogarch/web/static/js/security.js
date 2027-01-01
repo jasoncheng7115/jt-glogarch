@@ -101,6 +101,9 @@ function secContext(m, waf) {
     }
     if (steps.length) rows.unshift(`<div class="corr-chain">${corrChain(steps, 'sequence', true)}</div><div class="sec-ctx text-muted">${esc(secUtc(m.corr_from))} → ${esc(secUtc(m.corr_to))}</div>`);
     if (waf) rows.unshift(`<div class="sec-ctx sec-ctx-waf">${esc(waf)}</div>`);
+    if (m && Array.isArray(m.kinds)) rows.unshift(`<div class="sec-ctx"><span class="text-muted">${esc(t('sec_l_kinds'))}${esc(t('sec_colon'))}</span>${outKinds(m.kinds)}</div>`);
+    const out = outLine(m);
+    if (out) rows.unshift(out);
     return rows.length ? `<div class="sec-ctx-box fs-08">${rows.join('')}</div>` : '';
 }
 
@@ -157,6 +160,15 @@ function secStatusHead(d) {
 }
 
 // three equal tiles under it: last run, next run, open high incidents
+// "Quick check every 5 minutes", and how the newest one went (added 1.67)
+function secFastLine(f) {
+    const bad = f.last && ['error', 'partial'].includes(f.last.status), by = f.by_status || {};
+    const tip = [t('sec_fast_tip').replace('{n}', formatNumber(Object.values(by).reduce((a, b) => a + b, 0))).replace('{o}', formatNumber(f.opened || 0))];
+    if (f.last) tip.push(`${t('sec_last_run')} ${secUtc(f.last.started_at)}`);
+    if (f.last && f.last.note) tip.push(jobNote(f.last.note));
+    return `<span id="sec-fast" title="${esc(tip.join('\n'))}" class="${bad ? 'blk-warn' : ''}">${bad ? icon('warning', 12) + ' ' : ''}${esc(t(bad ? 'sec_fast_bad' : 'sec_fast_every').replace('{n}', formatNumber(f.minutes)))}</span>`;
+}
+
 function secStatusStrip(d, last) {
     const tile = (label, val, sub) => `<div class="sec-tile"><span class="sec-stat-l">${esc(label)}</span>`
         + `<span class="sec-tile-v">${val}</span>${sub ? `<span class="sec-tile-sub">${sub}</span>` : ''}</div>`;
@@ -169,7 +181,7 @@ function secStatusStrip(d, last) {
     } else {
         out.push(tile(t('sec_last_run'), `<span class="text-muted">${esc(t('sec_never_run'))}</span>`));
     }
-    out.push(tile(t('sec_next_run'), d.next_run ? secStatTime(d.next_run) : `<span class="text-muted">—</span>`));
+    out.push(tile(t('sec_next_run'), d.next_run ? secStatTime(d.next_run) : `<span class="text-muted">—</span>`, d.fast ? secFastLine(d.fast) : ''));
     const c = d.counts_24h || {};
     const n = (c['high:open'] || 0);
     out.push(`<button type="button" class="sec-tile sec-stat-btn${n > 0 ? ' is-alert' : ''}" data-act="secShowOpenHigh"
@@ -406,7 +418,7 @@ function secSyncToggles() {
 
 // detections with a line about when they start to judge
 const SEC_HINTS = ['waf_scanner', 'volume_anomaly', 'account_off_hours', 'account_dormant', 'account_new_host', 'impossible_travel', 'new_destination',
-    'service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume', 'outbound_volume', 'wazuh_alert'];
+    'service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume', 'outbound_volume', 'wazuh_alert', 'multi_attack', 'ai_service_probe', 'log_prompt_injection'];
 // one panel at a time under the status card; opening
 // one closes the others, and the CSS drops it down into place
 const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-blind', 'sec-upkeep', 'sec-attack'];
@@ -528,7 +540,7 @@ function secRenderSettings() {
     if (typeof fmCapture === 'function') fmCapture();   // unsaved field-map edits survive a re-render
     const dets = d.detectors.map(x => `<tr data-det="${esc(x.id)}">
         <td><label class="sec-chk"><input type="checkbox" class="sec-det-en" ${x.enabled ? 'checked' : ''}> ${esc(secDetTitle(x.id))}</label>
-            <div class="text-muted fs-08"><code>${esc(x.query)}</code> · ${esc(x.fields.join(' / '))}</div>
+            <div class="text-muted fs-08">${x.query ? `<code>${esc(x.query)}</code> · ${esc(x.fields.join(' / '))}` : esc(t('sec_det_no_query'))}</div>
             ${SEC_HINTS.includes(x.id) ? `<div class="text-muted fs-08">${esc(t('sec_hint_' + x.id))}</div>` : ''}</td>
         <td><input type="number" class="sec-det-min" min="1" value="${esc(x.min_count)}" title="${esc(t('sec_default_is').replace('{v}', x.default_min_count))}">
             ${x.default_blocked_min_count ? `<label class="sec-det-blocked-l"><span class="text-muted fs-08">${esc(t('sec_s_blocked_min'))}</span>
@@ -561,6 +573,11 @@ function secRenderSettings() {
                 ${fld(t('al_server'), `<select id="sec-s-server">${servers}</select>`)}
                 ${fld(t('sec_s_interval'), num('sec-s-interval', s.interval_minutes, 5, 1440))}
                 ${fld(t('sec_s_window'), num('sec-s-window', s.window_minutes, 5, 1440))}
+            </div>
+            ${sw('sec-s-fast', s.fast_enabled, t('sec_s_fast'))}
+            <div class="sec-set-grid">
+                ${fld(t('sec_s_fast_min'), num('sec-s-fast-min', s.fast_minutes, 2, 30))}
+                <div class="sec-set-f sec-set-wide"><div class="sec-set-note">${esc(t('sec_s_fast_note'))}</div></div>
             </div>`)}
         ${group(t('sec_grp_notify'), t('sec_grp_notify_d'), `<div class="sec-set-grid">
                 ${fld(t('sec_s_notify'), `<select id="sec-s-notify">${sevs}</select>`)}
@@ -612,6 +629,7 @@ function secRenderSettings() {
 // (its value is kept and still saved). The Graylog and look-back fields stay open: Run now uses them.
 const SEC_NEEDS = {
     'sec-s-enabled': ['#sec-s-interval'],
+    'sec-s-fast': ['#sec-s-fast-min'],
     'sec-s-ai-auto': ['#sec-s-ai-min', '#sec-s-ai-max', '.sec-ai-notify'],
     'sec-s-ai-inv': ['#sec-s-ai-rounds'],
     'sec-s-hunt': ['#sec-s-hunt-cron'],
@@ -679,6 +697,8 @@ async function secSaveSettings() {
         server: v('sec-s-server'),
         interval_minutes: n('sec-s-interval'),
         window_minutes: n('sec-s-window'),
+        fast_enabled: document.getElementById('sec-s-fast').checked,
+        fast_minutes: n('sec-s-fast-min'),
         notify_min_severity: v('sec-s-notify'),
         renotify_hours: n('sec-s-renotify'),
         reopen_hours: n('sec-s-reopen'),
@@ -807,12 +827,14 @@ function _secAnalysis(a) {
         ? `<p class="sec-ai-warn">${icon('warning', 14)} ${esc(t('sec_ai_unverified').replace('{a}', a.unverified.join(', ')))}</p>` : '';
     const cites = r.bad_citations && r.bad_citations.length
         ? `<p class="sec-ai-warn">${icon('warning', 14)} ${esc(t('sec_ai_bad_cites').replace('{a}', r.bad_citations.join(', ')))}</p>` : '';
+    const inj = r.injection && r.injection.found && r.injection.found.length
+        ? `<p class="sec-ai-warn">${icon('warning', 14)} <span>${esc(t('sec_ai_injected').replace('{a}', () => r.injection.found.join(', ')))}${r.injection.changed ? ' ' + esc(t('sec_ai_injected_changed')) : ''}</span></p>` : '';
     const kind = r.benign_kind ? ` <span class="sec-tag">${esc(t('sec_ai_k_' + r.benign_kind))}</span>` : '';
     const kept = r.remember > 0 ? `<p class="text-muted fs-085">${icon('light_bulb', 14)} ${esc(t('sec_ai_proposed').replace('{n}', r.remember))}</p>` : '';
     return `<div class="sec-ai-item">
-        <div class="sec-ai-head">${secVerdictChip(a.verdict)}${kind} <span class="text-muted">${esc(t('sec_ai_confidence'))}${esc(t('sec_colon'))}${esc(t('sec_ai_c_' + a.confidence))}</span></div>
+        <div class="sec-ai-head">${secVerdictChip(a.verdict)}${kind} <span class="text-muted">${esc(t('sec_ai_confidence'))}${esc(t('sec_colon'))}${esc(t('sec_ai_c_' + a.confidence))}</span>${r.outcome ? ` <span class="text-muted">${esc(t('sec_ai_outcome'))}${esc(t('sec_ao_' + r.outcome))}</span>` : ''}</div>
         <div class="text-muted fs-08">${meta}</div>
-        ${warn}${cites}
+        ${warn}${cites}${inj}
         <p class="sec-ai-summary">${esc(r.summary || '')}</p>
         ${r.key_findings && r.key_findings.length ? `<h4>${esc(t('sec_ai_findings'))}</h4>${_secList(r.key_findings)}` : ''}
         ${r.recommended_actions && r.recommended_actions.length ? `<h4>${esc(t('sec_ai_actions'))}</h4>${_secList(r.recommended_actions)}` : ''}

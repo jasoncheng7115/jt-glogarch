@@ -276,6 +276,8 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
         return rows
 
     for det, min_count, exclude in active:
+        if det.id == "multi_attack":
+            continue            # from the other findings, after the run (security/campaign.py)
         if det.id == "account_new_source":
             await _pairs(fetch_pairs, res, PROBES[det.probe], build_query(PROBES[det.probe].query, exclude, global_exclude),
                          time_from, time_to)

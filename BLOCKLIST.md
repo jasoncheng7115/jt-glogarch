@@ -8,11 +8,13 @@ stores no firewall account.
 
 ## What gets on the list
 
-- **A person decides.** An address is put on the list from the Block list tab, from the "Block" button of an incident's AI analysis or of
+- **A person decides**, unless automatic blocking is switched on. An address is put on the list from the Block list tab, from the "Block" button of an incident's AI analysis or of
   the source view, or by approving a proposal.
 - **The AI analysis may propose** (a separate switch). Only an incident judged malicious with high confidence, only the external address the
   incident is about, and only as a proposal. An address that appears in the text the model wrote is not used. A proposal that nobody
   answers within 7 days is no longer offered; one that was turned down is not proposed again for 30 days.
+- **Automatic blocking** (since v1.67.0, a separate switch, off by default) puts an address on the list for a few hours without a person.
+  See [below](#blocking-without-a-person).
 - **Every entry ends**, after 1 hour to 90 days. The end is judged each time the list is read.
 - **Refused:** private and reserved addresses, this site's own networks (including those jt-ipam names), registered assets, configured
   Graylog and OpenSearch servers, well-known public DNS servers, the firewalls that read the list, the address you are signed in from,
@@ -40,6 +42,43 @@ stores no firewall account.
 
 Test it with an address of your own that you can do without, and check on the firewall that the entry arrives and that it leaves the list
 after you take it off.
+
+## Blocking without a person
+
+For an attack that is going on while nobody is watching (v1.67.0, off by default). Fixed rules decide, and all of this has to be true:
+
+- The incident comes from a detection that names the attacking address: password guessing, password spraying, logins tried on many hosts,
+  an IDS alert that was let through, a web scan, requests for AI services, or several of them from one address.
+- The AI analysis judged it malicious with high confidence. Every part of the evidence could be read, the analysis names nothing the records
+  do not show, and the records hold no text aimed at the AI.
+- The incident is open and was last seen within 6 hours.
+- It is one external address. Addresses that many users share (CDN, public DNS) and everything refused above are left out, and so is an
+  address that a suppression covers.
+- Nobody signed in successfully from it in the records Graylog was asked for, nor signed in to jt-glogarch from it in the last 90 days.
+  An employee outside the office or a stolen account is for a person to judge.
+
+The AI cannot choose the address and cannot switch any of these off.
+
+| Setting | Default | |
+|---|---|---|
+| Block without a person | Off | Off, Observe only, On |
+| For how many hours | 4 | 1 to 24 |
+| At most per hour | 5 | 1 to 50 addresses |
+
+**Start with "Observe only".** The page then lists what would have been blocked, and nothing is blocked. Switch it on when every address in
+that list is one you would have blocked yourself.
+
+- A block ends by itself. When the address attacks again and everything above still holds, it is blocked again without another analysis. After
+  5 automatic blocks within 7 days a person is asked instead, as a proposal (when proposals are switched on).
+- An address that a person took off the list, or turned down, is not blocked automatically for 30 days.
+- A notification is sent for each new automatic block, not for a repeated one. The list marks these entries as "Automatic", and the operation
+  log has them as `security_block_auto` (`security_block_observed` while observing).
+- To stop it, choose "Off". Blocks already made stay until they end; take them off the list or switch the block list off to end them sooner.
+- It needs an AI analysis. With "AI analysis after each run" off, it happens only after an analysis started by hand.
+- **The address is only as reliable as the record it comes from.** Behind a proxy or CDN, a web server that takes the client address from
+  `X-Forwarded-For` without checking who sent the header lets a visitor write any address there, and syslog over UDP can be sent under any
+  name. Someone could use that to get a partner's address blocked. Accept the header only from your own proxies, and put the addresses your
+  business depends on under "Addresses that must not be blocked".
 
 ## What to know before relying on it
 

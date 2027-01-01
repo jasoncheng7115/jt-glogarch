@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
-from glogarch.ai import compact, llm, loopguard, model_profile
+from glogarch.ai import compact, injection, llm, loopguard, model_profile
 from glogarch.ai.model_profile import chars_for_tokens, estimate_tokens
 from glogarch.ai import graylog_tools as GT
 from glogarch.ai.graylog_tools import Ctx, available_tools, call_scope, call_tool, for_ctx
@@ -153,8 +153,9 @@ ID_MASK_NOTE = ("Taiwanese national ID numbers in tool results are masked by thi
 
 def data_block(payload) -> str:
     text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False, default=str)
+    found = injection.find(text)            # before the angle brackets are masked
     text = text.replace("<", "\\u003c").replace(">", "\\u003e")
-    return "<data>\n" + text + "\n</data>"
+    return "<data>\n" + text + "\n</data>" + (injection.NOTE if found else "")
 
 
 # Suggested next questions under an answer; one click asks them.

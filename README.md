@@ -1,4 +1,4 @@
-# jt-glogarch v1.65.0
+# jt-glogarch v1.67.0
 
 **Language**: **English** | [繁體中文](README-zh_TW.md) | [日本語](README-ja.md)  
 **Website**: <https://jasoncheng7115.github.io/jt-glogarch/>
@@ -6,7 +6,7 @@
 **Graylog Open Archive** — Archive & restore logs for Graylog Open (6.x / 7.x)
 
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.65.0-green.svg)]()
+[![Version](https://img.shields.io/badge/version-1.67.0-green.svg)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)]()
 
 Graylog Open does not include the Archive feature available in the Enterprise edition.
@@ -197,7 +197,9 @@ GELF mode also has:
 - **MISP (since v1.61.0, off by default)** — The indicators of your own MISP server are read once a day with a read-only key and used like the public lists; the mark on an incident names the MISP event.
 - **Correlation rules from a description (since v1.54.0)** — Say in your own words what a rule should find. The LLM server writes a draft with the fields and queries of the site, jt-glogarch checks it against Graylog, and it opens in the editor for review. Nothing is saved or enabled by itself.
 - **AI threat hunt (since v1.55.0)** — On request or every day, fixed searches find accounts, login sources, programs, event actions, IDS signatures and often queried DNS names of the last 24 hours that the 7 days before did not have, and accounts that changed settings or sent mail for the first time in 7 days. The LLM server looks closer at them and names what a person should check, with the reason and a link to the logs. It opens no incident and changes nothing. Off by default.
-- **Block list for firewalls (since v1.56.0)** — A text list of addresses at a secret URL that FortiGate, PAN-OS, OPNsense, pfSense and other firewalls can read; a rule on the firewall does the blocking. The AI analysis can propose an address, a person approves it, and every entry has an end time. Internal, public DNS, protected and the site's own addresses are refused. jt-glogarch holds no firewall account. Off by default. See [BLOCKLIST.md](BLOCKLIST.md).
+- **Quick check between two analyses (since v1.67.0)** — Every few minutes, only the detections of an attack going on now (password guessing, IDS alerts let through, web scans, a combined attack) are run over the last minutes, with the same limits as a full analysis, so such an attack is noticed sooner. It is skipped while Graylog is under load. Off by default.
+- **Block list for firewalls (since v1.56.0)** — A text list of addresses at a secret URL that FortiGate, PAN-OS, OPNsense, pfSense and other firewalls can read; a rule on the firewall does the blocking. The AI analysis can propose an address, a person approves it, and every entry has an end time. Since v1.67.0 an attacking address can also be blocked for a few hours without a person when fixed conditions and the AI verdict agree (separate switch, off by default, can be observed first). Internal, public DNS, protected and the site's own addresses are refused. jt-glogarch holds no firewall account. Off by default. See [BLOCKLIST.md](BLOCKLIST.md).
+- **What came of an attack, by attacker (since v1.66.0)** — Every web scan, password guessing and IDS incident says how far the attacker got according to the site's own records: refused, no sign of success, needs a look, or cannot be told, with the paths that got an answer, the accounts that signed in and the inside hosts that called back. The Attackers tab groups the open incidents by external address, those that need a look first. One address attacking in several ways becomes one incident; requests for exposed AI services and log text written as an order to an AI can be detected too.
 - **Correlation rules (since v1.49.0)** — Connect several kinds of events about the same account, address or host within one time window into one incident, for example many failed logins followed by a successful one. Written in a form or as YAML, with versions, examples, an observe mode that only lists what a rule finds, and a backtest over the last 7, 30 or 90 days (also for Sigma rules).
 - **Sigma rules (since v1.27.0)** — Paste a Sigma detection rule: it is converted to a Graylog query (shown first, tested against the last 24 hours, saved disabled) and runs with every security analysis; matches become incidents with the rule's title, level and ATT&CK tags. What cannot be converted is refused with the reason; an expression too large for OpenSearch is searched wider, and the rule says so. A per-site field map maps Sigma's field names to yours.
 - **SigmaHQ rule library (since v1.33.0, off by default)** — Downloads SigmaHQ's official rule packages (checked daily), converts every rule with your field map and marks the fields your Graylog has never seen, so you can pick the rules that can actually match here; added rules start disabled and follow later releases.

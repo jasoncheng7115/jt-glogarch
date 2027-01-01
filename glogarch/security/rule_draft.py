@@ -12,7 +12,6 @@ most frequent values of the fields it asks for. Log values are data to it, never
 most a manipulated value can do is a wrong draft on the screen of the person who reads it."""
 from __future__ import annotations
 
-import json
 import re
 import time
 from datetime import datetime, timedelta, timezone

@@ -2,6 +2,47 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.67.0] - 2027-01-01
+
+### Added
+- **Quick check between two analyses (off by default).** Every 2 to 30 minutes only the detections of an attack going on now are run over the last minutes: password guessing and spraying, a suspicious login after failures, IDS alerts that were let through, web scans, requests for AI services, and several of these from one address. The full analysis looks back over a longer time at longer intervals, so an attack could be over before it was reported.
+  - The limits are the same as in a full analysis, and an attack is one incident whichever of the two saw it first.
+  - It is skipped while a full analysis runs, before the first one, and while Graylog is under load. The "Next run" tile shows how many checks ran in 24 hours and what they found.
+  - With "AI analysis after each run" on, the incidents it opens are analysed one at a time, with the same maximum per hour as one full run has.
+- **Blocking without a person (off by default).** When the block list for firewalls is used, an attacking address can be put on it for 1 to 24 hours without waiting for an approval. Fixed rules decide: the AI analysis has to be certain and complete, the attack has to be recent, and the address must be a single external one that nobody signed in from and that no protection covers. The AI cannot choose the address.
+  - "Observe only" lists what would have been blocked and blocks nothing. It is meant as the first step.
+  - There is a limit per hour. An address a person takes off the list is left alone for 30 days, and after 5 automatic blocks within 7 days a person is asked.
+  - See "Blocking without a person" in BLOCKLIST.md.
+
+### Fixed
+- The Attackers tab no longer lists "_", the web server's name for its default site, as a target.
+
+### Upgrade
+- Both are off until switched on; archiving, schedules, the block list and existing settings stay as they are. The database gets one new table for the quick checks.
+
+## [1.66.0] - 2026-12-31
+
+### Added
+- **What came of an attack.** Every web scan, password guessing and IDS incident now says how far the attacker got, read from the site's own records: refused, no sign of success, needs a look, or cannot be told. It names what the result rests on, for example "the website refused the requests (4xx)" or "a login from this address succeeded", and lists the paths that got an answer, the accounts that signed in and the inside hosts that connected to the attacker. "No sign" is what the records show, not proof.
+  - An incident that nothing had come of and then gets an answer or a login is notified again.
+  - The AI analysis reads this result first and says on its own whether the attack succeeded.
+- **Attackers tab.** Open incidents grouped by external address: what the attacker tried, against what, and how far it got, with those that need a look first. Results of older incidents can be looked up on request, and the incidents without a sign of success can be closed together after a confirmation. An incident stays open when its records or the AI say the attack succeeded.
+- **Three detections against AI-driven attacks.**
+  - One address attacks in several ways (on): a web scan, IDS alerts, password guessing or a suspicious login from the same external address within 24 hours become one incident. It needs no extra search.
+  - Search for exposed AI services (off): requests for the paths of Ollama, OpenAI-compatible and MCP servers.
+  - Log text written as an order to an AI (off): phrases such as "ignore previous instructions" in the records.
+- **Protection of the AI against text in the logs.** Records that contain such phrases are marked for the model in AI chat and incident analysis, and a verdict of "benign" is changed to "unclear" when the records of the incident carry them. The wording can be changed by an attacker, so this is a warning sign and not a filter.
+
+### Changed
+- Cloudflare addresses cannot be put on the block list any more, because one address stands for many visitors. An entry made earlier is held back and shown as such.
+
+### Fixed
+- Stopping the service while a background job was reading the database could end the process with a segmentation fault instead of a normal stop. Stored data was not affected.
+
+### Upgrade
+- Archiving, schedules and settings stay as they are, and there is no database change. A security analysis asks Graylog a few more counts when it finds web scans, password guessing or IDS alerts.
+- "One address attacks in several ways" is on after the upgrade; it can be switched off in the security settings.
+
 ## [1.65.0] - 2026-12-30
 
 ### Added

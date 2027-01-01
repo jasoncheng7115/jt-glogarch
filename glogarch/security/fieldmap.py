@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from glogarch.security.detectors import (
     ADMIN_USE, AUTH_FAIL, AUTH_OK, DNS_QUERY, FILE_ACCESS, INTERACTIVE, PROBES, TRAFFIC, WAF_BLOCKED,
-    WAF_NORMAL, WAZUH_IMPORTANT, Probe,
+    WAF_NORMAL, WAZUH_IMPORTANT, Probe, ai_paths_query,
 )
 
 FIELD_RE = re.compile(r"[A-Za-z0-9_.@-]{1,100}")
@@ -304,6 +304,10 @@ class FieldMap:
                               (("count", None), ("card", self.dns_name))),
             "net_outbound": mk(P["net_outbound"], self.q_traffic, (self.net_src, self.net_dst),
                                (("sum", self.net_bytes), ("count", None))),
+            "ai_paths": mk(P["ai_paths"], ai_paths_query(self.uri), self.waf_peer,
+                           (("count", None), ("card", self.uri), ("card", self.vhost))),
+            "prompt_text": mk(P["prompt_text"], P["prompt_text"].query, (h,), (("count", None),)),
+            "found": P["found"],
             "wazuh_agents": mk(P["wazuh_agents"], self.q_wazuh, (self.agent,), (("count", None), ("card", "rule_id"))),
         }
 

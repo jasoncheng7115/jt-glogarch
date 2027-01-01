@@ -1016,13 +1016,14 @@ async def main():
         check("daily briefing: the preview shows the text",
               await _until(pg, "() => (document.querySelector('#sec-br-preview:not(.hidden)') || {textContent: ''}).textContent.length > 60"))
         # own public addresses: a pasted column, counted while typing, thousands of rows; nothing is saved
-        own_sent, svc_sent, vul_sent = [], [], []
+        own_sent, svc_sent, vul_sent, fast_sent = [], [], [], []
 
         async def _own(route):
             if route.request.method == "POST":
                 own_sent.append(route.request.post_data_json["own_addresses"])
                 svc_sent.append(route.request.post_data_json["service_accounts"])
                 vul_sent.append(route.request.post_data_json["use_wazuh_vulns"])
+                fast_sent.append((route.request.post_data_json["fast_enabled"], route.request.post_data_json["fast_minutes"]))
                 await route.fulfill(json={"status": "saved", "registered": False})
             else:
                 await route.continue_()
@@ -1038,17 +1039,21 @@ async def main():
         lots = await pg.inner_text('#sec-s-own-n')
         await pg.fill('#sec-s-svc', "svc_*\n\nBackup User, sqlagent ")
         new_rows = await pg.evaluate("""() => ['service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume',
-            'outbound_volume', 'wazuh_alert'].filter(d => { const c = document.querySelector(`#sec-set-body [data-det="${d}"]`) ||
+            'outbound_volume', 'wazuh_alert', 'multi_attack', 'ai_service_probe', 'log_prompt_injection'].filter(d => { const c = document.querySelector(`#sec-set-body [data-det="${d}"]`) ||
             document.querySelector(`[data-det="${d}"]`); return c && !/sec_(det|hint)_/.test(c.closest('tr').textContent); }).length""")
         vul_was = await pg.is_checked('#sec-s-vulns')
         await pg.click('#sec-s-vulns')
+        fast_was = await pg.is_checked('#sec-s-fast')
+        await pg.click('label:has(> #sec-s-fast) .tgl-track')
+        await pg.fill('#sec-s-fast-min', '7')
         await pg.click('#sec-set-save-btn')
         check("own addresses: a pasted list is counted once each and sent whole",
               await _until(pg, "() => !document.getElementById('sec-set-save-btn') || !document.getElementById('sec-set-save-btn').disabled")
               and few.endswith("4") and lots.endswith("10,000") and own_sent == [many], f"{few} / {lots} / {[len(x) for x in own_sent]}")
         check("service accounts: one name per line or comma, a space inside a name is kept",
               svc_sent == [["svc_*", "Backup User", "sqlagent"]], str(svc_sent))
-        check("settings: the usage and Wazuh detections are listed with a name and a hint", new_rows == 6, str(new_rows))
+        check("settings: the usage, Wazuh and 1.66 detections are listed with a name and a hint", new_rows == 9, str(new_rows))
+        check("settings: the quick check is sent", [(a, int(b)) for a, b in fast_sent] == [(not fast_was, 7)], str(fast_sent))
         check("settings: the vulnerability switch is sent", vul_sent == [not vul_was], str(vul_sent))
         await pg.unroute("**/api/security/settings")
         check("no JS errors in the entity view", len(errs) == n12, "; ".join(errs[n12:])[:200])
@@ -1321,7 +1326,7 @@ async def main():
         brow = {"id": 1, "value": "198.51.100.7", "status": "proposed", "state": "proposed", "origin": "ai", "reason": "<b>why</b>",
                 "incident_id": 9, "created_at": "2026-12-27T01:00:00", "created_by": "m", "approved_at": None, "approved_by": "",
                 "expires_at": None, "closed_at": None, "closed_by": ""}
-        bstate = {"proposed": [brow], "active": [], "sent": []}
+        bstate = {"proposed": [brow], "active": [], "sent": [], "auto": "off"}
 
         async def _blocks(route):
             u, post = route.request.url, route.request.method == "POST"
@@ -1337,11 +1342,15 @@ async def main():
                     bstate["proposed"] = []
                 elif u.endswith("/close"):
                     bstate["active"] = []
+                elif u.endswith("/settings"):
+                    bstate["auto"] = route.request.post_data_json["auto"]
                 await route.fulfill(json={"status": "saved", "value": brow["value"]})
             else:
                 await route.fulfill(json={
                     "enabled": True, "hours": 24, "hours_choices": [1, 24, 72, 168], "ai_propose": True, "protected": [],
                     "readers": [], "has_url": True, "ai_ready": True, "active": bstate["active"], "proposed": bstate["proposed"],
+                    "auto": bstate["auto"], "auto_hours": 4, "auto_max_per_hour": 5, "ai_auto": False, "observed_total": 1,
+                    "observed": [{**brow, "id": 7, "value": "198.51.100.9", "status": "observed", "state": "observed", "origin": "auto"}],
                     "proposal_days": 7, "ended": [{**brow, "id": 5, "state": "expired"}], "ended_total": 1,
                     "reads": [{"ip": "192.0.2.1", "first_at": "2026-12-27T00:00:00", "last_at": "2026-12-27T01:00:00",
                                "entries": 0, "reads": 12}]})
@@ -1370,8 +1379,86 @@ async def main():
         check("block list: an address can be taken off",
               await _until(pg, "() => document.querySelector('#blk-body [data-act=blkRelease]') === null")
               and bstate["sent"][-1][0] == "close")
+        # blocking without a person (1.67)
+        check("block list: with automatic blocking off the page says nothing about it", await pg.locator('#blk-auto-note').count() == 0)
+        await pg.click('#blk-observed summary')
+        check("block list: what would have been blocked is listed apart, and says it was not",
+              await pg.evaluate("() => document.getElementById('blk-observed').innerText.includes('198.51.100.9')"
+                                " && !document.getElementById('blk-observed').innerText.includes(t('blk_by_auto'))"
+                                " && document.querySelectorAll('#blk-observed [data-act=blkRelease]').length === 0"))
+        await pg.click('[data-act=blkSettings] >> nth=0')
+        await pg.wait_for_selector('#blk-settings .blk-auto .custom-select-trigger')
+        await pg.click('#blk-settings .blk-auto .custom-select-trigger')
+        await pg.click('#blk-settings .blk-auto .custom-select [data-value="observe"]')
+        await pg.fill('#blk-s-auto-h', '2')
+        await pg.click('#blk-settings [data-act=blkSave]')
+        check("block list: observing is chosen with a click, sent, and said on the page",
+              await _until(pg, "() => document.getElementById('blk-auto-note') !== null")
+              and bstate["sent"][-1][0] == "settings" and (bstate["sent"][-1][1]["auto"], bstate["sent"][-1][1]["auto_hours"]) == ("observe", 2),
+              str(bstate["sent"][-1]))
         await pg.unroute("**/api/security/blocks**")
         check("no JS errors in the block list", len(errs) == n13c, "; ".join(errs[n13c:])[:200])
+
+        # attackers (1.66): the answers are made here, nothing is closed and Graylog is not asked
+        n14c = len(errs)
+
+        def _atk(addr, result, basis, iid, **kw):
+            inc = {"id": iid, "detector": "waf_scanner", "title": "", "entity": addr, "severity": "medium", "status": "open",
+                   "first_seen": "2026-12-30T01:00:00Z", "last_seen": "2026-12-31T01:00:00Z", "result": result, "verdict": "suspicious",
+                   "reply": False, "ai_outcome": kw.pop("ai", "")}
+            return {"server": "s1", "address": addr, "shared": "", "incidents": [inc], "kinds": ["web"], "tactics": ["TA0043"],
+                    "targets": ["<i>www</i>"], "outcome": {"result": result, "basis": basis, **kw.pop("out", {})} if result else None,
+                    "severity": "medium", "first_seen": inc["first_seen"], "last_seen": inc["last_seen"], "events": 40,
+                    "result": result, "blocked_until": "", "more": 0, **kw}
+        astate = {"closed": None, "checked": 0}
+
+        async def _attacks(route):
+            u = route.request.url
+            if u.endswith("/close"):
+                astate["closed"] = route.request.post_data_json
+                await route.fulfill(json={"closed": 1, "kept": 1})
+            elif u.endswith("/check"):
+                astate["checked"] += 1
+                await route.fulfill(status=202, json={"status": "running", "total": 1})
+            else:
+                rows = [_atk("198.51.100.7", "look", ["login", "answered"], 11, kinds=["web", "login"], out={
+                            "logins": [["<b>bob</b>", 2]], "ok_paths": [["/<u>x</u>", 3]]}),
+                        _atk("198.51.100.8", "", [], 12)]
+                if not astate["closed"]:
+                    rows.append(_atk("198.51.100.9", "no_sign", ["refused", "no_login"], 13, blocked_until="2027-01-02T00:00:00"))
+                await route.fulfill(json={"attackers": rows, "total": len(rows), "open": len(rows) + 2, "read": len(rows) + 2, "other": 2,
+                                          "look": 1, "unchecked": 0 if astate["checked"] else 1, "closable": [] if astate["closed"] else [13],
+                                          "lookback_hours": 24, "checking": False, "progress": {}})
+        await pg.route(re.compile(r"/api/security/attacks"), _attacks)
+        await pg.click('#sec-tabs .arch-tab[data-arg=attacks]')
+        abody = "document.getElementById('atkr-body')"
+        check("attackers: one row for each address, texts from logs escaped, nothing undefined",
+              await _until(pg, f"() => {abody}.querySelectorAll('tr.sec-row').length === 3 && {abody}.innerText.includes('<i>www</i>')"
+                               f" && !/undefined|NaN|null|sec_|camp_/.test({abody}.innerText)"))
+        await pg.click('#atkr-body [data-act=atkrToggle] >> nth=0')
+        check("attackers: opening a row shows who signed in, what was answered and the incidents",
+              await _until(pg, f"() => {{ const e = {abody}.querySelector('.atkr-detail'); return e && e.innerText.includes('<b>bob</b>')"
+                               " && e.innerText.includes('/<u>x</u>') && e.innerText.includes('#11'); }"))
+        await pg.click('#sec-attacks-panel .custom-select-trigger')
+        await pg.click('#sec-attacks-panel .custom-select [data-value="look"]')
+        check("attackers: the filter leaves the ones to look at",
+              await _until(pg, f"() => {abody}.querySelectorAll('tr.sec-row').length === 1"))
+        await pg.click('#sec-attacks-panel .custom-select-trigger')
+        await pg.click('#sec-attacks-panel .custom-select [data-value=""]')
+        await pg.fill('#atkr-q', '100.9')
+        check("attackers: the search finds an address",
+              await _until(pg, f"() => {abody}.querySelectorAll('tr.sec-row').length === 1 && {abody}.innerText.includes('198.51.100.9')"))
+        await pg.fill('#atkr-q', '')
+        await pg.click('#atkr-check')
+        check("attackers: looking up the results asks the server once and the button goes away",
+              await _until(pg, "() => document.getElementById('atkr-check').classList.contains('hidden')") and astate["checked"] == 1)
+        await pg.click('#atkr-close')
+        await pg.click('#global-confirm-modal button >> nth=0')
+        check("attackers: closing sends exactly the incidents that were shown, after a question",
+              await _until(pg, f"() => {abody}.querySelectorAll('tr.sec-row').length === 2") and astate["closed"] == {"ids": [13]},
+              str(astate["closed"]))
+        await pg.unroute(re.compile(r"/api/security/attacks"))
+        check("no JS errors in attackers", len(errs) == n14c, "; ".join(errs[n14c:])[:200])
 
         # refused fields (1.62): the answers are made here, so no field type is ever changed on a real server
         n13d = len(errs)

@@ -44,24 +44,27 @@ async function blkLoad() {
     document.getElementById('blk-state').textContent = d.enabled ? t('blk_on').replace('{n}', formatNumber(d.active.filter(r => !r.held_back).length)) : t('blk_off');
     document.getElementById('blk-new').disabled = !d.enabled;
     const act = (fn, id, ic, label, cls) => `<button class="btn-sm ${cls || 'btn-secondary'}" data-act="${fn}" data-args="[${Number(id)}]">${icon(ic, 14)} ${esc(t(label))}</button>`;
-    const who = r => `<div class="text-muted fs-08">${r.origin === 'ai' ? esc(t('blk_by_ai')) : esc(r.created_by || '—')}${r.incident_id ? ` · <button type="button" class="link-btn" data-act="blkIncident" data-args="[${Number(r.incident_id)}]">#${Number(r.incident_id)}</button>` : ''}</div>`;
+    const who = r => `<div class="text-muted fs-08">${r.origin === 'ai' || r.origin === 'auto' ? esc(t('blk_by_' + (r.state === 'observed' ? r.state : r.origin))) : esc(r.created_by || '—')}${r.incident_id ? ` · <button type="button" class="link-btn" data-act="blkIncident" data-args="[${Number(r.incident_id)}]">#${Number(r.incident_id)}</button>` : ''}</div>`;
     const addr = r => `<td class="sec-entity">${entName(r.value)}`;
-    const table = (heads, rows) => `<div class="table-wrap"><table class="sec-table"><thead><tr>${heads.map(h => `<th>${h ? esc(t(h)) : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    const table = (heads, rows) => `<div class="table-wrap blk-table"><table class="sec-table"><thead><tr>${heads.map(h => `<th>${h ? esc(t(h)) : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
     let h = '';
     if (!d.enabled) h += `<p class="blk-note">${icon('info', 14)} ${esc(t(d.active.length ? 'blk_off_kept' : 'blk_off_help'))}</p>`;
     else if (!d.has_url) h += `<p class="blk-note blk-warn">${icon('warning', 14)} ${esc(t('blk_no_url'))}</p>`;
     else if (!d.reads.length) h += `<p class="blk-note">${icon('info', 14)} ${esc(t('blk_no_reads'))}</p>`;
+    if (d.enabled && d.auto !== 'off') h += `<p class="blk-note" id="blk-auto-note">${icon('info', 14)} ${esc(t('blk_auto_note_' + d.auto).replace('{h}', formatNumber(d.auto_hours)).replace('{n}', formatNumber(d.auto_max_per_hour)))}${d.ai_auto ? '' : (getLang() === 'en' ? ' ' : '') + esc(t('blk_auto_needs_ai'))}</p>`;
     if (d.proposed.length) h += `<h4 class="sai-h4">${esc(t('blk_h_waiting'))} <span class="text-muted">${formatNumber(d.proposed.length)}</span></h4>
         ${table(['blk_th_addr', 'blk_th_reason', 'blk_th_when', ''], d.proposed.map(r => `<tr>${addr(r)}${who(r)}</td><td class="sup-reason">${esc(r.reason || '—')}</td>
             <td class="u-nowrap">${esc(secUtc(r.created_at))}</td><td class="sec-actions">${d.enabled ? act('blkApprove', r.id, 'block', 'blk_btn_approve', 'btn-primary') : ''}${act('blkReject', r.id, 'close', 'blk_btn_reject')}</td></tr>`).join(''))}`;
     h += `<h4 class="sai-h4">${esc(t('blk_h_active'))} <span class="text-muted">${formatNumber(d.active.length)}</span></h4>`;
     h += d.active.length ? table(['blk_th_addr', 'blk_th_reason', 'blk_th_by', 'blk_th_end', ''], d.active.map(r => `<tr>${addr(r)}${who(r)}
             ${r.held_back ? `<div class="blk-warn fs-08">${icon('warning', 12)} ${esc(t('blk_held'))} ${esc(jobNote(r.held_back))}</div>` : ''}</td><td class="sup-reason">${esc(r.reason || '—')}</td>
-            <td>${esc(r.approved_by || '—')}<div class="text-muted fs-08">${esc(secUtc(r.approved_at))}</div></td><td class="u-nowrap">${esc(secUtc(r.expires_at))}</td>
+            <td>${esc(r.origin === 'auto' ? t('blk_auto_short') : r.approved_by || '—')}<div class="text-muted fs-08">${esc(secUtc(r.approved_at || r.created_at))}</div></td><td class="u-nowrap">${esc(secUtc(r.expires_at))}</td>
             <td class="sec-actions">${act('blkExtend', r.id, 'clock', 'blk_btn_end')}${act('blkRelease', r.id, 'close', 'blk_btn_release', 'btn-danger')}</td></tr>`).join(''))
         : `<p class="text-muted fs-085">${esc(t('blk_none'))}</p>`;
     if (d.reads.length) h += `<h4 class="sai-h4">${esc(t('blk_h_reads'))}</h4>${table(['blk_th_reader', 'blk_th_last', 'blk_th_entries', 'blk_th_reads', 'blk_th_first'], d.reads.map(r => `<tr><td><code>${esc(r.ip)}</code></td>
         <td class="u-nowrap">${esc(secUtc(r.last_at))}</td><td>${formatNumber(r.entries)}</td><td>${formatNumber(r.reads)}</td><td class="u-nowrap">${esc(secUtc(r.first_at))}</td></tr>`).join(''))}`;
+    if (d.observed.length) h += `<details class="sec-ai-evidence inv-box" id="blk-observed"><summary>${esc(t('blk_h_observed').replace('{n}', formatNumber(d.observed_total)))}</summary><p class="text-muted fs-085">${esc(t('blk_observed_help'))}</p><div class="hunt-hist">
+        ${table(['blk_th_addr', 'blk_th_reason', 'blk_th_when'], d.observed.map(r => `<tr>${addr(r)}${who(r)}</td><td class="sup-reason">${esc(r.reason || '—')}</td><td class="u-nowrap">${esc(secUtc(r.created_at))}</td></tr>`).join(''))}</div></details>`;
     if (d.ended.length) h += `<details class="sec-ai-evidence inv-box"><summary>${esc(t('blk_h_ended').replace('{n}', formatNumber(d.ended_total)))}</summary><div class="hunt-hist">
         ${table(['blk_th_addr', 'blk_th_reason', 'blk_th_result', 'blk_th_when'], d.ended.map(r => `<tr>${addr(r)}${who(r)}</td><td class="sup-reason">${esc(r.reason || '—')}</td>
             <td>${esc(t('blk_st_' + r.state))}<div class="text-muted fs-08">${esc(r.closed_by || r.approved_by || '')}</div></td>
@@ -191,6 +194,10 @@ async function blkSettings(keep) {
             <label class="sec-enable"><input type="checkbox" id="blk-s-ai" ${d.ai_propose ? 'checked' : ''}> ${esc(t('blk_s_ai'))}</label>
             <div class="sec-wide text-muted fs-08">${esc(t('blk_s_ai_hint'))}</div>
             <div><label>${esc(t('blk_s_hours'))}</label>${blkHoursSelect('blk-s-hours', d.hours)}</div>
+            <div class="sec-wide blk-auto"><div><label for="blk-s-auto">${esc(t('blk_s_auto'))}</label><select id="blk-s-auto">${['off', 'observe', 'on'].map(m => `<option value="${m}" ${d.auto === m ? 'selected' : ''}>${esc(t('blk_auto_' + m))}</option>`).join('')}</select></div>
+                <div><label for="blk-s-auto-h">${esc(t('blk_s_auto_h'))}</label><input type="number" id="blk-s-auto-h" min="1" max="24" value="${Number(d.auto_hours)}"></div>
+                <div><label for="blk-s-auto-n">${esc(t('blk_s_auto_n'))}</label><input type="number" id="blk-s-auto-n" min="1" max="50" value="${Number(d.auto_max_per_hour)}"></div></div>
+            <div class="sec-wide text-muted fs-08">${esc(t('blk_s_auto_hint'))}</div>
             ${area('blk-s-prot', 'blk_s_protected', d.protected, 'blk_s_protected_hint')}
             ${area('blk-s-read', 'blk_s_readers', d.readers, 'blk_s_readers_hint')}
         </div>
@@ -231,6 +238,7 @@ async function blkSave() {
     const list = id => document.getElementById(id).value.split(/[,;\s]+/).filter(Boolean);
     const d = await blkPost(`${API}/security/blocks/settings`, {
         enabled: document.getElementById('blk-s-on').checked, ai_propose: document.getElementById('blk-s-ai').checked,
+        auto: document.getElementById('blk-s-auto').value, auto_hours: Number(document.getElementById('blk-s-auto-h').value), auto_max_per_hour: Number(document.getElementById('blk-s-auto-n').value),
         hours: Number(document.getElementById('blk-s-hours').value), protected: list('blk-s-prot'), readers: list('blk-s-read')});
     if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
     secMsg(t('blk_saved'), 'ok');

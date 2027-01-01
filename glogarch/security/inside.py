@@ -97,8 +97,8 @@ def wants(f: dict, own) -> bool:
 
 async def add_inside(fetch_groups, findings: list[dict], fm: FieldMap, own, nets,
                      time_from: datetime, time_to: datetime, errors: list[str] | None = None,
-                     known: set[tuple[str, str]] | None = None, known_fields=None) -> int:
-    """Adds KEYS to the context of up to MAX_FINDINGS findings: those without an incident yet (`known`, as in
+                     known: set[tuple[str, str]] | None = None, known_fields=None, *, most: int = MAX_FINDINGS) -> int:
+    """Adds KEYS to the context of up to `most` findings: those without an incident yet (`known`, as in
     add_context) first, then by severity and events. Runs after
     `add_context` (it reads the sources found there). A failed query is noted and left out.
     `known_fields`: returns every field name this Graylog has; asked once, only when there is work.
@@ -130,7 +130,7 @@ async def add_inside(fetch_groups, findings: list[dict], fm: FieldMap, own, nets
     def there(*names):
         return not have or all(n in have for n in names)
     programs = [p for p in PROGRAMS if there(p[0], p[2])]
-    for f in todo[:MAX_FINDINGS]:
+    for f in todo[:most]:
         ctx = f["metrics"]["context"]
         mine = [str(v) for v, _ in ctx["source_ip"] if (a := _addr(v)) is not None and own.has(a)]
         # only the destinations the site's own address went to: the alert may also hold other sources

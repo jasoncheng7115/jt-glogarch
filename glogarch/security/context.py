@@ -42,6 +42,9 @@ FIELDS: dict[str, tuple[str, ...]] = {
     "outbound_volume": ("source", "destination_ip"),
     "volume_anomaly": ("source", "event_category"),
     "wazuh_alert": ("rule_description", "rule_mitre_id", "data_srcip"),
+    "ai_service_probe": ("source", "vhost", "uri", "http_response_code"),
+    "log_prompt_injection": ("source_ip", "client_ip", "user_name"),
+    "multi_attack": (),        # brings its own, from its parts
     "source_silent": (),       # nothing recent to break down
 }
 SIGMA_FIELDS = ("source",)
@@ -58,9 +61,9 @@ def _fields_for(detector: str) -> tuple[str, ...]:
 
 async def add_context(fetch, findings: list[dict], fm: FieldMap, time_from: datetime,
                       time_to: datetime, errors: list[str] | None = None,
-                      known: set[tuple[str, str]] | None = None) -> int:
+                      known: set[tuple[str, str]] | None = None, *, most: int = MAX_FINDINGS) -> int:
     """Sets `metrics["context"] = {gim_field: [[value, count], ...]}` on up to
-    MAX_FINDINGS findings: first those without an incident yet (`known` = the
+    `most` findings: first those without an incident yet (`known` = the
     (detector, entity) pairs that have one) at medium or higher, then by severity
     and events. A failed field is left out and noted in `errors`; the run goes on.
     Returns queries sent."""
@@ -71,7 +74,7 @@ async def add_context(fetch, findings: list[dict], fm: FieldMap, time_from: date
         return _SEV.get(f.get("severity"), 0) >= 2 and (f.get("detector"), f.get("entity")) not in known
     order = sorted(findings, key=lambda f: (not waits(f), -_SEV.get(f.get("severity"), 0),
                                             -int((f.get("metrics") or {}).get("count") or 0)))
-    for f in order[:MAX_FINDINGS]:
+    for f in order[:most]:
         if not f.get("query"):
             continue
         ids = f.get("detector") == "ids_alert_passed"

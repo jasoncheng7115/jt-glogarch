@@ -602,6 +602,9 @@ _MSG = {
         "sec_external": " (external)", "sec_l_ipam": "Host", "sec_l_person": "Person", "sec_ipam_exposed": " (reachable from the internet: {p})", "sec_person_names": " ({n} names on this site)", "sec_ipam_unreg": "internal address not registered in jt-ipam",
         "sec_footer": "Last {minutes} min of logs on Graylog server {server}\nOpen Security Incidents in jt-glogarch for details.",
         "sec_ai_title": "🤖 AI analysis: {n} incident(s)",
+        "sec_ab_title": "⛔ Address blocked automatically", "sec_l_reason": "Reason",
+        "sec_ab_head": "{address} is on the block list for {hours} h. A firewall blocks it after its next read.",
+        "sec_ab_undo": "Not an attacker? Take it off under Security, tab Block list: it is then not blocked automatically for 30 days.",
         "sec_ai_footer": "Graylog server {server} · Advice from the AI model; verify before acting.",
         "link_incident": "Open incident #{id} in jt-glogarch",
         "link_open": "Open in jt-glogarch",
@@ -736,6 +739,44 @@ _MSG = {
         "sec_det_dns_volume": "Far more DNS queries than usual",
         "sec_det_outbound_volume": "Far more data sent out than usual",
         "sec_det_wazuh_alert": "Wazuh raised a high importance alert",
+        "sec_det_multi_attack": "One address attacks in several ways",
+        "sec_det_ai_service_probe": "Search for exposed AI services",
+        "sec_det_log_prompt_injection": "Log text written as an order to an AI",
+        "sec_l_outcome": "How far it got",
+        "sec_l_kinds": "Ways of attacking",
+        "sec_out_stopped": "Refused",
+        "sec_out_no_sign": "No sign of success",
+        "sec_out_look": "Needs a look",
+        "sec_out_unknown": "Cannot tell",
+        "sec_ob_waf_blocked": "the WAF blocked every request",
+        "sec_ob_refused": "the website refused the requests (4xx)",
+        "sec_ob_redirected": "requests were redirected (3xx)",
+        "sec_ob_no_answer": "the website did not answer (502–504)",
+        "sec_ob_answered": "the website answered some requests with content (2xx)",
+        "sec_ob_server_error": "some requests made the website fail (500)",
+        "sec_ob_login": "a login from this address succeeded",
+        "sec_ob_no_login": "no login from this address succeeded",
+        "sec_ob_firewall": "the firewall refused its connections",
+        "sec_ob_no_contact": "no inside host connected to it",
+        "sec_ob_contact_back": "an inside host connected to it",
+        "sec_ob_reply": "the alert is about the reply to a request from inside",
+        "sec_ob_none": "the records that would show it are not there",
+        "sec_od_ok_paths": "Answered paths",
+        "sec_od_logins": "Successful logins",
+        "sec_od_inside": "Inside hosts that connected to it",
+        "sec_od_shared_cdn": "This address belongs to a content delivery network: many visitors share it",
+        "sec_od_shared_dns": "This address is a public DNS server",
+        "sec_k_web": "web scan",
+        "sec_k_ai": "search for AI services",
+        "sec_k_ids": "IDS alert",
+        "sec_k_login": "password guessing",
+        "sec_k_access": "suspicious login",
+        "sec_k_rule": "rule",
+        "sec_ao_blocked": "every attempt was refused",
+        "sec_ao_no_sign": "no sign of success",
+        "sec_ao_succeeded": "the attack succeeded",
+        "sec_ao_unknown": "cannot tell",
+        "sec_answered": "got an answer or a login this time",
         "sec_m_login_hosts": "logged in to",
         "sec_m_admin_hosts": "used on",
         "sec_m_last_admin": "last used",
@@ -843,6 +884,9 @@ _MSG = {
         "sec_external": "（外部）", "sec_l_ipam": "主機", "sec_l_person": "人員", "sec_ipam_exposed": "（可從網際網路連到：{p}）", "sec_person_names": "（本站共 {n} 個名稱）", "sec_ipam_unreg": "jt-ipam 未登記的內部位址",
         "sec_footer": "Graylog 伺服器 {server} 最近 {minutes} 分鐘的記錄\n詳情請到 jt-glogarch 的「資安事件」頁面查看。",
         "sec_ai_title": "🤖 AI 分析：{n} 件事件",
+        "sec_ab_title": "⛔ 已自動封鎖位址", "sec_l_reason": "原因",
+        "sec_ab_head": "{address} 已放進封鎖名單 {hours} 小時，防火牆下次讀取名單後開始封鎖。",
+        "sec_ab_undo": "不是攻擊者？請到「資安」的「封鎖名單」分頁移出名單，之後 30 天不會再自動封鎖。",
         "sec_ai_footer": "Graylog 伺服器 {server} · AI 模型的建議，採取行動前請先查證。",
         "link_incident": "在 jt-glogarch 開啟事件 #{id}",
         "link_open": "在 jt-glogarch 開啟",
@@ -977,6 +1021,44 @@ _MSG = {
         "sec_det_dns_volume": "DNS 查詢量異常增加",
         "sec_det_outbound_volume": "對外傳輸量異常增加",
         "sec_det_wazuh_alert": "Wazuh 發出高重要度告警",
+        "sec_det_multi_attack": "同一來源以多種手法攻擊",
+        "sec_det_ai_service_probe": "探測對外開放的 AI 服務",
+        "sec_det_log_prompt_injection": "記錄中出現對 AI 下指令的文字",
+        "sec_l_outcome": "攻擊結果",
+        "sec_l_kinds": "攻擊手法",
+        "sec_out_stopped": "已擋下",
+        "sec_out_no_sign": "未見成功跡象",
+        "sec_out_look": "需要查看",
+        "sec_out_unknown": "無法判斷",
+        "sec_ob_waf_blocked": "WAF 擋下所有請求",
+        "sec_ob_refused": "網站拒絕請求（4xx）",
+        "sec_ob_redirected": "請求被轉址（3xx）",
+        "sec_ob_no_answer": "網站沒有回應（502–504）",
+        "sec_ob_answered": "網站以內容回應了部分請求（2xx）",
+        "sec_ob_server_error": "部分請求造成網站發生錯誤（500）",
+        "sec_ob_login": "有帳號從這個位址登入成功",
+        "sec_ob_no_login": "沒有帳號從這個位址登入成功",
+        "sec_ob_firewall": "防火牆擋下它的連線",
+        "sec_ob_no_contact": "沒有內部主機連向它",
+        "sec_ob_contact_back": "有內部主機連向它",
+        "sec_ob_reply": "這是內部查詢所得到的回應，不是對方主動連入",
+        "sec_ob_none": "缺少可以判斷的記錄",
+        "sec_od_ok_paths": "有回應的路徑",
+        "sec_od_logins": "登入成功的帳號",
+        "sec_od_inside": "連向它的內部主機",
+        "sec_od_shared_cdn": "這個位址屬於內容傳遞網路（CDN），由許多訪客共用",
+        "sec_od_shared_dns": "這個位址是公用 DNS 伺服器",
+        "sec_k_web": "網站掃描",
+        "sec_k_ai": "探測 AI 服務",
+        "sec_k_ids": "IDS 警示",
+        "sec_k_login": "猜測密碼",
+        "sec_k_access": "可疑登入",
+        "sec_k_rule": "規則",
+        "sec_ao_blocked": "所有嘗試都被擋下",
+        "sec_ao_no_sign": "未見成功跡象",
+        "sec_ao_succeeded": "攻擊成功",
+        "sec_ao_unknown": "無法判斷",
+        "sec_answered": "這次有得到回應或登入成功",
         "sec_m_login_hosts": "登入的主機",
         "sec_m_admin_hosts": "使用的主機",
         "sec_m_last_admin": "上次使用",
@@ -1086,6 +1168,9 @@ _MSG = {
         "sec_external": "（外部）", "sec_l_ipam": "ホスト", "sec_l_person": "人物", "sec_ipam_exposed": "（インターネットから到達可能：{p}）", "sec_person_names": "（このサイトで {n} 個の名前）", "sec_ipam_unreg": "jt-ipam に未登録の内部アドレス",
         "sec_footer": "Graylog サーバー {server} の直近 {minutes} 分のログ\n詳細は jt-glogarch の「セキュリティインシデント」ページを確認してください。",
         "sec_ai_title": "🤖 AI 分析：{n} 件のインシデント",
+        "sec_ab_title": "⛔ アドレスを自動でブロックしました", "sec_l_reason": "理由",
+        "sec_ab_head": "{address} を {hours} 時間ブロックリストに追加しました。ファイアウォールが次に読み取った後にブロックされます。",
+        "sec_ab_undo": "攻撃者ではない場合は、「セキュリティ」の「ブロックリスト」タブでリストから外してください。その後 30 日間は自動でブロックされません。",
         "sec_ai_footer": "Graylog サーバー {server} · AI モデルの助言です。対応する前に確認してください。",
         "link_incident": "jt-glogarch でインシデント #{id} を開く",
         "link_open": "jt-glogarch で開く",
@@ -1220,6 +1305,44 @@ _MSG = {
         "sec_det_dns_volume": "DNS クエリ数が急増",
         "sec_det_outbound_volume": "外部への送信量が急増",
         "sec_det_wazuh_alert": "Wazuh が重要度の高いアラートを検知",
+        "sec_det_multi_attack": "同じ送信元が複数の手口で攻撃",
+        "sec_det_ai_service_probe": "公開された AI サービスの探索",
+        "sec_det_log_prompt_injection": "AI への命令として書かれたログの文字列",
+        "sec_l_outcome": "攻撃の結果",
+        "sec_l_kinds": "攻撃の手口",
+        "sec_out_stopped": "ブロック済み",
+        "sec_out_no_sign": "成功の形跡なし",
+        "sec_out_look": "要確認",
+        "sec_out_unknown": "判断できません",
+        "sec_ob_waf_blocked": "WAF がすべてのリクエストをブロック",
+        "sec_ob_refused": "サイトがリクエストを拒否（4xx）",
+        "sec_ob_redirected": "リクエストはリダイレクト（3xx）",
+        "sec_ob_no_answer": "サイトは応答なし（502–504）",
+        "sec_ob_answered": "サイトが一部のリクエストに内容を返した（2xx）",
+        "sec_ob_server_error": "一部のリクエストでサイトがエラー（500）",
+        "sec_ob_login": "この送信元からのログインが成功",
+        "sec_ob_no_login": "この送信元からのログイン成功なし",
+        "sec_ob_firewall": "ファイアウォールが接続を拒否",
+        "sec_ob_no_contact": "内部ホストからの接続なし",
+        "sec_ob_contact_back": "内部ホストがこの送信元へ接続",
+        "sec_ob_reply": "内部からの問い合わせへの応答に対するアラート",
+        "sec_ob_none": "判断に必要なログがありません",
+        "sec_od_ok_paths": "応答したパス",
+        "sec_od_logins": "ログインに成功したアカウント",
+        "sec_od_inside": "接続した内部ホスト",
+        "sec_od_shared_cdn": "この送信元は CDN のアドレスで、多数の訪問者が共有しています",
+        "sec_od_shared_dns": "この送信元は公開 DNS サーバーです",
+        "sec_k_web": "Web スキャン",
+        "sec_k_ai": "AI サービスの探索",
+        "sec_k_ids": "IDS アラート",
+        "sec_k_login": "パスワード推測",
+        "sec_k_access": "不審なログイン",
+        "sec_k_rule": "ルール",
+        "sec_ao_blocked": "すべての試行が拒否された",
+        "sec_ao_no_sign": "成功の形跡なし",
+        "sec_ao_succeeded": "攻撃成功",
+        "sec_ao_unknown": "判断できません",
+        "sec_answered": "今回は応答またはログイン成功あり",
         "sec_m_login_hosts": "ログイン先",
         "sec_m_admin_hosts": "使用したサーバー",
         "sec_m_last_admin": "前回の使用",
@@ -1557,7 +1680,9 @@ _ENTITY_KIND = {
     "service_interactive": "account", "account_first_admin": "account", "mass_file_access": "account",
     "dns_volume": "host", "outbound_volume": "host", "wazuh_alert": "host",
     "ids_alert_passed": "signature", "source_silent": "host",
+    "multi_attack": "peer", "ai_service_probe": "peer", "log_prompt_injection": "host",
 }
+_ATTACK_KINDS = ("web", "ai", "ids", "login", "access", "rule")
 _CONTEXT_ORDER = ("rule_description", "rule_mitre_id", "data_srcip", "source", "vhost", "user_name", "source_ip", "destination_ip",
                   "outside_name", "inside_host", "inside_program", "inside_host_other",
                   "inside_program_other", "event_category", "uri", "http_response_code")
@@ -1628,12 +1753,35 @@ def _sec_detail(detector: str, entity: str, external, m: dict, *, size: bool = T
         if m.get("ordinary"):
             waf += _t("sec_waf_ordinary", n=f"{int(m['ordinary']):,}")
         lines.append(f"{_t('sec_l_waf')}{sep}{waf}")
+    kinds = [k for k in m.get("kinds") or [] if k in _ATTACK_KINDS]
+    if kinds:
+        lines.append(f"{_t('sec_l_kinds')}{sep}{' · '.join(_t('sec_k_' + k) for k in kinds)}")
     stats = _sec_stats(m, detector) if size else ""
     if stats:
         lines.append(f"{_t('sec_l_size')}{sep}{stats}")
     for k in ("uri", "http_response_code"):
         if ctx.get(k):
             lines.append(f"{_t('sec_c_' + k)}{sep}{_sec_values(ctx[k])}")
+    return lines
+
+
+def _sec_outcome(m: dict) -> list[str]:
+    """How far the attack got (security/outcome.py): the result, what it rests on, and for one to
+    look at also the accounts, paths and inside hosts."""
+    o = m.get("outcome") if isinstance(m.get("outcome"), dict) else {}
+    if o.get("result") not in ("stopped", "no_sign", "look", "unknown"):
+        return []
+    sep = _t("sec_colon")
+    why = " · ".join(_t("sec_ob_" + b) for b in o.get("basis") or [] if "sec_ob_" + b in _MSG["en"])
+    if not why and o["result"] == "unknown":
+        why = _t("sec_ob_none")
+    lines = [f"{_t('sec_l_outcome')}{sep}{_t('sec_out_' + o['result'])}" + (f" · {why}" if why else "")]
+    if o["result"] == "look":
+        for k in ("logins", "ok_paths", "inside"):
+            if o.get(k):
+                lines.append(f"{_t('sec_od_' + k)}{sep}{_sec_values(o[k][:3])}")
+    if o.get("shared") in ("cdn", "dns"):
+        lines.append(f"{_t('sec_l_note')}{sep}{_t('sec_od_shared_' + o['shared'])}")
     return lines
 
 
@@ -1665,10 +1813,13 @@ async def notify_security_incidents(items: list[dict], server: str, window_minut
             flags.append(_t("sec_new"))
         if it.get("change") in ("escalated", "ongoing"):
             flags.append(_t("sec_" + it["change"]))
+        if it.get("answered"):
+            flags.append(_t("sec_answered"))
         tids = [t["id"] for t in incident_techniques(it)]
         lines = [_t("sec_head", icon=_SEV_ICON.get(it["severity"], "⚪"),
                     sev=_t("sec_sev_" + it["severity"]), det=_sec_det(det, m))]
         lines += _sec_detail(det, it["entity"], it.get("external"), m)
+        lines += _sec_outcome(m)
         note = _sec_note(det, it.get("external"), m)
         if note:
             lines.append(f"{_t('sec_l_note')}{sep}{note}")
@@ -1707,6 +1858,9 @@ async def notify_security_ai(items: list[dict], server: str):
         lines += _sec_detail(det, inc.get("entity", ""), inc.get("external"), m, size=False)
         lines.append(f"{_t('sec_l_ai')}{sep}{_t('sec_ai_v_' + row['verdict'])}"
                      f"{_t('sec_ai_conf', confidence=_t('sec_ai_c_' + row['confidence']))}")
+        got = str((row.get("result") or {}).get("outcome") or "")
+        if got in ("blocked", "no_sign", "succeeded"):
+            lines.append(f"{_t('sec_l_outcome')}{sep}{_t('sec_ao_' + got)}")
         if summary:
             lines.append(f"{_t('sec_l_summary')}{sep}{summary}")
         url = _link(f"/security?incident={int(inc['id'])}") if inc.get("id") else ""
@@ -1715,6 +1869,22 @@ async def notify_security_ai(items: list[dict], server: str):
         blocks.append("\n".join(lines))
     body = "\n\n".join(blocks) + "\n\n" + _t("sec_ai_footer", server=server)
     return await send_notification(NotifyEvent.SECURITY_INCIDENT, _t("sec_ai_title", n=len(items)), body, rich=True)
+
+
+async def notify_auto_block(entry: dict, inc: dict):
+    """An address was blocked without a person (security.block_auto = "on", added 1.67). It says how to undo it."""
+    sep, m, det = _t("sec_colon"), inc.get("metrics") or {}, str(inc.get("detector") or "")
+    lines = [_t("sec_ab_head", address=_plain(entry["value"]), hours=int(entry["hours"]))]
+    if det:
+        lines.append(f"{_t('sec_l_reason')}{sep}{_sec_det(det, m)} (#{int(entry['incident_id'])})")
+    summary = " ".join(str(entry.get("reason") or "").split())[:300]
+    if summary:
+        lines.append(f"{_t('sec_l_summary')}{sep}{_plain(summary)}")
+    lines.append(_t("sec_ab_undo"))
+    url = _link(f"/security?incident={int(entry['incident_id'])}") if inc.get("id") else ""
+    if url:
+        lines.append(url)
+    return await send_notification(NotifyEvent.SECURITY_INCIDENT, _t("sec_ab_title"), "\n".join(lines), rich=True)
 
 
 def format_security_digest(d: dict, server: str) -> tuple[str, str]:

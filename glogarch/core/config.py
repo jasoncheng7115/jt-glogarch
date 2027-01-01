@@ -297,6 +297,10 @@ class SecurityConfig(BaseModel):
     server: str = ""                 # blank = default server
     interval_minutes: int = 15
     window_minutes: int = 60         # each run looks at the last N minutes
+    # Quick check between two runs (added 1.67, security/fastlane.py), OFF by default: the few detections that
+    # say "under attack now", over a short window, every N minutes.
+    fast_enabled: bool = False
+    fast_minutes: int = 5
     reopen_hours: float = 24.0       # quiet this long -> a later sighting is a new incident
     new_days: int = 90               # NEW badge: entity not seen by the detector for N days
     notify_min_severity: str = "high"  # low | medium | high | off
@@ -358,10 +362,14 @@ class SecurityConfig(BaseModel):
     hunt_enabled: bool = False
     hunt_cron: str = "30 6 * * *"
     # Block list firewalls read (added 1.56, security/blocking.py), OFF by default. A person approves every
-    # address; the list's secret address is kept as its SHA-256 only.
+    # address unless block_auto is "on"; the list's secret address is kept as its SHA-256 only.
     block_enabled: bool = False
     block_hours: int = 24
     block_ai_propose: bool = False
+    # Blocking without a person (added 1.67): off | observe (only notes what it would have blocked) | on.
+    block_auto: str = "off"
+    block_auto_hours: int = 4
+    block_auto_max_per_hour: int = 5
     block_protected: list[str] = Field(default_factory=list)
     block_readers: list[str] = Field(default_factory=list)      # who may read the list; empty = any address
     block_token_hash: str = ""

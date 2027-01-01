@@ -68,6 +68,9 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     # judged by how many different paths one client asked for, which is .003; .002 (vulnerability
     # scanning) means checking software and versions for a known hole, which a path count does not show
     "waf_scanner": ("T1595.003",),
+    "ai_service_probe": ("T1595.003",),
+    # multi_attack and log_prompt_injection: none. The parts of the first have their own, and Enterprise
+    # ATT&CK has no technique for text aimed at an AI (that is ATLAS AML.T0051)
     # logs that stop: possibly logging turned off to hide (also a broken forwarder)
     "source_silent": ("T1685",),     # v19: T1685 covers interfering with logging pipelines and SIEM ingestion
     # a valid account used from somewhere new: possibly stolen credentials

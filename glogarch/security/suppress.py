@@ -41,7 +41,7 @@ DAYS_MAX = 3650
 MAX_CONDITION_CHECKS = 50       # extra counts per run (one per finding a condition applies to)
 # detections whose finding is not a count of events matching its query (silence, a new
 # login source, a volume compared with its history): a condition cannot be applied to them
-NO_CONDITION = ("source_silent", "account_new_source", "volume_anomaly", "archive_lookback", *BASELINE_DETECTORS,
+NO_CONDITION = ("source_silent", "account_new_source", "volume_anomaly", "archive_lookback", "multi_attack", *BASELINE_DETECTORS,
                 *USAGE_DETECTORS)
 
 

@@ -447,6 +447,8 @@ security:
   server: ""                  # blank = default_server
   interval_minutes: 15        # 5..1440
   window_minutes: 60          # each run counts the last N minutes
+  fast_enabled: false         # v1.67.0: a quick check between two runs, only the detections of an attack going on now
+  fast_minutes: 5             # 2..30; must be shorter than interval_minutes, otherwise there is no quick check
   reopen_hours: 24            # quiet this long ends an incident; a later sighting opens a new one
   new_days: 90                # NEW badge when the detector has not seen the entity for N days
   notify_min_severity: high   # high | medium | low | off
@@ -459,6 +461,14 @@ security:
   ai_investigate: false       # v1.51.0: the AI picks further checks from a fixed list before its verdict
   ai_investigate_rounds: 3    # 1..6 rounds of up to 3 checks; at most 30 searches, 60,000 tokens, 15 minutes
   ai_notify_verdicts: []      # v1.29.0: e.g. [malicious, suspicious]: one follow-up notification after automatic analysis
+  block_enabled: false        # v1.56.0: the list a firewall reads, see BLOCKLIST.md
+  block_hours: 24             # how long an entry lasts unless another time is chosen
+  block_ai_propose: false     # the AI analysis may propose an address; a person approves it
+  block_auto: "off"           # v1.67.0: off | observe | on: block without a person when every fixed condition holds
+  block_auto_hours: 4         # 1..24
+  block_auto_max_per_hour: 5  # 1..50 addresses
+  block_protected: []         # addresses and networks that must not be blocked
+  block_readers: []           # firewalls that may read the list; empty = any address that knows the URL
   use_wazuh_vulns: false      # v1.59.0: keep each host's open vulnerabilities from Wazuh's events; they raise its risk rank
   own_addresses: []           # v1.39.0: the site's own public addresses and networks (up to 10,000 entries)
   service_accounts: []        # v1.58.0: accounts used by programs ("svc_*"; * = any text); the detection
@@ -510,6 +520,12 @@ security:
       enabled: false                 #   7-day learning per account)
     new_destination:                 # v1.52.0, off by default (only addresses rated critical or high in
       enabled: false                 #   the asset list; 7-day learning per address)
+    multi_attack:                    # v1.66.0, on by default: one external address with two or more kinds of
+      enabled: true                  #   attack in 24 hours; reads the incidents, no search of its own
+    ai_service_probe:                # v1.66.0, off by default (a site with its own AI service sees its clients)
+      enabled: false
+    log_prompt_injection:            # v1.66.0, off by default (text in the records written as an order to an AI)
+      enabled: false
 ```
 
 Every run reads Graylog's aggregation API (`POST /api/search/aggregate`, Graylog 6.x and 7.x;

@@ -7,6 +7,7 @@ Called by the scheduler's internal job `internal-security-analysis` (only while
 """
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from dataclasses import asdict
@@ -18,6 +19,7 @@ from glogarch.graylog.client import GraylogClient
 from glogarch.graylog.system import SystemMonitor
 from glogarch.ratelimit.limiter import RateLimiter
 from glogarch.security.detectors import NEW_SOURCE_LEARN_DAYS, NEW_SOURCE_MEMORY_DAYS, sev_rank
+from glogarch.security.campaign import multi_findings
 from glogarch.security.baseline import critical_sources, decide_and_record
 from glogarch.security.context import add_context
 from glogarch.security.engine import run_detectors
@@ -25,6 +27,7 @@ from glogarch.security.fieldmap import FieldMap
 from glogarch.security.inside import add_inside
 from glogarch.security.known_benign import own_networks
 from glogarch.security.graylog_fetch import make_fetch, make_group_fetch, make_pair_fetch, make_sum_fetch
+from glogarch.security.outcome import add_outcome
 from glogarch.security.suppress import apply_conditions, split_suppressions
 from glogarch.security.usage import record_usage, usage_findings, volume_findings
 from glogarch.utils.logging import get_logger
@@ -34,6 +37,21 @@ log = get_logger("security")
 # One run at a time, scheduled or Run now: two overlapping runs could both see a new
 # incident as un-notified and notify (and analyse) it twice (review 2026-11-20).
 RUN_LOCK = threading.Lock()
+# Set while the quick check (security/fastlane.py) holds RUN_LOCK: it is short, so a full run waits for it
+# instead of being skipped until its next turn.
+QUICK = threading.Event()
+QUICK_LIMIT = 120          # seconds a quick check may take
+QUICK_FINDINGS = 3         # of a quick check, looked up further: who and where, and what came of it
+# One automatic AI analysis at a time: a full run's and a quick check's would compete for one model.
+AI_LOCK = threading.Lock()
+
+
+def take_run_lock() -> bool:
+    """For a full run. May wait as long as a quick check takes: not to be called on the event loop."""
+    if RUN_LOCK.acquire(timeout=0.2):       # the quick check sets QUICK just after it took the lock
+        return True
+    return QUICK.is_set() and RUN_LOCK.acquire(timeout=QUICK_LIMIT + 30)
+
 
 LEARNING_HOURS = 24        # no NEW badge during the first day of runs
 FAILING_RUNS_ALERT = 3     # consecutive failed runs before "analysis is not running"
@@ -67,10 +85,11 @@ def notify_decision(change: dict, min_sev: str, now: datetime, renotify_hours: f
     new / escalated at or above `min_sev`: yes. Ongoing: only when it was
     never notified (it rose past `min_sev` earlier without one) or was last
     notified more than `renotify_hours` ago — held otherwise, never dropped
-    from the incident list."""
+    from the incident list. `answered` (1.66): an attack that nothing had come of got an answer or
+    got in during this run, which is news even when the severity stays."""
     if min_sev == "off" or sev_rank(change["severity"]) < sev_rank(min_sev):
         return False
-    if change["change"] in ("new", "escalated"):
+    if change["change"] in ("new", "escalated") or change.get("answered"):
         return True
     last_dt = parse_db_ts(change.get("notified_at"))
     if last_dt is None:
@@ -127,6 +146,129 @@ def _ipam_nets(settings, db):
     if nets is None and not doms and not own:
         return None
     return InternalSpace([*(nets or []), *own], doms)
+
+
+# ---- shared by the full run and the quick check (security/fastlane.py) -------------------------
+
+async def hold_known_benign(settings, db, server, findings: list[dict], t_from: datetime, now: datetime, res,
+                            min_count, *, quick: bool = False) -> tuple[list[dict], int]:
+    """(the findings the suppressions leave, how many they held). `res` counts queries and errors. A quick
+    check sees the same events several times: it does not add to how often a suppression held something."""
+    try:
+        findings, hits, pending = split_suppressions(findings, server.name, db.list_suppressions(), now)
+        if pending:
+            # conditional suppressions (1.41): one count per finding of what is left without the
+            # known-benign events; a failed count keeps the finding as it was
+            async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
+                findings, more, n = await apply_conditions(
+                    make_fetch(client), findings, pending, t_from.replace(tzinfo=timezone.utc),
+                    now.replace(tzinfo=timezone.utc), min_count, res.errors)
+            res.queries += n
+            for rid, k in more.items():
+                hits[rid] = hits.get(rid, 0) + k
+        if not quick:
+            db.record_suppression_hits(hits, now)
+        return findings, sum(hits.values())
+    except Exception as e:   # a broken suppression list must not stop the analysis
+        log.warning("Suppressions not applied", error=str(e))
+        return findings, 0
+
+
+async def enrich(settings, db, server, findings: list[dict], t_from: datetime, now: datetime, nets, res, *,
+                 quick: bool = False) -> tuple[list[dict], int]:
+    """Who, where and what came of it, added to the findings (never fatal), and the addresses that attack in
+    several ways. Returns (findings, how many of those a suppression held). `quick`: for the most important
+    few (QUICK_FINDINGS), who and where only without an incident yet, and what came of it until the answer
+    is one that stays; the next full run fills in the rest."""
+    if not findings:
+        return findings, 0
+    cfg, held = settings.security, 0
+    fm = FieldMap.from_config(cfg.field_map)
+    # who reported it, which site, which paths (security/context.py): a few
+    # top-value aggregations, stored with the incident, never fatal
+    try:
+        from glogarch.security.sigma_library import graylog_fields
+        t0, t1 = t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc)
+        fields = lambda: graylog_fields(server, settings.rate_limit)        # noqa: E731
+        async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
+            known = db.current_security_keys(server.name, now, cfg.reopen_hours)
+            asked, unsure, most, so_far = findings, findings, {}, {}
+            if quick:
+                so_far = db.current_security_outcomes(server.name, now, cfg.reopen_hours)
+                stays = {k for k, o in so_far.items() if o.get("result") == "look"}
+                asked = [f for f in findings if (f["detector"], f["entity"]) not in known]
+                unsure = [f for f in findings if (f["detector"], f["entity"]) not in stays]
+                most = {"most": QUICK_FINDINGS}
+            if asked:
+                res.queries += await add_context(make_fetch(client), asked, fm, t0, t1, res.errors, known=known, **most)
+                # an IDS alert from the site's own public address: who inside is behind the NAT (inside.py)
+                res.queries += await add_inside(make_group_fetch(client), asked, fm, own_networks(settings), nets, t0, t1,
+                                                res.errors, known=known, known_fields=fields, **most)
+            # did it get anywhere: the web answers, logins and connections of the attacker (1.66)
+            res.queries += await add_outcome(make_group_fetch(client), unsure, fm, own_networks(settings), nets, t0, t1,
+                                             res.errors, known=known, known_fields=fields, **most)
+            # not looked up again: what is known already counts for the attacks in several ways below
+            for f in findings:
+                if (o := so_far.get((f["detector"], f["entity"]))) and "outcome" not in f.get("metrics", {}):
+                    f.setdefault("metrics", {})["outcome"] = o
+    except Exception as e:
+        log.warning("Incident context not collected", error=str(e))
+    # one address attacking in several ways, from what was found above and in the last day (1.66)
+    try:
+        more = multi_findings(findings, db, server.name, now, cfg.detectors, fm,
+                              own_networks(settings), nets, cfg.exclude_query)
+        more, hits, _ = split_suppressions(more, server.name, db.list_suppressions(), now)
+        if not quick:
+            db.record_suppression_hits(hits, now)
+        held = sum(hits.values())
+        findings = findings + more
+    except Exception as e:
+        log.warning("Attacks in several ways not looked for", error=str(e))
+    # the jt-ipam record of each address (host, device, owner, switch port...): never fatal
+    try:
+        from glogarch.integrations import ipam
+        await ipam.enrich(settings, findings, nets)
+    except Exception as e:
+        log.warning("jt-ipam enrichment failed", error=str(e))
+    # an account entity named as the person it is (identity/): same directory as AI chat, no Graylog call
+    try:
+        _tag_people(db, server.name, findings)
+    except Exception as e:
+        log.warning("Person tags not added", error=str(e))
+    return findings, held
+
+
+async def notify_changes(settings, db, server_name: str, findings: list[dict], changes: list[dict], now: datetime,
+                         window_minutes: int) -> int:
+    """Sends the notification of this run; returns how many incidents it names."""
+    cfg = settings.security
+    to_notify, sev_by_id = [], {}
+    for f, ch in zip(findings, changes):
+        if notify_decision(ch, cfg.notify_min_severity, now, cfg.renotify_hours):
+            inc = db.get_security_incident(ch["id"]) or {}
+            to_notify.append({**f, "id": ch["id"], "change": ch["change"], "severity": ch["severity"],
+                              "answered": bool(ch.get("answered")),
+                              "is_new": bool(inc.get("is_new")) and ch["change"] == "new"})
+            sev_by_id[ch["id"]] = ch["severity"]
+    if to_notify:
+        try:
+            from glogarch.notify.sender import notify_security_incidents
+            await notify_security_incidents(to_notify, server_name, window_minutes)
+            db.mark_security_notified(list(sev_by_id), sev_by_id, now)
+        except Exception as e:  # the incidents are recorded either way
+            log.warning("Security notification failed", error=str(e))
+    return len(to_notify)
+
+
+async def renew_blocks(settings, db, changes: list[dict]) -> None:
+    """An address whose automatic block ended and that attacks again (blocking.auto_renew). Never fatal."""
+    if not settings.security.block_enabled or settings.security.block_auto == "off":
+        return
+    try:
+        from glogarch.security.blocking import auto_renew
+        auto_renew(settings, db, [c["id"] for c in changes])
+    except Exception as e:
+        log.warning("Automatic blocks not renewed", error=str(e)[:200])
 
 
 async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
@@ -226,71 +368,14 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
         findings += usage_findings(db, server.name, res.usage, now, int(cfg.window_minutes),
                                    fm=FieldMap.from_config(cfg.field_map), global_exclude=cfg.exclude_query, nets=nets)
         record_usage(db, server.name, res.usage, now, int(cfg.window_minutes))
-    suppressed = 0
-    try:
-        findings, hits, pending = split_suppressions(findings, server.name, db.list_suppressions(), now)
-        if pending:
-            # conditional suppressions (1.41): one count per finding of what is left without the
-            # known-benign events; a failed count keeps the finding as it was
-            async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
-                findings, more, n = await apply_conditions(
-                    make_fetch(client), findings, pending, t_from.replace(tzinfo=timezone.utc),
-                    now.replace(tzinfo=timezone.utc), _min_count_for(cfg, rules), res.errors)
-            res.queries += n
-            for rid, k in more.items():
-                hits[rid] = hits.get(rid, 0) + k
-        db.record_suppression_hits(hits, now)
-        suppressed = sum(hits.values())
-    except Exception as e:   # a broken suppression list must not stop the analysis
-        log.warning("Suppressions not applied", error=str(e))
-    if findings:
-        # who reported it, which site, which paths (security/context.py): a few
-        # top-value aggregations, stored with the incident, never fatal
-        try:
-            from glogarch.security.sigma_library import graylog_fields
-            async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
-                known = db.current_security_keys(server.name, now, cfg.reopen_hours)
-                res.queries += await add_context(
-                    make_fetch(client), findings, FieldMap.from_config(cfg.field_map),
-                    t_from.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc), res.errors,
-                    known=known)
-                # an IDS alert from the site's own public address: who inside is behind the NAT (inside.py)
-                res.queries += await add_inside(
-                    make_group_fetch(client), findings, FieldMap.from_config(cfg.field_map),
-                    own_networks(settings), nets, t_from.replace(tzinfo=timezone.utc),
-                    now.replace(tzinfo=timezone.utc), res.errors, known=known,
-                    known_fields=lambda: graylog_fields(server, settings.rate_limit))
-        except Exception as e:
-            log.warning("Incident context not collected", error=str(e))
-        # the jt-ipam record of each address (host, device, owner, switch port...): never fatal
-        try:
-            from glogarch.integrations import ipam
-            await ipam.enrich(settings, findings, nets)
-        except Exception as e:
-            log.warning("jt-ipam enrichment failed", error=str(e))
-        # an account entity named as the person it is (identity/): same directory as AI chat, no Graylog call
-        try:
-            _tag_people(db, server.name, findings)
-        except Exception as e:
-            log.warning("Person tags not added", error=str(e))
+    findings, suppressed = await hold_known_benign(settings, db, server, findings, t_from, now, res, _min_count_for(cfg, rules))
+    findings, more = await enrich(settings, db, server, findings, t_from, now, nets, res)
+    suppressed += more
     changes = db.apply_security_findings(
         server.name, findings, now, reopen_hours=cfg.reopen_hours,
         new_days=cfg.new_days, learning=learning)
-
-    to_notify, sev_by_id = [], {}
-    for f, ch in zip(findings, changes):
-        if notify_decision(ch, cfg.notify_min_severity, now, cfg.renotify_hours):
-            inc = db.get_security_incident(ch["id"]) or {}
-            to_notify.append({**f, "id": ch["id"], "change": ch["change"], "severity": ch["severity"],
-                              "is_new": bool(inc.get("is_new")) and ch["change"] == "new"})
-            sev_by_id[ch["id"]] = ch["severity"]
-    if to_notify:
-        try:
-            from glogarch.notify.sender import notify_security_incidents
-            await notify_security_incidents(to_notify, server.name, int(cfg.window_minutes))
-            db.mark_security_notified(list(sev_by_id), sev_by_id, now)
-        except Exception as e:  # the incidents are recorded either way
-            log.warning("Security notification failed", error=str(e))
+    notified = await notify_changes(settings, db, server.name, findings, changes, now, int(cfg.window_minutes))
+    await renew_blocks(settings, db, changes)
 
     probes_failed = sum(1 for c in res.coverage if c.error)
     status = "ok" if not probes_failed else ("error" if probes_failed == len(res.coverage) else "partial")
@@ -311,14 +396,14 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
     except Exception as e:      # the trend misses a day; the analysis itself is complete
         log.warning("The risk scores of today could not be recorded", error=str(e))
     log.info("Security analysis finished", server=server.name, source=source, status=status,
-             queries=res.queries, findings=len(findings), suppressed=suppressed, notified=len(to_notify))
+             queries=res.queries, findings=len(findings), suppressed=suppressed, notified=notified)
     extra = {}
     if ai_inline:
         extra["ai_analysed"] = await _auto_ai_analysis(settings, db, changes)
     else:
         extra["_changes"] = changes          # the caller runs the AI after answering
     return {**summary, "status": status, "queries": res.queries, "findings": len(findings),
-            "notified": len(to_notify), "suppressed": suppressed, "errors": res.errors, **extra}
+            "notified": notified, "suppressed": suppressed, "errors": res.errors, **extra}
 
 
 def new_source_findings(db: ArchiveDB, server: str, pairs: list[tuple[str, str, int]], now: datetime,
@@ -369,12 +454,16 @@ async def _auto_ai_analysis(settings: Settings, db: ArchiveDB, changes: list[dic
     # this runs inside the detection schedule: investigations share most of one interval, so the next run starts on time
     deadline = time.monotonic() + max(120.0, float(cfg.interval_minutes) * 60 * 0.6)
     for inc_id in auto_candidates(changes, cfg.ai_auto_min_severity, cfg.ai_auto_max_per_run):
+        while not AI_LOCK.acquire(blocking=False):
+            await asyncio.sleep(1)
         try:
             row = await analyze_incident(settings, db, inc_id, lang=settings.notify.language,
                                          trigger="auto", username="scheduler", deadline=deadline)
         except Exception as e:
             log.warning("Automatic incident AI analysis failed", incident=inc_id, error=str(e))
             continue
+        finally:
+            AI_LOCK.release()
         db.audit("security_ai_analysis", f"incident={inc_id} trigger=auto verdict={row.get('verdict')} "
                                          f"error={(row.get('error') or '')[:120]}", "scheduler", "")
         if row.get("error"):
