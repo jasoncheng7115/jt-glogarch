@@ -68,6 +68,8 @@ _BREAKDOWN = {
     "ids_alert_passed": ("source_ip", "destination_ip", "destination_port", "alert_severity", "source"),
     "waf_scanner": ("uri", "vhost", "http_response_code", "user_agent", "alert_signature"),
     "ai_service_probe": ("uri", "vhost", "http_response_code", "user_agent", "source"),
+    "decoy_path": ("uri", "vhost", "http_response_code", "user_agent", "source"),
+    "decoy_used": ("source_ip", "user_name", "source", "event_action", "event_outcome", "destination_port"),
     "multi_attack": ("source", "vhost", "uri", "http_response_code", "alert_signature", "user_name"),
     "log_prompt_injection": ("source_ip", "client_ip", "user_name", "uri", "user_agent"),
     "source_silent": (),   # the point is that there are no events; history and the sample say when it stopped
@@ -83,11 +85,19 @@ _BREAKDOWN = {
     "mass_file_access": ("event_action", "source", "source_ip", "file_path"),
     "dns_volume": ("vendor_dns_query", "event_action", "source"),
     "outbound_volume": ("destination_ip", "destination_port", "event_action", "source"),
+    "beaconing": ("destination_ip", "destination_port", "event_action", "source"),
     "wazuh_alert": ("rule_description", "rule_mitre_id", "data_srcip", "data_dstuser"),
 }
 
 # What a detection measured, for detections whose metrics do not explain themselves.
 _EXPLAIN = {
+    "decoy_path": ("The client asked for a path that exists only as a decoy: no page links to it and no program of this site "
+                   "uses it. A search engine that reads every address, or the site's own check of its web server, are the "
+                   "ordinary explanations; otherwise somebody is trying out paths."),
+    "decoy_used": ("The entity is a decoy this site set up: an account, an address, a file or a text that nobody has a "
+                   "reason to use. metrics.decoy names which of the four. Ordinary explanations are few: a backup or "
+                   "antivirus program reading every file, a vulnerability scan or an inventory program trying every address, "
+                   "an administrator testing the decoy. Name who touched it and from where."),
     "multi_attack": ("One external address was seen in several kinds of attack within a day. metrics.kinds: web = many "
                      "paths asked for, ai = requests for the addresses AI servers answer on, ids = IDS alerts, login = failed "
                      "logins, access = a successful login; metrics.detectors names the detections. Doing several of these is "
@@ -132,7 +142,9 @@ _EXPLAIN = {
                          "port, a weaker match. Same destination and period, not proof of the same "
                          "connection: say so. Judge the program and the destination, and name the host to check."),
     "account_new_source": ("The account logged in successfully from metrics.new_sources, sources it had not used "
-                           "in the previous 30 days."),
+                           "in the previous 30 days. metrics.usual_networks, when present: the networks of these "
+                           "addresses, each used by this account from another address at least a week earlier (a phone "
+                           "or a home line changes its address); without it at least one network is new to the account."),
     "account_off_hours": ("The account logged in successfully at a time it had not used before: metrics.off_hours = the "
                           "window (server local time), metrics.usual_hours = the hours it was active on its "
                           "metrics.active_days active days of the last five weeks; metrics.weekend_logins = 0 means it "
@@ -163,6 +175,11 @@ _EXPLAIN = {
     "outbound_volume": ("The host sent metrics.out_now MB per hour to external addresses; the usual amount at this time of "
                         "day is metrics.out_usual MB. metrics.destinations = where most of it went. An off-site backup or "
                         "a large upload looks the same."),
+    "beaconing": ("The host connected to metrics.destinations about every metrics.every_s seconds (metrics.regular_pct % of "
+                  "the intervals were that long); the site had no regular contact with that network before. Malware "
+                  "that waits for orders does this, and so do update checks, monitoring agents and cloud clients "
+                  "installed a short time ago. metrics.listed = which of them are on a threat list. Say what the "
+                  "destination belongs to and what on the host could do it."),
     "wazuh_alert": ("The Wazuh agent on this host raised metrics.count alerts that Wazuh itself rated level 12 or higher, "
                     "from metrics.card_rule_id different rules. The rule descriptions say what Wazuh saw; judge them, not "
                     "the level alone: some rules are rated high by default and match ordinary administration."),
@@ -511,10 +528,10 @@ OUTCOME_WAIT = 60       # seconds; a Graylog that does not answer must not hold 
 
 
 async def _with_outcome(settings, db, inc: dict) -> dict:
-    """An incident of a run before 1.66 has no outcome: read it now, so that the model judges on
-    what the records say. Without it the analysis goes on as before."""
+    """An incident whose outcome was read for a part of its time only, or never: read it now, so that the
+    model judges on what the records say. Without it the analysis goes on as before."""
     from glogarch.security import campaign, outcome
-    if inc.get("detector") not in outcome.DETECTORS or (inc.get("metrics") or {}).get("outcome"):
+    if not outcome.unread(inc):
         return inc
     try:
         if (await asyncio.wait_for(campaign.check_outcomes(settings, db, [inc]), OUTCOME_WAIT))["checked"]:

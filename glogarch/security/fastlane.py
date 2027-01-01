@@ -37,7 +37,7 @@ from glogarch.utils.logging import get_logger
 log = get_logger("security.fastlane")
 
 QUICK_DETECTORS = ("auth_bruteforce", "auth_spray", "auth_multi_host", "auth_success_after_fail",
-                   "ids_alert_passed", "waf_scanner", "ai_service_probe", "multi_attack")
+                   "ids_alert_passed", "waf_scanner", "ai_service_probe", "decoy_path", "decoy_used", "multi_attack")
 MIN_MINUTES, MAX_MINUTES = 2, 30
 MIN_WINDOW = 15             # minutes: records arrive late
 AI_KEEP_HOURS = 6           # an analysis that could not start within this is dropped
@@ -147,7 +147,7 @@ async def _find(settings, db, server, t_from: datetime, now: datetime):
             settings=only_quick(cfg.detectors), global_exclude=cfg.exclude_query, sigma_rules=[],
             fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map, internal_nets=nets,
             fetch_groups=make_group_fetch(client), critical_sources=[], fetch_sums=make_sum_fetch(client),
-            service_accounts=cfg.service_accounts)
+            service_accounts=cfg.service_accounts, decoys=cfg.decoys)
     findings = [asdict(f) for f in res.findings if f.detector in QUICK_DETECTORS]
     findings, _ = await R.hold_known_benign(settings, db, server, findings, t_from, now, res,
                                             R._min_count_for(cfg, []), quick=True)

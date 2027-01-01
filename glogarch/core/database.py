@@ -9,6 +9,7 @@ log = get_logger(__name__)
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import time
@@ -205,7 +206,8 @@ CREATE TABLE IF NOT EXISTS sec_incidents (
     notified_at       TEXT,
     notified_severity TEXT,
     status_by         TEXT,
-    status_at         TEXT
+    status_at         TEXT,
+    close_reason      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sec_inc_key ON sec_incidents (server, detector, entity, status);
 CREATE INDEX IF NOT EXISTS idx_sec_inc_seen ON sec_incidents (last_seen);
@@ -234,6 +236,18 @@ CREATE TABLE IF NOT EXISTS sec_runs (
     note        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sec_runs ON sec_runs (server, id);
+
+-- two-step sign-in (1.69): one row per account that turned it on (web/two_step.py)
+CREATE TABLE IF NOT EXISTS two_step (
+    account TEXT PRIMARY KEY,               -- the Graylog user name or localadmin, lower case
+    secret TEXT NOT NULL,
+    last_step INTEGER NOT NULL DEFAULT 0,   -- the newest code used; it and older ones are refused
+    recovery TEXT NOT NULL DEFAULT '[]',    -- hashes of the recovery codes that are left
+    fails INTEGER NOT NULL DEFAULT 0,       -- wrong codes in a row
+    wait_until REAL NOT NULL DEFAULT 0,     -- epoch seconds
+    created_at TEXT NOT NULL,
+    used_at TEXT
+);
 
 -- The quick checks (added 1.67, security/fastlane.py). Apart from sec_runs on purpose: the next full run, the
 -- coverage and the failing alert are worked out from sec_runs, and a quick check covers a few detections only.
@@ -926,6 +940,8 @@ def _str_to_dt(s: str | None) -> datetime | None:
     return dt
 
 
+# an archive may end this far ahead of the clock (a chunk is closed at its full hour) and still be "now"
+FUTURE_SLACK = timedelta(hours=1)
 AI_MAX_PINNED = 5   # pinned AI conversations per user
 
 
@@ -961,6 +977,7 @@ class ArchiveDB:
         self.db_path = str(db_path)
         self._conn: sqlite3.Connection | None = None
         self._lock = threading.Lock()
+        self._two_step_since: dict[str, str] | None = None
 
     def connect(self) -> None:
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -971,6 +988,21 @@ class ArchiveDB:
         self._conn.execute("PRAGMA busy_timeout=30000")
         self._conn.executescript(SCHEMA_SQL)
         self._migrate(self._conn)
+        self._close_to_others()
+
+    def _close_to_others(self) -> None:
+        """The file holds conversations, incidents and the secrets of two-step sign-in; earlier installations
+        left it readable by every account of the host. The group keeps what it has."""
+        for p in (self.db_path, self.db_path + "-wal", self.db_path + "-shm"):
+            if not os.path.exists(p):       # ":memory:", or no journal yet
+                continue
+            try:
+                mode = os.stat(p).st_mode & 0o777
+                if mode & 0o007:
+                    os.chmod(p, mode & 0o770)
+            except OSError as e:
+                log.warning("Other accounts of this host can read the database; its mode could not be changed",
+                            file=p, error=str(e))
 
     def _rollback_safely(self) -> None:
         """Rollback any dangling transaction. Safe to call unconditionally.
@@ -1063,6 +1095,13 @@ class ArchiveDB:
                 conn.execute("ALTER TABLE sec_sigma_rules ADD COLUMN last_ms INTEGER")
         except Exception as e:
             log.warning("Schema migration failed (sec_sigma_rules.mode)", error=str(e))
+        # why an incident was closed (1.68, security/settle.py); '' = a person closed it, or it is not closed
+        try:
+            have = {row[1] for row in conn.execute("PRAGMA table_info(sec_incidents)").fetchall()}
+            if have and "close_reason" not in have:
+                conn.execute("ALTER TABLE sec_incidents ADD COLUMN close_reason TEXT NOT NULL DEFAULT ''")
+        except Exception as e:
+            log.warning("Schema migration failed (sec_incidents.close_reason)", error=str(e))
         # note (1.48): what a converted query does differently from its rule; '' = nothing (as before)
         for tbl in ("sec_sigma_rules", "sec_sigma_library"):
             try:
@@ -1240,6 +1279,9 @@ class ArchiveDB:
         if "message_count" in kwargs:
             sets.append("message_count = ?")
             vals.append(kwargs["message_count"])
+        if "original_size_bytes" in kwargs:
+            sets.append("original_size_bytes = ?")
+            vals.append(kwargs["original_size_bytes"])
         if status == ArchiveStatus.DELETED:
             sets.append("deleted_at = ?")
             vals.append(_dt_to_str(datetime.utcnow()))
@@ -1341,9 +1383,11 @@ class ArchiveDB:
         sql = (
             "SELECT 1 FROM archives "
             "WHERE server_name = ? AND status = 'completed' "
-            "AND time_from <= ? AND time_to >= ?"
+            "AND time_from <= ? AND time_to >= ? "
+            "AND (overflow_ms IS NULL OR overflow_ms <> ?)"
         )
-        params: list = [server_name, _dt_to_str(time_from), _dt_to_str(time_to)]
+        params: list = [server_name, _dt_to_str(time_from), _dt_to_str(time_to),
+                        self.SHORT_ARCHIVE]
         if exclude_stream_id_prefix:
             sql += " AND stream_id NOT LIKE ?"
             params.append(f"{exclude_stream_id_prefix}%")
@@ -1506,6 +1550,37 @@ class ArchiveDB:
             params.extend([int(limit), int(offset or 0)])
         rows = self.conn.execute(query, params).fetchall()
         return [self._row_to_archive(r) for r in rows]
+
+    def known_archive_paths(self) -> set[str]:
+        """Files with a row in any state except deleted, of every server."""
+        return {r[0] for r in self.conn.execute("SELECT file_path FROM archives WHERE status != 'deleted'")}
+
+    def completed_archive_at(self, file_path: str) -> dict | None:
+        """The completed archive row stored at this path, if there is one."""
+        row = self.conn.execute(
+            "SELECT id, time_from, time_to, message_count, file_size_bytes, "
+            "original_size_bytes FROM archives "
+            "WHERE file_path = ? AND status = 'completed'", (str(file_path),)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["time_from"], d["time_to"] = _str_to_dt(d["time_from"]), _str_to_dt(d["time_to"])
+        return d
+
+    # In `overflow_ms`: the whole range of this row is known to be short. The
+    # archive stays listed and restorable, it just does not count as covering
+    # its time, so the next OpenSearch-direct run reads it again and replaces it.
+    SHORT_ARCHIVE = '["*"]'
+
+    def mark_archive_short(self, archive_id: int) -> None:
+        with self._lock:
+            try:
+                self.conn.execute("UPDATE archives SET overflow_ms = ? WHERE id = ?",
+                                  (self.SHORT_ARCHIVE, archive_id))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
 
     def overflow_holes(
         self,
@@ -1675,7 +1750,7 @@ class ArchiveDB:
         spans: list[tuple[datetime, datetime]] = list(self._merge_span_rows(plain))
         for a, b, o in holed:
             fa, fb = _str_to_dt(a), _str_to_dt(b)
-            if not fa or not fb or fb <= fa:
+            if not fa or not fb or fb <= fa or o == self.SHORT_ARCHIVE:
                 continue
             cuts = sorted(t for t in (_parse_ms_ts(x) for x in _load_json_list(o)) if t)
             cur = fa
@@ -1862,16 +1937,28 @@ class ArchiveDB:
                 COALESCE(SUM(original_size_bytes), 0) as total_original_bytes,
                 COALESCE(SUM(message_count), 0) as total_messages,
                 MIN(time_from) as earliest,
-                MAX(time_to) as latest
-               FROM archives WHERE status = 'completed'"""
+                MAX(CASE WHEN time_to <= ?1 THEN time_to END) as latest,
+                COALESCE(SUM(time_to > ?1), 0) as future
+               FROM archives WHERE status = 'completed'""", (self._not_future(),)
         ).fetchone()
         return dict(row) if row else {}
 
+    @staticmethod
+    def _not_future() -> str:
+        """The latest end an archive can have when its records carry a plausible time.
+
+        A device with a wrong clock or year sends records dated months ahead, and an OpenSearch
+        export archives them under that time. Such an archive is kept, but it says nothing about
+        how far archiving has come: taken as "the newest", it hides that archiving is behind and
+        makes the disk look far roomier than it is."""
+        return _dt_to_str(datetime.now(timezone.utc) + FUTURE_SLACK)
+
     def latest_archived_to(self, server_name: str) -> str | None:
-        """End of the newest completed archive of one server (naive UTC text), None when none."""
+        """End of the newest completed archive of one server (naive UTC text), None when none.
+        Archives dated in the future do not count (see _not_future)."""
         row = self.conn.execute(
-            "SELECT MAX(time_to) FROM archives WHERE status = 'completed' AND server_name = ?",
-            (server_name,),
+            "SELECT MAX(time_to) FROM archives WHERE status = 'completed' AND server_name = ? AND time_to <= ?",
+            (server_name, self._not_future()),
         ).fetchone()
         return row[0] if row and row[0] else None
 
@@ -1882,6 +1969,9 @@ class ArchiveDB:
         archive stretches it (.36 had one archive on 01-01 and nothing again
         until 02-11). So count the days that hold an archive and list the
         days in between that hold none.
+
+        Days after today (records whose sender had a wrong clock or year) are
+        counted apart: with them in the span, every day until then reads as missing.
         """
         w = "status = 'completed'"
         # time_to is exclusive: a 23:00-00:00 hour belongs to the day it starts.
@@ -1902,10 +1992,14 @@ class ArchiveDB:
             while d <= end:
                 days.add(d.isoformat())
                 d += timedelta(days=1)
+        today = datetime.now().date().isoformat()
+        ahead = {x for x in days if x > today}
+        days -= ahead
+        future = {"future_days": len(ahead), "future_last": max(ahead, default=None)}
         if not days:
             return {"days": 0, "first_day": None, "last_day": None,
                     "span_days": 0, "missing_days": 0, "missing_ranges": [],
-                    "missing_ranges_total": 0}
+                    "missing_ranges_total": 0, **future}
         first, last = min(days), max(days)
         d, end = datetime.fromisoformat(first).date(), datetime.fromisoformat(last).date()
         span = (end - d).days + 1
@@ -1926,6 +2020,7 @@ class ArchiveDB:
             "missing_days": span - len(days),
             "missing_ranges": ranges[:max_ranges],
             "missing_ranges_total": len(ranges),
+            **future,
         }
 
     # --- Jobs ---
@@ -2308,7 +2403,7 @@ class ArchiveDB:
         level only rises."""
         import json as _json
         from glogarch.security.logins import kept_severity
-        from glogarch.security.outcome import turned, worse
+        from glogarch.security.outcome import merge_run, turned
         now_s = _dt_to_str(now)
         reopen_s = _dt_to_str(now - timedelta(hours=reopen_hours))
         new_s = _dt_to_str(now - timedelta(days=new_days))
@@ -2336,9 +2431,15 @@ class ArchiveDB:
                             if change == "ongoing" and cnt <= int(row["last_count"] or 0):
                                 met = {**old, **{k: met[k] for k in ("context", "outcome") if met.get(k)}}
                                 query, last = row["query"], int(row["last_count"] or 0)
+                        if old.get("new_sources") and met.get("new_sources"):
+                            # every source of the incident, not only the last run's (1.68)
+                            met = {**met, "new_sources": list(dict.fromkeys([*met["new_sources"], *old["new_sources"]]))[:20]}
+                            nets = met.pop("usual_networks", None)
+                            if nets and old.get("usual_networks"):
+                                met["usual_networks"] = sorted({*nets, *old["usual_networks"]})
                         answered = turned(old.get("outcome"), met.get("outcome"))
                         if old.get("outcome") or met.get("outcome"):
-                            met = {**met, "outcome": worse(old.get("outcome"), met.get("outcome"))}
+                            met = {**met, "outcome": merge_run(old.get("outcome"), met.get("outcome"))}
                         if met.get("login_kind") or old.get("login_level"):
                             met = {**met, "login_level": sev}
                         self.conn.execute(
@@ -2399,7 +2500,7 @@ class ArchiveDB:
         with self._lock:
             try:
                 cur = self.conn.execute(
-                    "UPDATE sec_incidents SET status = ?, status_by = ?, status_at = ? WHERE id = ?",
+                    "UPDATE sec_incidents SET status = ?, status_by = ?, status_at = ?, close_reason = '' WHERE id = ?",
                     (status, username, _dt_to_str(datetime.utcnow()), incident_id))
                 self.conn.commit()
                 return cur.rowcount > 0
@@ -2407,16 +2508,78 @@ class ArchiveDB:
                 self._rollback_safely()
                 raise
 
+    MAX_OPEN_READ = 20000
+
+    def open_security_incidents(self, server: str | None = None) -> list[dict]:
+        """Every incident that is not closed, the oldest first: for what has to see all of them
+        (security/settle.py, security/campaign.py), which a list of the newest does not."""
+        rows = self.conn.execute(
+            "SELECT * FROM sec_incidents WHERE status IN ('open', 'acknowledged') AND (? = '' OR server = ?) "
+            "ORDER BY last_seen, id LIMIT ?", (server or "", server or "", self.MAX_OPEN_READ)).fetchall()
+        return [{**dict(r), "metrics": self._metrics(r["metrics"])} for r in rows]
+
+    def settle_incidents(self, items: list[tuple[int, str, str]], username: str, now: datetime) -> list[int]:
+        """Closes (id, reason, last_seen as it was judged) in one transaction. One that was seen again or
+        that somebody changed in the meantime is left as it is. Returns the ids closed."""
+        at, done = _dt_to_str(now), []
+        with self._lock:
+            try:
+                for iid, reason, last_seen in items:
+                    cur = self.conn.execute(
+                        "UPDATE sec_incidents SET status = 'closed', status_by = ?, status_at = ?, close_reason = ? "
+                        "WHERE id = ? AND status = 'open' AND last_seen = ?", (username, at, reason, iid, last_seen))
+                    if cur.rowcount:
+                        done.append(iid)
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+        return done
+
+    def settled_batches(self, limit: int = 5) -> list[dict]:
+        """The last times incidents were closed together (security/settle.py): at, by, how many still are."""
+        return [dict(r) for r in self.conn.execute(
+            "SELECT status_at AS at, status_by AS by, COUNT(*) AS count FROM sec_incidents "
+            "WHERE status = 'closed' AND close_reason != '' GROUP BY status_at, status_by "
+            "ORDER BY status_at DESC LIMIT ?", (int(limit),))]
+
+    def unsettle_batch(self, at: str, username: str) -> int:
+        """Opens what one settling closed, in that person's name: it is not closed by itself again."""
+        with self._lock:
+            try:
+                n = self.conn.execute(
+                    "UPDATE sec_incidents SET status = 'open', status_by = ?, status_at = ?, close_reason = '' "
+                    "WHERE status = 'closed' AND close_reason != '' AND status_at = ?",
+                    (username, _dt_to_str(datetime.utcnow()), at)).rowcount
+                self.conn.commit()
+                return n
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def settled_counts(self, since: datetime) -> dict[str, int]:
+        """{who: how many} closed by security/settle.py since then; "auto" = by itself."""
+        return {str(r[0] or ""): r[1] for r in self.conn.execute(
+            "SELECT status_by, COUNT(*) FROM sec_incidents WHERE status = 'closed' AND close_reason != '' "
+            "AND status_at >= ? GROUP BY status_by", (_dt_to_str(since),))}
+
+    def sending_since(self, server: str, field: str, since: datetime) -> set[str]:
+        """The hosts (or other keys of the message volume) counted with messages since then."""
+        return {str(r[0]) for r in self.conn.execute(
+            "SELECT DISTINCT key FROM sec_volumes WHERE server = ? AND field = ? AND hour >= ? AND rate > 0",
+            (server, field, _dt_to_str(since)))}
+
     def set_security_outcome(self, incident_id: int, outcome: dict) -> bool:
-        """metrics.outcome found after the run (security/campaign.py); the worst one is kept."""
-        from glogarch.security.outcome import worse
+        """metrics.outcome found after the run (security/campaign.py); the worst one is kept, with the
+        time this look-up covered."""
+        from glogarch.security.outcome import merge_lookup
         with self._lock:
             try:
                 row = self.conn.execute("SELECT metrics FROM sec_incidents WHERE id = ?", (incident_id,)).fetchone()
                 if not row:
                     return False
                 m = self._metrics(row["metrics"])
-                m["outcome"] = worse(m.get("outcome"), outcome)
+                m["outcome"] = merge_lookup(m.get("outcome"), outcome)
                 self.conn.execute("UPDATE sec_incidents SET metrics = ? WHERE id = ?", (json.dumps(m), incident_id))
                 self.conn.commit()
                 return True
@@ -2431,10 +2594,14 @@ class ArchiveDB:
                                 order: str = "desc", ai: str = "") -> tuple[list[dict], int]:
         """`q`: text in the entity, the detection or a Sigma rule's title (case-insensitive for
         ASCII, % and _ literal); `since`: last seen at or after this stored timestamp;
+        `status` "auto": closed by itself (security/settle.py);
         `ai`: the AI's newest verdict, or "none" = not analysed yet;
         `sort`: a key of INCIDENT_SORT (else last seen), so the whole list is sorted before paging."""
         import json as _json
         where, args = [], []
+        if status == "auto":
+            status = "closed"
+            where.append("status_by = 'auto' AND close_reason != ''")
         for col, val in (("server", server), ("status", status), ("severity", severity),
                          ("detector", detector)):
             if val:
@@ -2601,6 +2768,9 @@ class ArchiveDB:
                                   (_dt_to_str(now - timedelta(days=7)),))
                 self.conn.execute("DELETE FROM sec_pairs WHERE last_seen < ?",
                                   (_dt_to_str(now - timedelta(days=seen_days)),))
+                # networks the site contacts (1.71): many, and known for 30 days only (beacon.MEMORY_DAYS)
+                self.conn.execute("DELETE FROM sec_baseline_pairs WHERE kind = 'contact' AND a <> '' AND last_seen < ?",
+                                  (_dt_to_str(datetime.utcnow() - timedelta(days=31)),))
                 self.conn.execute("DELETE FROM sec_baseline_pairs WHERE last_seen < ?",
                                   (_dt_to_str(now - timedelta(days=seen_days)),))
                 self.conn.execute("DELETE FROM sec_account_days WHERE day < ?",
@@ -2639,6 +2809,11 @@ class ArchiveDB:
                 if r[0] not in first or r[2] < first[r[0]]:
                     first[r[0]] = r[2]
         return known, first
+
+    def account_sources(self, server: str, account: str) -> list[tuple[str, str, str]]:
+        """(source, first_seen, last_seen) of every successful login of one account."""
+        return [tuple(r) for r in self.conn.execute(
+            "SELECT source, first_seen, last_seen FROM sec_pairs WHERE server = ? AND account = ?", (server, account))]
 
     def record_pairs(self, server: str, pairs: list[tuple[str, str]], when: datetime) -> None:
         now = _dt_to_str(when)
@@ -4571,7 +4746,7 @@ class ArchiveDB:
 
     # one line per tool call of an AI answer, and what people search for: in the audit log only
     AUDIT_NOT_LOGGED = frozenset({"ai_tool_call", "search_started"})
-    AUDIT_WARN = frozenset({"login_failed", "login_limited", "archive_deleted"})
+    AUDIT_WARN = frozenset({"login_failed", "login_limited", "login_code_paused", "two_step_reset", "archive_deleted"})
 
     def audit(self, action: str, detail: str = "", username: str = "", ip_address: str = "") -> None:
         """Record an audit log entry, and write the same entry to the system log."""
@@ -4587,6 +4762,85 @@ class ArchiveDB:
                     (_dt_to_str(datetime.utcnow()), username, action, (sanitize(detail) or "")[:500], ip_address),
                 )
                 self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    # --- two-step sign-in (1.69, web/two_step.py) ---
+
+    def two_step(self, account: str) -> dict | None:
+        r = self.conn.execute("SELECT * FROM two_step WHERE account = ?", (account,)).fetchone()
+        if (r["created_at"] if r else None) != self.two_step_since().get(account):
+            self._two_step_since = None     # changed by the command line, another process
+        return dict(r) if r else None
+
+    def two_step_since(self) -> dict[str, str]:
+        """{account: when it was turned on}. From memory, because every request asks (authz.second_step_done).
+        What the command line turns off is noticed when that account signs in: every sign-in reads two_step()."""
+        since = self._two_step_since        # once: another thread may forget it in between
+        if since is None:
+            since = self._two_step_since = {r["account"]: r["created_at"] for r in
+                                            self.conn.execute("SELECT account, created_at FROM two_step").fetchall()}
+        return since
+
+    def two_step_accounts(self) -> list[dict]:
+        """Every account with two-step sign-in, without the secret."""
+        return [{"account": r["account"], "created_at": r["created_at"], "used_at": r["used_at"],
+                 "recovery_left": len(json.loads(r["recovery"]))}
+                for r in self.conn.execute("SELECT * FROM two_step ORDER BY account").fetchall()]
+
+    def two_step_on(self, account: str, secret: str, last_step: int, recovery: list[str]) -> bool:
+        """False when the account has it already (two browsers setting it up at once)."""
+        now = _dt_to_str(datetime.utcnow())
+        with self._lock:
+            try:
+                c = self.conn.execute(
+                    "INSERT OR IGNORE INTO two_step (account, secret, last_step, recovery, created_at, used_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (account, secret, last_step, json.dumps(recovery), now, now))
+                self.conn.commit()
+                self._two_step_since = None
+                return c.rowcount == 1
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def two_step_off(self, account: str) -> bool:
+        with self._lock:
+            try:
+                c = self.conn.execute("DELETE FROM two_step WHERE account = ?", (account,))
+                self.conn.commit()
+                self._two_step_since = None
+                return c.rowcount == 1
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def two_step_recovery(self, account: str, recovery: list[str]) -> None:
+        with self._lock:
+            try:
+                self.conn.execute("UPDATE two_step SET recovery = ? WHERE account = ?", (json.dumps(recovery), account))
+                self.conn.commit()
+            except Exception:
+                self._rollback_safely()
+                raise
+
+    def two_step_use(self, account: str, decide):
+        """Reads the row, lets `decide(row)` say what changes, and writes that, all under the lock: many
+        requests sent at once cannot use one code twice or get past the count of wrong ones."""
+        with self._lock:
+            try:
+                row = self.two_step(account)
+                if row is None:
+                    return None
+                change, result = decide(row)
+                if change:
+                    if not change.get("fails"):
+                        change["used_at"] = _dt_to_str(datetime.utcnow())
+                    cols = [c for c in ("last_step", "recovery", "fails", "wait_until", "used_at") if c in change]
+                    self.conn.execute("UPDATE two_step SET " + ", ".join(f"{c} = ?" for c in cols)  # nosec B608 - fixed column names
+                                      + " WHERE account = ?", [change[c] for c in cols] + [account])
+                    self.conn.commit()
+                return result
             except Exception:
                 self._rollback_safely()
                 raise

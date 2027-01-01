@@ -251,7 +251,7 @@ async function aiInit() {
 async function aiLoadStatus() {
     const q = _ai.server ? `?server=${encodeURIComponent(_ai.server)}` : '';
     const d = await fetchJSON(`${API}/ai/status${q}`);
-    if (!d || d.error) { aiMsg(d && d.error, 'err'); return; }
+    if (!d || d.error) { aiMsg(d && d.error, 'err'); stopWaiting(['ai-status'], unreadText(d)); return; }
     _ai.status = d;
     _ai.server = d.server;
     const sb = document.getElementById('ai-settings-btn');

@@ -166,7 +166,9 @@ def list_archive_ids(
 
 @router.get("/archives/timeline")
 def get_archive_timeline(request: Request):
-    """Get archive distribution by day for timeline visualization."""
+    """Archives per day for the timeline. Days ahead of the clock (records whose sender had a wrong
+    clock or year) are left out: one of them would squeeze the real days into a corner. /api/status
+    `archive_days.future_days` counts them and the dashboard says so."""
     db = _db(request)
     rows = db.conn.execute(
         """SELECT date(time_from) as day,
@@ -174,7 +176,7 @@ def get_archive_timeline(request: Request):
                   COALESCE(SUM(message_count), 0) as messages,
                   COALESCE(SUM(file_size_bytes), 0) as bytes
            FROM archives
-           WHERE status = 'completed'
+           WHERE status = 'completed' AND date(time_from) <= date('now')
            GROUP BY date(time_from)
            ORDER BY day"""
     ).fetchall()
@@ -1064,14 +1066,12 @@ def trigger_verify(request: Request, server: str | None = None):
     db = _db(request)
     verifier = Verifier(settings.export, db, integrity=settings.integrity)
     result = verifier.verify_all(server=server)
-    _audit(request, "verify_run",
-           f"server={server or 'all'} checked={result.total_checked} "
-           f"valid={result.valid} corrupted={len(result.corrupted)} "
-           f"tampered={len(result.tampered)} missing={len(result.missing_files)}")
+    _audit(request, "verify_run", result.audit_text(server))
     return {
         "total_checked": result.total_checked,
         "valid": result.valid,
         "corrupted": result.corrupted,
+        "tampered": result.tampered,
         "missing_files": result.missing_files,
         "orphan_files": result.orphan_files,
     }
@@ -1667,6 +1667,11 @@ def get_health(request: Request):
     except Exception as e:
         log.warning("Health check could not inspect the scheduler", error=str(e))
 
+    # Named, but not "unhealthy": archiving does not depend on it
+    audit_error = getattr(getattr(request.app.state, "audit_listener", None), "bind_error", "")
+    if audit_error:
+        issues.append(f"audit: not listening on UDP {settings.op_audit.listen_port}: {audit_error}")
+
     healthy = db_ok and disk_ok and sched_ok
 
     try:
@@ -1701,15 +1706,11 @@ def get_status(request: Request):
     storage_stats = storage.get_storage_stats()
 
     # Projected remaining archive retention: compressed footprint per month of
-    # LOG (from the archives' own span) × free disk → months of headroom left.
-    from glogarch.core.retention_estimate import estimate_archive_retention
+    # LOG (from the archived days) × free disk → months of headroom left.
+    from glogarch.core.retention_estimate import archive_retention
     avail_bytes = int((storage_stats.get("available_mb") or 0) * 1024 * 1024)
-    retention_estimate = estimate_archive_retention(
-        total_compressed_bytes=stats.get("total_bytes") or 0,
-        earliest=stats.get("earliest"),
-        latest=stats.get("latest"),
-        available_bytes=avail_bytes,
-    )
+    archive_days = db.get_archive_day_coverage()
+    retention_estimate = archive_retention(db, avail_bytes, stats, archive_days["days"])
 
     # Sparkline data: daily aggregates for last 30 days
     sparkline = _get_sparkline_data(db)
@@ -1727,7 +1728,7 @@ def get_status(request: Request):
         "archive_stats": stats,
         "storage_stats": storage_stats,
         "retention_estimate": retention_estimate,
-        "archive_days": db.get_archive_day_coverage(),
+        "archive_days": archive_days,
         "health": db.dashboard_health(),
         "disk_alert_months": settings.retention.disk_alert_months,
         "sparkline": sparkline,
@@ -1768,19 +1769,15 @@ async def get_archive_alerts(request: Request):
     archived. Reads Graylog only (index sets + ranges); every part is advisory."""
     import asyncio as _asyncio
     from glogarch.core import archive_alerts as AA
-    from glogarch.core.retention_estimate import estimate_archive_retention
+    from glogarch.core.retention_estimate import archive_retention
     from glogarch.graylog.maintenance import is_graylog_internal_prefix
     settings = _settings(request)
     db = _db(request)
 
     def _local():
         storage_stats = ArchiveStorage(settings.export).get_storage_stats()
-        stats = db.get_archive_stats()
         free_mb = float(storage_stats.get("available_mb") or 0)
-        est = estimate_archive_retention(
-            total_compressed_bytes=stats.get("total_bytes") or 0,
-            earliest=stats.get("earliest"), latest=stats.get("latest"),
-            available_bytes=int(free_mb * 1024 * 1024))
+        est = archive_retention(db, int(free_mb * 1024 * 1024))
         latest = {s.name: db.latest_archived_to(s.name) for s in settings.servers}
         return free_mb, est, latest
 
@@ -1824,7 +1821,7 @@ def get_sizing(request: Request):
     found by scanning /proc. Sized against the archive corpus (big corpora mean
     big imports, the peak-memory event)."""
     from glogarch.core.sizing import recommend_spec
-    from glogarch.core.retention_estimate import estimate_archive_retention
+    from glogarch.core.retention_estimate import archive_retention
     db = _db(request)
     settings = _settings(request)
     stats = {}
@@ -1842,8 +1839,7 @@ def get_sizing(request: Request):
         sstats = ArchiveStorage(settings.export).get_storage_stats()
         free_bytes = int((sstats.get("available_mb") or 0) * 1024 * 1024)
         used_bytes = int(stats.get("total_bytes") or 0)
-        est = estimate_archive_retention(
-            used_bytes, stats.get("earliest"), stats.get("latest"), free_bytes)
+        est = archive_retention(db, free_bytes, stats)
         if est.get("available"):
             bytes_per_month = est.get("bytes_per_month")
     except Exception as e:
@@ -2440,7 +2436,7 @@ async def toggle_audit(request: Request):
             listener.config.enabled = True
             import asyncio
             asyncio.ensure_future(listener.start())
-        elif not new_val and listener.transport:
+        elif not new_val:                       # also when it is still trying to get its port
             listener.config.enabled = False
             await listener.stop()
 
@@ -3047,6 +3043,12 @@ def delete_config_server(request: Request, name: str):
             {"error": f"Server '{name}' is still used by {', '.join(refs)}. Point them at "
                       f"another server first, or they would run against a different one.",
              "code": "server_in_use", "references": refs}, status_code=409)
+    if len(settings.servers) == 1 and not settings.web.localadmin_password_hash:
+        # everybody signs in with a Graylog account: without a server nobody could, and the setup wizard
+        # would open to whoever asks for it first
+        return JSONResponse(
+            {"error": "This is the last Graylog server and no local admin password is set, so nobody could "
+                      "sign in without it. Set the local admin password first.", "code": "last_server"}, status_code=409)
     settings.servers = [s for s in settings.servers if s.name != name]
     if settings.default_server == name:
         settings.default_server = settings.servers[0].name if settings.servers else ""
@@ -3765,14 +3767,13 @@ async def setup_admin_password(request: Request):
     """First-run ONLY: set the localadmin password and open an authenticated
     session so the rest of the wizard can use the normal /api/config/* endpoints.
 
-    Gated on the pre-auth setup session (`session.setup_mode`), granted only by
-    GET /setup on a still-unconfigured box — so on a configured box (no
-    setup_mode obtainable) this returns 403. The local admin password is the
-    LAST wizard step, so by the time it runs a Graylog server already exists;
-    gating on _is_unconfigured (servers empty) would wrongly reject it, hence the
-    setup_mode gate. On success we authenticate the session AND clear setup_mode,
-    closing the pre-auth window."""
-    if not request.session.get("setup_mode"):
+    Gated on authz.setup_open: granted only by GET /setup on a box without a server
+    and without an admin password. The local admin password is the LAST wizard step,
+    so by the time it runs a Graylog server already exists; gating on
+    _is_unconfigured (servers empty) would wrongly reject it. Setting the password
+    ends that right, for every browser that had it."""
+    from glogarch.web.authz import close_setup, mark_authenticated, setup_open
+    if not setup_open(request.session, _settings(request)):
         return JSONResponse({"error": "Setup already completed"}, status_code=403)
     body = await request.json()
     pw = body.get("password", "") or ""
@@ -3781,16 +3782,17 @@ async def setup_admin_password(request: Request):
     settings = _settings(request)
     from glogarch.web.passwords import hash_password
     h = await asyncio.to_thread(hash_password, pw)
+    if not setup_open(request.session, settings):       # another browser was faster
+        return JSONResponse({"error": "Setup already completed"}, status_code=403)
     settings.web.localadmin_password_hash = h
     from glogarch.core.config_writer import update_config
     update_config(_config_path(request),
                   lambda cfg: cfg.setdefault("web", {}).update({"localadmin_password_hash": h}))
     # Password set (the wizard's last input) → authenticate as the local admin
     # and close the pre-auth setup window.
-    from glogarch.web.authz import mark_authenticated
+    close_setup(request.session)
     mark_authenticated(request.session, "localadmin")
     request.session["emergency_mode"] = True
-    request.session.pop("setup_mode", None)
     _audit(request, "setup_admin_password", "First-run admin password set")
     return {"status": "ok"}
 

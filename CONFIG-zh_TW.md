@@ -140,9 +140,9 @@ export:
   暫停期間峰值 × `health_resume_drain_ratio`（0.7 → 從峰值退 ≥ 30%）以下。也就是必須真的
   降下來，不是只停止上升。
 - **放棄**：高負載持續 `health_max_pause_min`（30 分鐘）未降，這次執行就在這裡結束，而且只停一次，
-  不會一個區段、一個 index 地重來。已封存的每個小時都保留，正在寫的那一小時會丟棄，下次從那裡接續。
+  不會一個區段、一個 index 地重來。已歸檔的每個小時都保留，正在寫的那一小時會丟棄，下次從那裡接續。
   排程執行會在 `health_stop_retry_min`（60 分鐘）後**再試一次**（1 分鐘後就重試只會碰到同樣的負載），
-  還是不行就留給下一次排程。不論哪種情況都只發一則通知，作業紀錄會寫明停止前已封存多少筆。
+  還是不行就留給下一次排程。不論哪種情況都只發一則通知，作業紀錄會寫明停止前已歸檔多少筆。
 - **斷路器**：`connection_failure_limit`（10）次連續連線失敗即中止，不再對死掉的伺服器猛打。
 - **fail-safe**：讀不到 Graylog（正是它可能出狀況的當下）視為有壓力並暫停，**不會**把
   「讀不到」當成健康。
@@ -421,6 +421,8 @@ security:
   fast_enabled: false         # v1.67.0：兩次分析之間進行快速檢查，只執行「正在發生的攻擊」相關偵測
   fast_minutes: 5             # 2 到 30；必須小於 interval_minutes，否則不會執行快速檢查
   reopen_hours: 24            # 沉寂這麼久就視為事件結束；之後再出現會開新事件
+  settle_auto: false          # v1.68.0：每次分析後自動關閉已結束的事件（保留原因，可以復原）
+  settle_days: 7              # 3 到 90：沉寂幾天才算結束，手動清單也依此判斷
   new_days: 90                # 偵測項目 N 天內沒看過這個來源，就標示「首次出現」
   notify_min_severity: high   # high｜medium｜low｜off
   renotify_hours: 24          # 持續中的事件，隔 N 小時再提醒一次
@@ -450,6 +452,10 @@ security:
       enabled: false                 #   每個帳號先學習 7 天）
     new_destination:                 # v1.52.0，預設關閉（只看資產清單中列為關鍵或高的位址；
       enabled: false                 #   每個位址先學習 7 天）
+    beaconing:                       # v1.71.0，預設關閉（需要含有來源與目的位址的防火牆記錄；先學習 7 天；
+      enabled: false                 #   每次分析多 1 個查詢，另有最多 20 個讀取時間的查詢）
+      min_count: 12                  # 一次分析中間隔固定的連線次數，至少 8
+      exclude: "destination_port:123"  # 預設值：校時服務
     multi_attack:                    # v1.66.0，預設啟用：同一個外部位址在 24 小時內用了兩種以上的手法；
       enabled: true                  #   讀取既有事件，不另外查詢
     ai_service_probe:                # v1.66.0，預設關閉（自己有 AI 服務的站台會看到自己的用戶端）
@@ -472,6 +478,10 @@ security:
   block_readers: []           # 可讀取名單的防火牆；空白代表知道網址的都可讀取
   use_wazuh_vulns: false      # v1.59.0：從 Wazuh 記錄保存每台主機未修補的弱點，並提高其風險排名
   own_addresses: []           # v1.39.0：自家公網位址與網段（最多 10,000 筆）
+  decoys: {}                  # v1.71.0：誘餌，只為了被碰到而存在的名稱，每一種最多 20 個：
+                              #   {account: [adm_backup2], address: [10.20.30.250], path: [/old-admin],
+                              #   file: [finance/payroll_all.xlsx], text: [JT-DECOY-7Q4X2M9K]}
+                              #   沒有輸入時，偵測項目 decoy_path 與 decoy_used 不會查詢 Graylog。
   service_accounts: []        # v1.58.0：給程式使用的帳號（"svc_*"，* 代表任意文字），
                               #   service_interactive 只看這裡列出的帳號
   field_map: {}               # v1.35.0：內建偵測讀取的資料在本站的哪個欄位（設定 → 欄位對應）；
@@ -740,6 +750,9 @@ sudo chown -R jt-glogarch:jt-glogarch /data/graylog-archives
 sudo -u jt-glogarch glogarch db-rebuild
 ```
 
+沒有紀錄的檔案會補上紀錄。先前標為遺失或損毀的歸檔，只要複製回來的檔案與登記的雜湊值相符，就會恢復可用（摘要中的
+`restored`）。
+
 ---
 
 ## restore_drill — 還原演練（v1.65，預設關閉）
@@ -778,6 +791,7 @@ web:
   ssl_keyfile: /opt/jt-glogarch/certs/server.key
   localadmin_password_hash: ""          # 緊急登入密碼（加鹽的 scrypt 雜湊）
   allowed_graylog_roles: [Admin]        # 可登入的 Graylog 角色（1.18.2 起）
+  two_step_required: false              # v1.69.0：所有帳號都必須使用兩步驟登入
 ```
 
 ### 誰可以登入
@@ -819,6 +833,32 @@ glogarch hash-password
 **登入帳密：** 帳號 `localadmin`，密碼為你設定的緊急密碼。
 
 `localadmin` 不論 Graylog 是否連得上都能登入（1.12.10 起），也不受上面的角色檢查限制。Graylog 連不上時，登入頁面會顯示橘色警告，提示改用它。
+
+### 兩步驟登入
+
+1.69.0 起，帳號可以在輸入密碼後再要求第二個步驟：驗證器 App 顯示的六位數驗證碼（TOTP）。由各帳號自行啟用，
+點選側邊欄下方的帳號名稱即可。管理者可以在 **系統設定 → 兩步驟登入** 要求所有帳號使用；尚未啟用的帳號會在下次登入時設定，
+已登入的工作階段不受影響，直到結束為止。工作階段在登入後 8 小時結束；啟用兩步驟登入時，該帳號的其他工作階段也會結束。
+
+要求所有帳號使用之前，請先為自己的帳號啟用，頁面也會檢查這一點。只有在頁面無法開啟時，才需要直接修改設定檔的
+`two_step_required`。
+
+手機遺失時，請以備用碼登入，或請管理者按下該帳號旁的 **停用**。如果沒有任何管理者能登入，請在主機上執行：
+
+```bash
+sudo -u jt-glogarch glogarch two-step                  # 列出已啟用的帳號
+sudo -u jt-glogarch glogarch two-step --off 帳號       # 停用其中一個帳號
+```
+
+注意事項：
+
+- 主機與手機的時間差不能超過約 30 秒，主機請使用 NTP 校時。
+- 帳號以 Graylog 的使用者名稱辨識，不分大小寫，所有 Graylog 伺服器共用。以該帳號的 API token 登入網頁時，同樣需要驗證碼。
+  Graylog 上如果也有名為 `localadmin` 的使用者，會顯示為 `graylog:localadmin`。
+- 要求所有帳號使用後，尚未設定的帳號只憑密碼就能進行設定。請通知使用者儘快登入，系統設定會列出已啟用的帳號。
+- 只保護本系統的網頁。登入 Graylog 本身、Graylog 的 API token，以及 jt-glogarch 的 `/mcp` 位址都不會要求驗證碼。
+- 知道密碼但沒有驗證碼的人，可以用錯誤的驗證碼讓該帳號必須等待。稽核記錄會以警告顯示，這時請變更密碼。等待期間仍可使用備用碼登入。
+- 金鑰存放在 jt-glogarch 的資料庫。1.70.0 起，服務會移除主機上其他帳號讀取資料庫的權限，備份檔也只有擁有者可以讀取。資料庫的複本請以相同的標準保管。如果改用全新的資料庫，所有帳號都會回到未啟用。
 
 ---
 

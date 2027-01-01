@@ -77,3 +77,35 @@ body.auth.auth-top { align-items:flex-start; padding:40px 16px; box-sizing:borde
 /* The name sits on the axis of the logo and the line under it; no version on the sign-in and
    setup pages, the sidebar shows it after sign-in. */
 .login-header h1, .setup-header h1 { display:inline-block; }
+
+/* --- Two-step sign-in --- */
+.ts-card { box-sizing:border-box; max-width:100%; }
+.ts-card.ts-wide { width:520px; }
+.ts-p { margin:0 0 14px; font-size:0.9em; line-height:1.55; }
+.ts-p.text-muted { margin:14px 0 0; font-size:0.84em; }
+.ts-p code { white-space:nowrap; }
+.ts-ok { display:flex; align-items:center; gap:8px; color:var(--success); font-size:1em; }
+.ts-ok svg { display:block; }
+.ts-code { font-variant-numeric:tabular-nums; letter-spacing:0.12em; }
+.ts-steps { margin:0; padding-left:20px; font-size:0.9em; line-height:1.55; }
+.ts-steps li + li { margin-top:16px; }
+/* dark on white in both themes: some apps do not read a light code on a dark ground */
+.ts-qr { width:200px; margin:12px auto; padding:8px; border-radius:8px; background:#fff; border:1px solid var(--border); }
+.ts-qr svg { display:block; width:100%; height:auto; }
+.ts-secret code { display:block; margin-top:6px; padding:8px 10px; border-radius:6px; background:var(--input-bg); border:1px solid var(--border); overflow-wrap:anywhere; user-select:all; }
+.ts-line { display:flex; gap:10px; margin-top:10px; }
+.login-card .ts-line .ts-code { flex:1 1 0; min-width:0; }
+:root .login-card .ts-line button[type="submit"] { width:auto; margin-top:0; padding:0 18px; flex:none; white-space:nowrap; }
+.ts-codes { list-style:none; display:grid; grid-template-columns:1fr 1fr; gap:8px 20px; margin:0 0 18px; padding:14px 18px; border:1px solid var(--border); border-radius:8px; background:var(--input-bg); }
+.ts-codes li { text-align:center; }
+.ts-codes code { font-size:1.02em; background:none; padding:0; }
+.ts-btns { display:flex; gap:10px; }
+.login-card .ts-btns > * { flex:1 1 0; width:auto; min-height:40px; margin-top:0; padding:0 12px; box-sizing:border-box; justify-content:center; align-items:center; display:inline-flex; gap:6px; text-decoration:none; white-space:nowrap; font-size:0.92em; }
+.ts-facts { display:grid; grid-template-columns:auto 1fr; gap:8px 18px; margin:0 0 20px; font-size:0.92em; }
+.ts-facts dt { color:var(--text-muted); }
+.ts-facts dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.ts-facts dd.ts-low { color:var(--warning); font-weight:600; }
+.ts-back { flex:1 1 100%; display:inline-flex; align-items:center; justify-content:center; gap:6px; color:var(--accent-text, var(--accent)); font-size:0.88em; text-decoration:none; }
+.ts-back:hover { text-decoration:underline; }
+.ts-back svg { width:15px; height:15px; }
+@media (max-width:480px) { .login-card.ts-card { padding:28px 20px; } }

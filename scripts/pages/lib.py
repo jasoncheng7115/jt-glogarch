@@ -183,12 +183,34 @@ CARET = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-widt
          '<path d="M6 9l6 6 6-6"/></svg>')
 
 
+# Sponsorship: the payment page is in Chinese only, so these show in Traditional Chinese only (.zh-only, style.css)
+SPONSOR = "https://p.ecpay.com.tw/4CADF26"
+HEART = ('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.8-9.2C.6 8.4 2.3 4.5 6 4.5c2.5 0 4.6 1.5 6 3.6 '
+         '1.4-2.1 3.5-3.6 6-3.6 3.7 0 5.4 3.9 3.8 7.3C19.5 16.4 12 21 12 21z"/></svg>')
+
+
+def sponsor_btn(where):
+    """`where`: nav (top bar, wide screens) or hero (beside the page's buttons, when the bar has no room)."""
+    return f'<a class="btn zh-only sp-{where}" lang="zh-TW" href="{SPONSOR}" target="_blank" rel="noopener">{HEART}贊助</a>'
+
+
+def sponsor():
+    return f'''<section id="sponsor" class="zh-only alt" lang="zh-TW"><div class="wrap">
+  <h2>贊助</h2>
+  <p>這個專案由 Jason Cheng 開發與維護。如果對你有幫助，歡迎贊助，讓專案能持續更新與修補安全問題。</p>
+  <a class="btn sp" href="{SPONSOR}" target="_blank" rel="noopener">{HEART}贊助這個專案</a>
+  <p class="sp-note">支援信用卡、Apple Pay、ATM 虛擬帳號（新台幣）。贊助是自願支持，不包含技術支援或其他服務。</p>
+</div></section>
+'''
+
+
 def header(nav_html, home_link=False):
     home = (f'<a class="home-top" id="home-top" href="index.html">← {tk("nav_home")}</a>' if home_link else "")
     return f'''<header class="top"><div class="wrap">
   <a class="brand" id="home-brand" href="index.html"><img src="favicon.svg" alt="">jt-glogarch</a>
   {home}
   <nav class="links">{nav_html}</nav>
+  {sponsor_btn("nav")}
   <a class="gh-btn" href="{GH}" target="_blank" rel="noopener" aria-label="GitHub">{GH_ICON}<span>GitHub</span></a>
   <div class="lang">
     <button type="button" class="lang-btn" id="lang-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu" aria-label="Language">
@@ -220,7 +242,7 @@ def dialogs():
 
 
 def footer():
-    return f'''<footer><div class="wrap">
+    return sponsor() + f'''<footer><div class="wrap">
   jt-glogarch · AGPL-3.0-or-later · <a href="{GH}">GitHub</a> · <a href="{GH}/blob/main/CHANGELOG.md" class="cl-link">{tk("changelog")}</a> · Jason Tools Co., Ltd.
   <p class="disc">{tk("disc")}</p>
 </div></footer>

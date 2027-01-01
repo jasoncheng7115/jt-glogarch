@@ -17,7 +17,7 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from glogarch.core.retention_estimate import estimate_archive_retention
+from glogarch.core.retention_estimate import archive_retention
 from glogarch.utils.logging import get_logger
 
 log = get_logger("archive_status")
@@ -83,6 +83,12 @@ def _iso(d: datetime | None) -> str | None:
     return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if d else None
 
 
+def started(spans, now: datetime) -> list[tuple[datetime, datetime]]:
+    """The spans that do not lie in the future. An archive of records dated ahead (wrong clock or
+    year at the sender) would turn all the time until then into one big hole."""
+    return [(a, b) for a, b in spans if a and a <= now]
+
+
 def coverage_gaps(spans, min_seconds: int = GAP_MIN_SECONDS) -> list[tuple[datetime, datetime]]:
     """Holes between archived spans, oldest first. `spans` = (from, to) pairs in
     any order; overlapping and touching spans merge. Only holes of at least
@@ -115,7 +121,7 @@ class GapWatch:
         for r in db.conn.execute("SELECT server_name, time_from, time_to FROM archives "
                                  "WHERE status = 'completed' AND time_to >= ?", (since.strftime("%Y-%m-%d"),)):
             spans.setdefault(r[0] or "", []).append((_ts(r[1]), _ts(r[2])))
-        found = {name: coverage_gaps(s) for name, s in spans.items()}
+        found = {name: coverage_gaps(started(s, now)) for name, s in spans.items()}
         known, self._known = self._known, found
         if known is None:
             log.info("Archive coverage", days=self.days, servers=len(found), gaps=sum(map(len, found.values())))
@@ -173,19 +179,21 @@ def archive_status(db, settings, now: datetime | None = None, gap_list_max: int 
 
     servers = []
     for r in c.execute(
-            """SELECT server_name, COUNT(*) AS archives, MIN(time_from) AS earliest, MAX(time_to) AS latest,
+            """SELECT server_name, COUNT(*) AS archives, MIN(time_from) AS earliest,
                       COALESCE(SUM(message_count), 0) AS records, COALESCE(SUM(file_size_bytes), 0) AS bytes,
                       COALESCE(SUM(original_size_bytes), 0) AS original_bytes
                FROM archives WHERE status = 'completed' GROUP BY server_name ORDER BY server_name"""):
         name = r["server_name"]
         spans = [(_ts(a), _ts(b)) for a, b in c.execute(
             "SELECT time_from, time_to FROM archives WHERE status = 'completed' AND server_name IS ?", (name,))]
-        gaps = coverage_gaps(spans)
-        latest = _ts(r["latest"])
+        gaps = coverage_gaps(started(spans, now))
+        latest = _ts(db.latest_archived_to(name))
+        ahead = sum(1 for a, _ in spans if a and a > now)
         servers.append({
             "server": name, "archives": r["archives"], "earliest": _iso(_ts(r["earliest"])), "latest": _iso(latest),
             "hours_since_latest": round((now - latest).total_seconds() / 3600, 1) if latest else None,
             "records": r["records"], "bytes": r["bytes"], "original_bytes": r["original_bytes"],
+            **({"archives_dated_in_the_future": ahead} if ahead else {}),
             "gaps_total": len(gaps),
             "gap_hours_total": round(sum((b - a).total_seconds() for a, b in gaps) / 3600, 1),
             # newest first: the recent ones are the ones that still matter
@@ -240,10 +248,7 @@ def archive_status(db, settings, now: datetime | None = None, gap_list_max: int 
     if str(base) and base.exists():
         try:
             u = shutil.disk_usage(base)
-            tot = c.execute("""SELECT COALESCE(SUM(file_size_bytes), 0), MIN(time_from), MAX(time_to)
-                               FROM archives WHERE status = 'completed'""").fetchone()
-            est = estimate_archive_retention(total_compressed_bytes=tot[0], earliest=tot[1], latest=tot[2],
-                                             available_bytes=u.free)
+            est = archive_retention(db, u.free)
             disk = {"path": str(base), "free_bytes": u.free, "total_bytes": u.total,
                     "months_left_at_current_rate": round(est["remaining_months"], 1) if est.get("available") else None,
                     "alert_below_months": getattr(getattr(settings, "retention", None), "disk_alert_months", None)}

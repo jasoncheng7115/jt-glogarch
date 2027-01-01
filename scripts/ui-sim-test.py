@@ -41,6 +41,92 @@ async def _until(pg, fn, timeout=15000):
     return False
 
 
+def _totp(secret):
+    """The code an authenticator app shows now (RFC 6238), without the product's own code."""
+    import base64
+    import hashlib
+    import hmac
+    import time
+    d = hmac.new(base64.b32decode(secret), int(time.time() // 30).to_bytes(8, "big"), hashlib.sha1).digest()
+    at = d[-1] & 15
+    return f"{(int.from_bytes(d[at:at + 4], 'big') & 0x7fffffff) % 1_000_000:06d}"
+
+
+async def _two_step(b):
+    """Two-step sign-in, with real clicks: turn it on, sign in with it, turn it off. Last, in its own browser
+    session; it leaves the account as it was (`glogarch two-step --off ACCOUNT` if it stops half way)."""
+    pg = await (await b.new_context(ignore_https_errors=True)).new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+
+    async def go(at):
+        async with pg.expect_navigation(wait_until="load"):
+            await pg.click(at)
+
+    async def sign_in():
+        await pg.goto(f"{BASE}/login", wait_until="load")
+        await pg.fill("[name=username]", USER)
+        await pg.fill("[name=password]", PW)
+        await go("button[type=submit]")
+
+    await sign_in()
+    if pg.url.startswith(f"{BASE}/login/"):
+        check("two-step sign-in: the account is free for the test", False, "it is already on, or required")
+        return
+    await go("a.sidebar-username")
+    await pg.wait_for_selector("#ts-secret")
+    secret = (await pg.inner_text("#ts-secret")).replace(" ", "")
+    qr = await pg.evaluate("document.querySelector('.ts-qr svg').getBoundingClientRect().width")
+    level = await pg.evaluate("(() => { const [a, c] = [...document.querySelectorAll('.ts-line input:not([type=hidden]), .ts-line button')].map(e => e.getBoundingClientRect()); return Math.abs(a.top - c.top) + Math.abs(a.bottom - c.bottom); })()")
+    check("two-step sign-in: the name in the sidebar opens the set-up page with a QR code", qr > 100 and level < 1.5, f"{qr:.0f} px, {level}")
+    await pg.fill("[name=code]", "000000")
+    await go("button[type=submit]")
+    check("two-step sign-in: a wrong code is refused and the key stays", await pg.is_visible(".login-error")
+          and (await pg.inner_text("#ts-secret")).replace(" ", "") == secret)
+    await pg.fill("[name=code]", _totp(secret))
+    await go("button[type=submit]")
+    codes = await pg.locator("#ts-codes code").all_inner_texts()
+    check("two-step sign-in: on, with ten recovery codes", len(set(codes)) == 10)
+    if not codes:
+        return
+    await go("#ts-next")
+    await go(".ts-back")
+    await go(".logout-btn")
+    await sign_in()
+    on_code = pg.url == f"{BASE}/login/code"
+    shut = await pg.evaluate("fetch('/api/archives').then(r => r.status)")
+    await pg.goto(f"{BASE}/settings", wait_until="load")
+    check("two-step sign-in: the password alone opens nothing", on_code and shut == 401 and "/login" in pg.url, f"{shut} {pg.url}")
+    await sign_in()
+    await pg.fill("[name=code]", codes[0])
+    await go("button[type=submit]")
+    check("two-step sign-in: a recovery code signs in", pg.url == f"{BASE}/", pg.url)
+    await pg.goto(f"{BASE}/settings", wait_until="load")
+    await pg.wait_for_selector("#settings-two-step table")
+    row = await pg.inner_text("#settings-two-step table tbody")
+    check("two-step sign-in: Settings lists the account and the codes left", USER in row and "9" in row.split(), row)
+    await go("#settings-two-step a[href='/two-step']")
+    await pg.fill("[name=code]", codes[1])
+    await pg.press("[name=code]", "Enter")
+    await pg.wait_for_timeout(600)
+    check("two-step sign-in: Enter does not choose between new codes and turning it off",
+          await pg.input_value("[name=code]") == codes[1] and not await pg.is_visible(".login-error"), pg.url)
+    await go("button[value=off]")
+    check("two-step sign-in: off again", await pg.is_visible("#ts-secret"))
+    check("no JS errors in two-step sign-in", not errs, "; ".join(errs)[:200])
+
+
+async def _tab(pg, which, row="#sec-tabs"):
+    """A real click on a tab, through the "More" menu when it is behind it (1.68)."""
+    at = f"{row} .arch-tab[data-arg={which}]"
+    if await pg.evaluate("s => document.querySelector(s).classList.contains('tab-over')", at):
+        k = await pg.evaluate("s => [...document.querySelector(s).parentElement.querySelectorAll('.tab-over')].indexOf(document.querySelector(s))", at)
+        await pg.click(f"{row} .tab-more")
+        await pg.click(f"#tab-menu button >> nth={k}")
+    else:
+        await pg.click(at)
+
+
 def check(name, ok, detail=""):
     print(f"  {'PASS' if ok else 'FAIL'}: {name}" + (f" — {detail}" if detail else ""))
     if not ok:
@@ -92,6 +178,41 @@ async def main():
             await pg.wait_for_timeout(600)
             check(f"page {path}", len(errs) == n0 and len(body.strip()) > 50,
                   "; ".join(errs[n0:][:2]) or f"{len(body)} chars")
+
+        # 1a) the data cannot be read (every request answers 500): a page must say so. "No records"
+        # and an endless "Loading" are both wrong, and a settings form that was never filled
+        # must not be saved: its missing tick boxes would be stored as "off".
+        posts, n0 = [], len(errs)
+
+        async def _broken(route):
+            if route.request.method != "GET":
+                posts.append(route.request.url)
+            await route.fulfill(status=500, content_type="application/json", body='{"error": "ZZ-TEST-ERR"}')
+
+        await pg.route("**/api/**", _broken)
+        for path in PAGES + ["/security", "/ai-chat", "/alerting", "/packs", "/cluster-ops"]:
+            await pg.goto(f"{BASE}{path}")
+            await pg.wait_for_timeout(1500)
+            waiting = await pg.evaluate("""() => [...document.querySelectorAll('.spinner-text')]
+                .filter(e => e.offsetParent).map(e => (e.closest('[id]') || {}).id)""")
+            said = await pg.evaluate("document.body.innerText.includes('ZZ-TEST-ERR')")
+            check(f"unreadable data: {path} says so and does not wait for ever", said and not waiting,
+                  f"said={said} waiting={waiting}")
+            if path == "/notify-settings":
+                await pg.click("[data-act=saveNotifySettings]")
+            if path == "/settings":
+                for act in ("saveOpenSearchConfig", "saveImportDefaults", "saveIpamConfig", "saveMispConfig",
+                            "saveWebSearchConfig", "saveCveLookupConfig", "savePrivacyConfig"):
+                    await pg.evaluate("a => document.querySelector(`[data-act=${a}]`).click()", act)
+            await pg.wait_for_timeout(200)
+        saved = [u for u in posts if u.split("?")[0].rstrip("/").endswith(
+            ("/notify/config", "/config/opensearch", "/config/import-defaults", "/ipam/config", "/misp/config",
+             "/web-search/config", "/cve-lookup/config", "/privacy/config"))]
+        check("unreadable data: a settings form that was not read is not saved", not saved, str(saved))
+        hard = [e for e in errs[n0:] if "Failed to load resource" not in e and "500" not in e]
+        check("unreadable data: no JS errors", not hard, "; ".join(hard[:3]))
+        del errs[n0:]
+        await pg.unroute("**/api/**", _broken)
 
         # 1b) notification channels: the Zulip card (v1.17.0). Read-only - nothing
         # is saved. Only the API key is masked; URL, bot email, stream and topic
@@ -430,6 +551,15 @@ async def main():
               "ja" in form["opts"] and form["value"] == "ja", str(form))
         check("report title placeholder follows the UI language",
               form["ph"] == "セキュリティ週報", str(form.get("ph")))
+        # the ISO 27001 records: off for a new report, a click shows the days, and both are in what is saved
+        ev0 = await pg.evaluate("() => [_gatherReport().config.include_evidence, !!document.getElementById('rp-evidence-days').offsetParent]")
+        await pg.locator("#rp-evidence").scroll_into_view_if_needed()
+        await pg.locator("label:has(#rp-evidence)").click()
+        shown = await pg.evaluate("() => !!document.getElementById('rp-evidence-days').offsetParent")
+        await pg.fill("#rp-evidence-days", "500")
+        ev1 = await pg.evaluate("() => { const c = _gatherReport().config; return [c.include_evidence, c.evidence_days]; }")
+        check("report form: the ISO 27001 records are off until chosen, and the days stay within 7 to 366",
+              ev0 == [False, False] and shown and ev1 == [True, 366], f"{ev0} {shown} {ev1}")
         check("no JS errors while opening the report form in Japanese", len(errs) == n2,
               "; ".join(errs[n2:])[:200])
         # fields side by side stay level in every state of the form (one, two or three of them shown)
@@ -927,7 +1057,7 @@ async def main():
         # run against a site's own Graylog. The rule is deleted at the end.
         n11 = len(errs)
         await pg.goto(f"{BASE}/security", wait_until="networkidle")
-        await pg.click('#sec-tabs .arch-tab[data-arg=corr]')
+        await _tab(pg, 'corr')
         await pg.click('[data-act=corrDescribe]')          # 1.54: no draft is asked for, the site may have no LLM
         check("correlation: the description panel opens", await _until(pg, "() => !!document.getElementById('cd-go')"))
         await pg.click('.cd-ex .al-chip >> nth=1')
@@ -1000,7 +1130,7 @@ async def main():
               await _until(pg, "() => (document.querySelector('#sec-entity-content .ent-head code') || {}).textContent === 'ui-sim-nobody'"
                                " && document.querySelector('#sec-entity-content').innerText.includes(t('ent_nothing').replace('{n}', 90))"))
         await pg.click('#sec-entity-content [data-act=entClose]')
-        await pg.click('#sec-tabs .arch-tab[data-arg=risk]')
+        await _tab(pg, 'risk')
         await _until(pg, "() => !!document.querySelector('#sec-r-tbody tr')")
         if await pg.locator('#sec-r-tbody [data-act=entOpen]').count():
             await pg.click('#sec-r-tbody [data-act=entOpen] >> nth=0')
@@ -1016,12 +1146,13 @@ async def main():
         check("daily briefing: the preview shows the text",
               await _until(pg, "() => (document.querySelector('#sec-br-preview:not(.hidden)') || {textContent: ''}).textContent.length > 60"))
         # own public addresses: a pasted column, counted while typing, thousands of rows; nothing is saved
-        own_sent, svc_sent, vul_sent, fast_sent = [], [], [], []
+        own_sent, svc_sent, vul_sent, fast_sent, dk_sent, dk_asked, dk_ai_sent = [], [], [], [], [], [], []
 
         async def _own(route):
             if route.request.method == "POST":
                 own_sent.append(route.request.post_data_json["own_addresses"])
                 svc_sent.append(route.request.post_data_json["service_accounts"])
+                dk_sent.append(route.request.post_data_json["decoys"])
                 vul_sent.append(route.request.post_data_json["use_wazuh_vulns"])
                 fast_sent.append((route.request.post_data_json["fast_enabled"], route.request.post_data_json["fast_minutes"]))
                 await route.fulfill(json={"status": "saved", "registered": False})
@@ -1039,20 +1170,71 @@ async def main():
         lots = await pg.inner_text('#sec-s-own-n')
         await pg.fill('#sec-s-svc', "svc_*\n\nBackup User, sqlagent ")
         new_rows = await pg.evaluate("""() => ['service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume',
-            'outbound_volume', 'wazuh_alert', 'multi_attack', 'ai_service_probe', 'log_prompt_injection'].filter(d => { const c = document.querySelector(`#sec-set-body [data-det="${d}"]`) ||
+            'outbound_volume', 'beaconing', 'wazuh_alert', 'multi_attack', 'ai_service_probe', 'log_prompt_injection',
+            'decoy_path', 'decoy_used'].filter(d => { const c = document.querySelector(`#sec-set-body [data-det="${d}"]`) ||
             document.querySelector(`[data-det="${d}"]`); return c && !/sec_(det|hint)_/.test(c.closest('tr').textContent); }).length""")
         vul_was = await pg.is_checked('#sec-s-vulns')
         await pg.click('#sec-s-vulns')
         fast_was = await pg.is_checked('#sec-s-fast')
         await pg.click('label:has(> #sec-s-fast) .tgl-track')
         await pg.fill('#sec-s-fast-min', '7')
+        # decoys (1.71): the names are checked before they are saved; the answer is made up
+        async def _dk(route):
+            dk_asked.append(route.request.post_data_json["decoys"])
+            await route.fulfill(json={"days": 30, "kinds": [
+                {"kind": "account", "records": 9, "error": "", "decoys": [{"name": "<b>adm_old</b>", "count": 0}, {"name": "backup", "count": 12345}]},
+                {"kind": "file", "records": 0, "error": "", "decoys": [{"name": "payroll.xlsx", "count": 0}]}]})
+        await pg.route("**/api/security/decoys/check", _dk)
+        for k in ("account", "address", "path", "file", "text"):
+            await pg.fill(f"#sec-s-dk-{k}", "")
+        await pg.fill("#sec-s-dk-account", "<b>adm_old</b>\r\n\n backup \n")
+        await pg.fill("#sec-s-dk-file", "payroll.xlsx")
+        await pg.click("#sec-dk-check")
+        await _until(pg, "() => document.querySelectorAll('#sec-dk-out tbody tr').length > 2")
+        said = await pg.inner_text("#sec-dk-out")
+        dk_want = {"account": ["<b>adm_old</b>", "backup"], "file": ["payroll.xlsx"]}
+        check("decoys: the check sends the names typed and says which one is in use",
+              dk_asked == [dk_want] and "<b>adm_old</b>" in said and "12,345" in said and not re.search(r"undefined|NaN|sec_dk_", said), f"{dk_asked} {said[:200]}")
+        await pg.unroute("**/api/security/decoys/check")
+        # names proposed by the LLM (1.71): made up here, no model is asked
+        dk_job = {"state": "none", "unavailable": ""}
+        async def _dkai(route):
+            if route.request.url.endswith("/cancel"):
+                dk_job.update(state="none")
+            elif route.request.method == "POST":
+                dk_ai_sent.append(route.request.post_data_json)
+                dk_job.update(state="running", step="ask", seconds=1234)
+            await route.fulfill(json=dict(dk_job))
+        await pg.route("**/api/security/decoys/draft**", _dkai)
+        await pg.evaluate("() => secPollDecoyDraft()")
+        await pg.click("#sec-dk-ai")
+        dk_run = await _until(pg, "() => document.querySelector('#sec-dk-prop [data-act=secStopDecoyDraft]') && document.getElementById('sec-dk-ai').disabled")
+        await pg.click("#sec-dk-prop [data-act=secStopDecoyDraft]")
+        dk_stop = await _until(pg, "() => !document.getElementById('sec-dk-prop').textContent.trim() && !document.getElementById('sec-dk-ai').disabled")
+        check("decoys: a proposal can be asked for and stopped", dk_run and dk_stop and [x.get("decoys") for x in dk_ai_sent] == [dk_want], f"{dk_run} {dk_stop} {dk_ai_sent}")
+        dk_job.update(state="done", result={"model": "<i>m</i>", "kinds": [
+            {"kind": "account", "arrives": True, "names": [{"name": "backup", "place": "x"}]},
+            {"kind": "file", "arrives": False, "names": []},
+            {"kind": "text", "arrives": True, "names": [{"name": "JT-<b>1</b>", "place": ""}, {"name": "JT-2", "place": "<img src=x onerror=window.__dk=1>"}]}]})
+        await pg.evaluate("() => secPollDecoyDraft()")
+        await _until(pg, "() => document.querySelectorAll('#sec-dk-prop tbody tr').length === 4")
+        await pg.click("#sec-dk-prop tbody tr:nth-child(3) [data-act=secAddDecoy]")
+        said = await pg.inner_text("#sec-dk-prop")
+        dk_left = await pg.evaluate("() => document.querySelectorAll('#sec-dk-prop [data-act=secAddDecoy]').length")
+        dk_html = await pg.evaluate("() => document.querySelectorAll('#sec-dk-prop img, #sec-dk-prop b, #sec-dk-prop i').length + (window.__dk || 0)")
+        dk_want["text"] = ["JT-<b>1</b>"]
+        check("decoys: a proposed name goes into the list with a click, one already there is marked, markup stays text",
+              dk_left == 1 and dk_html == 0 and "JT-<b>1</b>" in said and await pg.input_value("#sec-s-dk-text") == "JT-<b>1</b>"
+              and not re.search(r"undefined|NaN|sec_dk_", said), f"{dk_left} {dk_html} {said[:200]}")
+        await pg.unroute("**/api/security/decoys/draft**")
         await pg.click('#sec-set-save-btn')
         check("own addresses: a pasted list is counted once each and sent whole",
               await _until(pg, "() => !document.getElementById('sec-set-save-btn') || !document.getElementById('sec-set-save-btn').disabled")
               and few.endswith("4") and lots.endswith("10,000") and own_sent == [many], f"{few} / {lots} / {[len(x) for x in own_sent]}")
         check("service accounts: one name per line or comma, a space inside a name is kept",
               svc_sent == [["svc_*", "Backup User", "sqlagent"]], str(svc_sent))
-        check("settings: the usage, Wazuh and 1.66 detections are listed with a name and a hint", new_rows == 9, str(new_rows))
+        check("decoys: what was typed is sent when saving, an emptied kind is gone", dk_sent == [dk_want], str(dk_sent))
+        check("settings: the usage, Wazuh, 1.66 and 1.71 detections are listed with a name and a hint", new_rows == 12, str(new_rows))
         check("settings: the quick check is sent", [(a, int(b)) for a, b in fast_sent] == [(not fast_was, 7)], str(fast_sent))
         check("settings: the vulnerability switch is sent", vul_sent == [not vul_was], str(vul_sent))
         await pg.unroute("**/api/security/settings")
@@ -1082,7 +1264,7 @@ async def main():
         await pg.route("**/api/security/assets**", _assets)
         try:
             await pg.goto(f"{BASE}/security", wait_until="networkidle")
-            await pg.click('#sec-tabs .arch-tab[data-arg=risk]')
+            await _tab(pg, 'risk')
             await _until(pg, "() => !!document.querySelector('#sec-a-suggest:not(.hidden):not([hidden])')")
             said = await pg.evaluate("() => (document.querySelector('#sec-a-tbody') || {innerText: ''}).innerText")
             check("assets: a row says the device type and its agent",
@@ -1162,7 +1344,7 @@ async def main():
         # AI verdicts and the notes about the site (1.51); the note is removed again
         n13 = len(errs)
         await pg.goto(f"{BASE}/security", wait_until="networkidle")
-        await pg.click('#sec-tabs .arch-tab[data-arg=ai]')
+        await _tab(pg, 'ai')
         check("AI verdicts: the tab shows its numbers",
               await _until(pg, "() => document.querySelectorAll('#sai-quality .sai-kpi').length === 4"
                                " && !/undefined|NaN|null/.test(document.getElementById('sai-quality').innerText)"))
@@ -1244,7 +1426,7 @@ async def main():
                                           "unavailable": "", "enabled": False, "cron": "30 6 * * *"})
         await pg.route("**/api/security/hunts**", _hunts)
         await pg.goto(f"{BASE}/security", wait_until="networkidle")
-        await pg.click('#sec-tabs .arch-tab[data-arg=ai]')
+        await _tab(pg, 'ai')
         check("threat hunt: what to check is shown, its text escaped, unproven parts marked",
               await _until(pg, "() => (document.querySelector('.hunt-f') || {innerText: ''}).innerText.includes('<b>title</b>')"
                                " && document.querySelectorAll('.hunt-f .hunt-warn').length === 2"
@@ -1285,7 +1467,7 @@ async def main():
                 await route.fulfill(json={"suppressions": [], "days": [7, 30, 0],
                                           "rules": [{"detector": "corr:5", "title": "<b>rule</b>"}]})
         await pg.route("**/api/security/suppressions**", _supp)
-        await pg.click('#sec-tabs .arch-tab[data-arg=incidents]')
+        await _tab(pg, 'incidents')
         await pg.evaluate("supLoad()")
         await _until(pg, "() => (_sup.rules || []).length === 1")
         await pg.click('.sec-supp > summary')
@@ -1355,7 +1537,7 @@ async def main():
                     "reads": [{"ip": "192.0.2.1", "first_at": "2026-12-27T00:00:00", "last_at": "2026-12-27T01:00:00",
                                "entries": 0, "reads": 12}]})
         await pg.route("**/api/security/blocks**", _blocks)
-        await pg.click('#sec-tabs .arch-tab[data-arg=blocks]')
+        await _tab(pg, 'blocks')
         check("block list: a proposal waits, its reason escaped, and the tab says how many",
               await _until(pg, "() => (document.querySelector('#blk-body [data-act=blkApprove]') !== null)"
                                " && document.getElementById('blk-body').innerText.includes('<b>why</b>')"
@@ -1430,7 +1612,7 @@ async def main():
                                           "look": 1, "unchecked": 0 if astate["checked"] else 1, "closable": [] if astate["closed"] else [13],
                                           "lookback_hours": 24, "checking": False, "progress": {}})
         await pg.route(re.compile(r"/api/security/attacks"), _attacks)
-        await pg.click('#sec-tabs .arch-tab[data-arg=attacks]')
+        await _tab(pg, 'attacks')
         abody = "document.getElementById('atkr-body')"
         check("attackers: one row for each address, texts from logs escaped, nothing undefined",
               await _until(pg, f"() => {abody}.querySelectorAll('tr.sec-row').length === 3 && {abody}.innerText.includes('<i>www</i>')"
@@ -1459,6 +1641,86 @@ async def main():
               str(astate["closed"]))
         await pg.unroute(re.compile(r"/api/security/attacks"))
         check("no JS errors in attackers", len(errs) == n14c, "; ".join(errs[n14c:])[:200])
+
+        # closing what is over (1.68): the answers are made here, no incident of this site is touched
+        n15c = len(errs)
+        sstate = {"closed": None, "undone": None, "filter": ""}
+
+        async def _settle(route):
+            u, body = route.request.url, route.request.method == "POST" and route.request.post_data_json
+            if u.endswith("/undo"):
+                sstate["undone"] = body
+                await route.fulfill(json={"opened": 2})
+            elif body:
+                sstate["closed"] = body
+                await route.fulfill(json={"closed": 2, "kept": 0})
+            else:
+                def _one(iid, det, ent, **kw):
+                    return {"id": iid, "detector": det, "title": "", "entity": ent, "severity": "medium", "last_seen": "2026-12-20T01:00:00Z", **kw}
+                gs = [("no_success", [_one(21, "waf_scanner", "<i>198.51.100.7</i>"), _one(22, "waf_scanner", "198.51.100.8")]),
+                      ("superseded", [_one(23, "auth_bruteforce", "198.51.100.9", newer=40)]),
+                      ("usual_network", [_one(24, "account_new_source", "alice")]),
+                      ("back_to_normal", [_one(25, "volume_anomaly", "fw01")])]
+                await route.fulfill(json={"open": 30, "days": 7, "auto": False, "lookup": 3, "keep": {"recent": 20, "look": 2, "person": 1},
+                                          "groups": [{"reason": r, "count": len(i), "ids": [x["id"] for x in i], "items": i} for r, i in gs],
+                                          "batches": [{"at": "2026-12-31T01:00:00Z", "by": "auto", "count": 2}]})
+        await pg.route(re.compile(r"/api/security/settle"), _settle)
+        await _tab(pg, 'incidents')
+        sbox = "document.getElementById('sec-settle-content')"
+        for lang in ("zh-TW", "ja", "en"):
+            await pg.evaluate("l => setLang(l)", lang)
+            await pg.click('#sec-settle-btn')
+            check(f"settle: the dialog names every reason and what stays ({lang})",
+                  await _until(pg, f"() => {sbox}.querySelectorAll('.stl-g').length === 4 && {sbox}.querySelectorAll('.stl-keep').length === 2"
+                                   f" && !/undefined|NaN|null|stl_|camp_|\\{{\\w\\}}/.test({sbox}.innerText)"),
+                  (await pg.evaluate(f"() => {sbox}.innerText"))[:200])
+            await pg.click('#sec-settle-modal .stl-foot .btn-secondary')
+        await pg.click('#sec-settle-btn')
+        await pg.click('#sec-settle-content .stl-h .link-btn >> nth=0')
+        check("settle: a reason opens to its incidents, texts from logs escaped",
+              await _until(pg, f"() => {{ const l = {sbox}.querySelector('.stl-list'); return l && l.children.length === 2"
+                               " && l.innerText.includes('<i>198.51.100.7</i>'); }"))
+        await pg.click('#sec-settle-content .stl-pick >> nth=2')
+        await pg.click('#sec-settle-content .stl-pick >> nth=3')
+        check("settle: the button says how many are left after unticking",
+              "3" in await pg.inner_text('#stl-go'), await pg.inner_text('#stl-go'))
+        await pg.click('#sec-settle-content [data-act=stlUndo]')
+        await pg.click('#global-confirm-modal button >> nth=0')         # a real click: the question must lie above the dialog
+        check("settle: taking back sends the time of that closing",
+              await _until(pg, "() => !document.querySelector('#global-confirm-modal') || document.querySelector('#global-confirm-modal').style.display === 'none'"
+                               " || !document.querySelector('#global-confirm-modal').offsetParent")
+              and sstate["undone"] == {"at": "2026-12-31T01:00:00Z"}, str(sstate["undone"]))
+        await pg.click('#stl-go')
+        check("settle: closing sends exactly the ticked reasons, and the dialog goes away",
+              await _until(pg, "() => document.getElementById('sec-settle-modal').style.display === 'none'")
+              and sstate["closed"] == {"ids": [21, 22, 23]}, str(sstate["closed"]))
+        await pg.unroute(re.compile(r"/api/security/settle"))
+        check("no JS errors in settle", len(errs) == n15c, "; ".join(errs[n15c:])[:200])
+
+        # one row of tabs (1.68)
+        n16c = len(errs)
+        was = pg.viewport_size
+        for w in (1920, 1440, 1280, 1024, 800):
+            await pg.set_viewport_size({"width": w, "height": 900})
+            for lang in ("zh-TW", "ja", "en"):
+                await pg.evaluate("l => setLang(l)", lang)
+                await pg.wait_for_timeout(150)
+                got = await pg.evaluate("""() => { const r = document.querySelector('#sec-tabs'), v = [...r.children].filter(e => e.offsetWidth);
+                    return [new Set(v.map(e => Math.round(e.getBoundingClientRect().top))).size, r.scrollWidth <= r.clientWidth,
+                            !!r.querySelector('.active').offsetWidth]; }""")
+                check(f"tabs: one row, the open one in it ({w} px, {lang})", got == [1, True, True], str(got))
+        await pg.click('#sec-tabs .tab-more')
+        names = await pg.evaluate("() => [[...document.querySelectorAll('#tab-menu button')].map(b => b.innerText.trim()),"
+                                  " [...document.querySelectorAll('#sec-tabs .tab-over')].map(b => b.textContent.trim())]")
+        check("tabs: the menu lists exactly the ones that did not fit", names[0] == names[1] and len(names[0]) > 1, str(names))
+        await pg.keyboard.press("Escape")
+        check("tabs: Escape closes the menu", await pg.evaluate("() => !document.getElementById('tab-menu')"))
+        await _tab(pg, 'sigma')
+        check("tabs: one from the menu opens and moves into the row",
+              await pg.evaluate("() => { const b = document.querySelector('#sec-tabs .active'); return b.dataset.arg === 'sigma' && b.offsetWidth > 0"
+                                " && !document.getElementById('sec-sigma-panel').classList.contains('hidden'); }"))
+        await pg.set_viewport_size(was)
+        check("no JS errors in the tabs", len(errs) == n16c, "; ".join(errs[n16c:])[:200])
 
         # refused fields (1.62): the answers are made here, so no field type is ever changed on a real server
         n13d = len(errs)
@@ -1608,7 +1870,7 @@ async def main():
                                     body=json.dumps(one if route.request.url.endswith("/7") else back))
         await pg.route("**/api/security/retro**", _retro)
         await pg.goto(f"{BASE}/security", wait_until="networkidle")
-        await pg.click('#sec-tabs [data-arg=retro]')
+        await _tab(pg, 'retro')
         txt = "document.getElementById('sec-retro-panel').innerText"
         check("look back: the newest result is shown, what was not searched is said",
               await _until(pg, f"() => document.querySelectorAll('#sec-retro-panel .retro-val').length === 2 && {txt}.includes('10.9.9.9')"
@@ -1761,6 +2023,7 @@ async def main():
 
         check("no JS errors during record-search flow", len(errs) == n0,
               "; ".join(errs[n0:][:2]))
+        await _two_step(b)
         await b.close()
 
     print(f"=== RESULT: {'ALL PASS' if not FAIL else 'FAILURES: ' + ', '.join(FAIL)} ===")

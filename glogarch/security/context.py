@@ -40,10 +40,13 @@ FIELDS: dict[str, tuple[str, ...]] = {
     "mass_file_access": ("source", "source_ip"),
     "dns_volume": ("source",),
     "outbound_volume": ("source", "destination_ip"),
+    "beaconing": ("source", "destination_ip"),
     "volume_anomaly": ("source", "event_category"),
     "wazuh_alert": ("rule_description", "rule_mitre_id", "data_srcip"),
     "ai_service_probe": ("source", "vhost", "uri", "http_response_code"),
     "log_prompt_injection": ("source_ip", "client_ip", "user_name"),
+    "decoy_path": ("source", "vhost", "uri", "http_response_code"),
+    "decoy_used": (),          # brings its own, from its groups
     "multi_attack": (),        # brings its own, from its parts
     "source_silent": (),       # nothing recent to break down
 }

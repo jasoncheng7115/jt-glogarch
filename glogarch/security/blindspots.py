@@ -22,7 +22,7 @@ from glogarch.security.engine import EMPTY, build_query
 HOURS = 24
 MAX_SOURCES = 1000
 AHEAD_MINUTES = 10           # a clock this far ahead (or a time zone read wrongly)
-AHEAD_HOURS = 48
+AHEAD_DAYS = 3650            # a wrong year puts events a year ahead, not hours; few indices reach there, so it stays cheap
 RULE_QUIET_DAYS = 30
 MAX_ROWS = 300               # rows kept for the page
 ORDER = ("unparsed", "off", "basic", "detected")
@@ -33,6 +33,7 @@ QUERY_OF_PROBE = {"auth_fail_peer": "q_auth_failure", "auth_fail_account": "q_au
                   "auth_ok_pairs": "q_auth_success", "auth_ok_accounts": "q_auth_success",
                   "auth_ok_hosts": "q_auth_success", "auth_ok_places": "q_auth_success",
                   "net_destinations": "q_traffic", "net_outbound": "q_traffic",
+                  "net_contacts": "q_traffic",
                   # interactive logins are successful logins already
                   "interactive_hosts": "q_auth_success", "admin_hosts": "q_admin",
                   "file_accounts": "q_file", "dns_clients": "q_dns", "wazuh_agents": "q_wazuh",
@@ -59,7 +60,7 @@ async def collect(fetch_groups, fm, now: datetime, *, exclude: str = "", progres
     jobs = [("cats", "*", (fm.host, fm.category), [MAX_SOURCES, 30], frm, now),
             ("addrs", "*", (fm.host, "gl2_remote_ip"), [MAX_SOURCES, 5], frm, now),
             ("ahead", "*", (fm.host,), [MAX_SOURCES], now + timedelta(minutes=AHEAD_MINUTES),
-             now + timedelta(hours=AHEAD_HOURS))]
+             now + timedelta(days=AHEAD_DAYS))]
     jobs += [(k, vals[k], (fm.host,), [MAX_SOURCES], frm, now)
              for k in READ_QUERIES]
     for i, (name, q, fields, limits, a, b) in enumerate(jobs):

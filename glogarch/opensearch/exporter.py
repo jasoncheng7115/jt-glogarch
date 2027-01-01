@@ -27,7 +27,7 @@ from glogarch.graylog.client import GraylogClient
 from glogarch.graylog.maintenance import is_graylog_internal_prefix
 from glogarch.graylog.system import SystemMonitor
 from glogarch.export.health_guard import BackpressureStop, HealthGuard
-from glogarch.opensearch.client import OpenSearchClient
+from glogarch.opensearch.client import IncompleteIndexScan, OpenSearchClient
 from glogarch.ratelimit.limiter import RateLimiter
 from glogarch import __version__
 from glogarch.utils.errtext import exc_text
@@ -43,7 +43,7 @@ _os_export_lock: dict[str, bool] = {}
 # SCHEDULED OpenSearch export actually reaches this coroutine; without it the
 # run kept going, held _os_export_lock, and every nightly run afterwards was
 # skipped with "Previous export still holds lock".
-from glogarch.export.exporter import register_exporter, unregister_exporter  # noqa: E402
+from glogarch.export.exporter import not_in_the_future, register_exporter, unregister_exporter  # noqa: E402
 
 
 class _FatalExportError(RuntimeError):
@@ -90,6 +90,7 @@ class OpenSearchExporter:
         self.integrity = integrity   # IntegrityConfig or None (optional sealing)
         self._cancelled = False
         self._null_spans_run = None   # per-run cache (see _covered_and_filter)
+        self._scan_query_run: dict | None = None
         self._hole_ids_run: dict | None = None   # per-run cache (see _covered_and_filter)
 
     def cancel(self) -> None:
@@ -364,14 +365,41 @@ class OpenSearchExporter:
                         # Reset before each index so a failure here can never
                         # inherit the previous index's count.
                         result.partial_index_messages = 0
+                        files_before = len(result.files_written)
                         try:
-                            msgs = await self._export_index(
-                                os_client, index_name, prefix,
-                                idx_from, idx_to,
-                                idx_num, total_to_export,
-                                progress_callback, result,
-                                job_id, total_docs, guard=guard,
-                            )
+                            try:
+                                msgs = await self._export_index(
+                                    os_client, index_name, prefix,
+                                    idx_from, idx_to,
+                                    idx_num, total_to_export,
+                                    progress_callback, result,
+                                    job_id, total_docs, guard=guard,
+                                )
+                            except IncompleteIndexScan as e:
+                                # The hours already recorded may be the ones that
+                                # came up short. Left as they are, they count as
+                                # archived and no later run fetches the rest.
+                                short = await self._find_short_hours(
+                                    os_client, index_name, files_before, result)
+                                log.warning("Reading the incomplete part of the index again",
+                                            index=index_name, reason=str(e),
+                                            short_hours=short)
+                                result.messages_total += result.partial_index_messages
+                                result.partial_index_messages = 0
+                                files_before = len(result.files_written)
+                                try:
+                                    msgs = await self._export_index(
+                                        os_client, index_name, prefix,
+                                        idx_from, idx_to,
+                                        idx_num, total_to_export,
+                                        progress_callback, result,
+                                        job_id, total_docs, guard=guard,
+                                    )
+                                except IncompleteIndexScan:
+                                    await self._find_short_hours(
+                                        os_client, index_name, files_before, result,
+                                        keep_in_result=True)
+                                    raise
                             result.chunks_exported += 1
                             result.messages_total += msgs
                         except _FatalExportError:
@@ -658,6 +686,49 @@ class OpenSearchExporter:
         log.info("Overflow hole: excluding already-archived ids", ms=ms, ids=len(out))
         return out
 
+    async def _find_short_hours(self, os_client: OpenSearchClient, index_name: str,
+                                files_before: int, result: ExportResult,
+                                keep_in_result: bool = False) -> list[str]:
+        """After an incomplete scan: mark the hours of this index that hold fewer
+        records than the index does, so they are read again.
+
+        Only archives written by THIS scan are looked at, and only a count that
+        really says "more in the index" marks one; a count that cannot be read
+        leaves the archive alone. A marked archive stays listed and restorable
+        until the new read of the same hour replaces it. `keep_in_result`: no
+        second read follows in this run, so the file still counts as written.
+        """
+        short: list[str] = []
+        for path in list(result.files_written[files_before:]):
+            row = self.db.completed_archive_at(path)
+            if not row:
+                continue
+            # One file holds one clock hour, whatever the chunk length says.
+            end = row["time_from"] + timedelta(hours=1)
+            hour: dict = {"range": {"timestamp": {
+                "gte": row["time_from"].strftime("%Y-%m-%d %H:%M:%S.000"),
+                "lt": end.strftime("%Y-%m-%d %H:%M:%S.000"),
+                "format": "yyyy-MM-dd HH:mm:ss.SSS"}}}
+            parts = [hour] + ([self._scan_query_run] if self._scan_query_run else [])
+            try:
+                resp = await os_client.post(f"/{index_name}/_count",
+                                            json={"query": {"bool": {"filter": parts}}})
+                held = int(resp.get("count", 0))
+            except Exception as e:
+                log.warning("Could not compare an archive with its index after an "
+                            "incomplete scan", path=path, error=exc_text(e))
+                continue
+            if held <= row["message_count"]:
+                continue
+            self.db.mark_archive_short(row["id"])
+            if not keep_in_result:
+                result.files_written.remove(path)
+                result.partial_index_messages -= row["message_count"]
+                result.original_bytes -= row["original_size_bytes"] or 0
+                result.compressed_bytes -= row["file_size_bytes"] or 0
+            short.append(f"{row['time_from']} ({row['message_count']:,} of {held:,})")
+        return short
+
     async def _export_index(
         self,
         os_client: OpenSearchClient,
@@ -716,6 +787,7 @@ class OpenSearchExporter:
         # point in the first place.
         covered, scan_query = self._covered_and_filter(
             index_name, prefix, idx_from, idx_to)
+        self._scan_query_run = scan_query      # for _find_short_hours
         fully_covered = any(a <= idx_from and b >= idx_to for a, b in covered)
 
         if fully_covered:
@@ -801,6 +873,7 @@ class OpenSearchExporter:
             except OSError as e:
                 self._cleanup_writer(w, p)
                 log.error("Failed to finalize archive", path=str(p), error=str(e))
+                result.errors.append(f"Failed to finalize archive: {e}")
                 return 0
 
             if file_size == 0 or msg_count == 0:
@@ -841,13 +914,14 @@ class OpenSearchExporter:
             log.info("Chunk exported", index=index_name, time_from=str(c_from), messages=msg_count)
             return msg_count
 
+        scan = os_client.iter_index_docs(
+            index_name=index_name,
+            batch_size=os_batch,
+            delay_between_requests_ms=2,
+            query=scan_query,
+        )
         try:
-            async for batch in os_client.iter_index_docs(
-                index_name=index_name,
-                batch_size=os_batch,
-                delay_between_requests_ms=2,
-                query=scan_query,
-            ):
+            async for batch in scan:
                 # Raises, never breaks — a break here fell through to 'close the
                 # last writer' and recorded a half-scanned hour as complete.
                 self._check_cancel()
@@ -978,6 +1052,10 @@ class OpenSearchExporter:
             if writer:
                 self._cleanup_writer(writer, path)
             raise
+        finally:
+            # Now, not whenever the garbage collector gets there: it releases
+            # the point in time on the server.
+            await scan.aclose()
 
         # Close the last writer
         if writer and writer.message_count > 0:
@@ -1006,6 +1084,8 @@ class OpenSearchExporter:
     @staticmethod
     def _cleanup_writer(writer, path):
         """Safely close writer and remove partial/empty files."""
+        if getattr(writer, "finished", False):
+            return      # a whole archive, recorded or about to be: the error came after it
         try:
             if writer and writer._file:
                 writer._file.close()
@@ -1013,6 +1093,8 @@ class OpenSearchExporter:
         except Exception as e:
             log.warning("Could not close the archive writer during partial-file cleanup", error=str(e))
         try:
+            # Only what THIS writer wrote: an older archive of the same hour stays.
+            path = getattr(writer, "work_path", path)
             if path.exists():
                 path.unlink()
             sha_path = path.with_suffix(path.suffix + ".sha256")
@@ -1087,11 +1169,11 @@ class OpenSearchExporter:
         Only considers archives that match the same export mode to prevent
         cross-mode resume points from causing 0-record exports.
         """
-        archives = self.db.list_archives(
+        archives = not_in_the_future(self.db.list_archives(
             server=self.server_config.name,
             stream=stream_id,
             status=ArchiveStatus.COMPLETED,
-        )
+        ))
         if not archives:
             return None
         if stream_id:

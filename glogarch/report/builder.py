@@ -118,7 +118,7 @@ def bar_chart(labels, values, label="", horizontal=False, axis_type="linear"):
     }
 
 
-def _cat_ticks(time_axis: bool) -> dict:
+def _cat_ticks(time_axis: bool, labels=()) -> dict:
     """Category-axis tick config, shared by every chart type.
 
     TIME buckets: thin to ~12 horizontal ticks (a 96-bucket day must not be
@@ -127,7 +127,8 @@ def _cat_ticks(time_axis: bool) -> dict:
     DROPPED most names (a 12-host ranking rendered with 3 labelled bars).
     """
     if time_axis:
-        return {"autoSkip": True, "maxTicksLimit": 12,
+        wide = max((len(str(x)) for x in labels), default=0) > 8      # 2026/01/02: twelve of them touch
+        return {"autoSkip": True, "maxTicksLimit": 7 if wide else 12,
                 "maxRotation": 0, "minRotation": 0}
     return {"autoSkip": False, "maxRotation": 60, "minRotation": 40,
             "font": {"size": 10}}
@@ -165,7 +166,7 @@ def line_chart(labels, series, axis_type="linear", fill=False,
         if stepped:
             d["stepped"] = stepped
         ds.append(d)
-    xscale = {"ticks": _cat_ticks(time_axis)}
+    xscale = {"ticks": _cat_ticks(time_axis, labels)}
     yscale = _value_axis(axis_type)
     if stacked:
         xscale["stacked"] = True
@@ -198,7 +199,7 @@ def scatter_chart(labels, series, axis_type="linear", time_axis=True):
                                                "align": "start",
                                                "labels": {"padding": 14, "boxWidth": 12, "boxHeight": 12}}},
                         "scales": {"y": _value_axis(axis_type),
-                                   "x": {"ticks": _cat_ticks(time_axis)}}}}
+                                   "x": {"ticks": _cat_ticks(time_axis, labels)}}}}
 
 
 def _strip_full_width_bands(svg: str) -> str:
@@ -306,14 +307,14 @@ def pie_chart(labels, values):
 
 def sample_report() -> tuple[dict, list[dict]]:
     report = {
-        "title": "安全事件週報", "subtitle": "Graylog 記錄分析與封存摘要報告",
+        "title": "安全事件週報", "subtitle": "Graylog 記錄分析與歸檔摘要報告",
         "kicker": "Graylog Open Archive", "beta": False, "lang": "zh-TW",
         "period": "2026-06-26 ~ 2026-07-02", "generated_at": "2026-07-03 16:20 +08:00",
         "author": "Jason Cheng（Jason Tools）", "server": "graylog-01 (192.168.1.10)",
         "header_text": "安全事件週報 — 機密",
         "summary": "本週共擷取 <b>567,146,364</b> 筆記錄，較上週成長 4.2%。偵測到 3 起需關注的登入異常，均已由 SOC 團隊處理完畢。防火牆拒絕流量維持穩定，無重大資安事件。",
         "kpis": [{"value": "567M", "label": "記錄總數"}, {"value": "3", "label": "異常事件"},
-                 {"value": "99.98%", "label": "系統可用率"}, {"value": "1.27 TB", "label": "封存資料量"}],
+                 {"value": "99.98%", "label": "系統可用率"}, {"value": "1.27 TB", "label": "歸檔資料量"}],
     }
     sections = [
         {"type": "charts", "title": "記錄流量趨勢", "description": "過去 7 天每日記錄接收量與拒絕流量。",

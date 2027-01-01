@@ -595,12 +595,15 @@ class ArchiveScheduler:
             log.info("Scheduled verify completed",
                      total=result.total_checked,
                      valid=result.valid,
-                     corrupted=len(result.corrupted),
+                     corrupted=len(result.corrupted), tampered=len(result.tampered),
                      missing=len(result.missing_files))
-            note = (f"{result.valid} valid, {len(result.corrupted)} corrupted, "
-                    f"{len(result.missing_files)} missing of {result.total_checked} total")
+            note = (f"{result.valid} valid, {len(result.corrupted)} corrupted, {len(result.missing_files)} missing "
+                    f"of {result.total_checked} total")
+            if result.tampered:
+                note = (f"{result.valid} valid, {len(result.corrupted)} corrupted, {len(result.tampered)} tampered, "
+                        f"{len(result.missing_files)} missing of {result.total_checked} total")
             status = (JobStatus.FAILED
-                      if result.corrupted or result.missing_files
+                      if result.corrupted or result.missing_files or result.tampered
                       else JobStatus.COMPLETED)
             self._finish_run_job(
                 job_id, status,
@@ -609,15 +612,7 @@ class ArchiveScheduler:
                 progress_pct=100.0,
                 error_message=note,
             )
-            if result.corrupted or result.missing_files:
-                try:
-                    from glogarch.notify.sender import notify_error
-                    import asyncio
-                    msg = f"Verify: {len(result.corrupted)} corrupted, {len(result.missing_files)} missing"
-                    loop = asyncio.get_event_loop()
-                    loop.create_task(notify_error("Verify", msg))
-                except Exception as e:
-                    log.warning("Verify-failure notification failed - corrupted archives were NOT reported to any channel", error=str(e))
+            # verify_all has sent the notification itself
         except Exception as e:
             from glogarch.utils.sanitize import sanitize
             log.error("Scheduled verify failed", error=str(e))
@@ -1059,17 +1054,14 @@ class ArchiveScheduler:
             if threshold <= 0:
                 return
             from glogarch.archive.storage import ArchiveStorage
-            from glogarch.core.retention_estimate import estimate_archive_retention
-            stats = self.db.get_archive_stats()
+            from glogarch.core.retention_estimate import archive_retention
             sstats = ArchiveStorage(self.settings.export).get_storage_stats()
             try:
                 self.db.record_disk_sample(sstats.get("available_mb") or 0)   # the dashboard's disk trend
             except Exception as e:
                 log.warning("Disk sample not stored", error=str(e))
             avail = int((sstats.get("available_mb") or 0) * 1024 * 1024)
-            est = estimate_archive_retention(
-                stats.get("total_bytes") or 0, stats.get("earliest"),
-                stats.get("latest"), avail)
+            est = archive_retention(self.db, avail)
             if not est.get("available"):
                 return
             months = est["remaining_months"]

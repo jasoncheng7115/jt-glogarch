@@ -5,11 +5,12 @@ history, and optionally email it. Beta."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime
 from pathlib import Path
 
-from glogarch.report import builder, graylog_data
+from glogarch.report import builder, evidence, graylog_data
 from glogarch.utils.logging import get_logger
 from glogarch.utils.sanitize import sanitize
 
@@ -172,10 +173,23 @@ async def generate_report(db, settings, cfg: dict, *, triggered_by: str = "manua
 
     sections: list[dict] = []
 
+    # Records for an ISO/IEC 27001 audit. First, because its table of controls names the sections by number.
+    if cfg.get("include_evidence", False):
+        ev = await asyncio.to_thread(evidence.evidence, db, settings, cfg.get("evidence_days"), lang, now,
+                                     effective_window(cfg, now)["adhoc"])
+        report["kpis"] = ev["kpis"]
+        # the operator's own words first; what the report does and does not claim stays on the page
+        own = f"<p>{report['summary']}</p>" if report["summary"] else ""
+        report["summary"] = own + ev["summary"]
+        if not cfg.get("dashboards"):           # dashboards have ranges of their own
+            report["period"] = report["period"] or ev["period"]
+        # tables of records run on from page to page; dashboards and the archive summary keep a page per section
+        sections.extend({**s, "flow": True} for s in ev["sections"])
+
     # Phase 2 — branded data from jt-glogarch's own DB (always reliable).
     if cfg.get("include_archive_summary", False):
         header_extra, data_sections = graylog_data.archive_summary_sections(db, lang)
-        report["kpis"] = header_extra.get("kpis")
+        report["kpis"] = report.get("kpis") or header_extra.get("kpis")
         if not report["summary"]:
             report["summary"] = _default_summary(lang, report.get("kpis"))
         sections.extend(data_sections)
@@ -478,7 +492,7 @@ def _email_pdf(settings, recipients, subject_title, pdf: bytes, filename: str, l
 
 def _default_summary(lang, kpis):
     if lang == "zh-TW":
-        return "本報表由 jt-glogarch 自動產生，涵蓋記錄封存、作業與操作稽核之概況統計。"
+        return "本報表由 jt-glogarch 自動產生，彙整記錄歸檔、作業與行為稽核的概況。"
     if lang == "ja":
         return "このレポートは jt-glogarch によって自動作成され、ログのアーカイブ、ジョブ、操作監査の概況をまとめています。"
     return "This report is generated automatically by jt-glogarch, summarising log archiving, jobs, and operation audit activity."

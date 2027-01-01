@@ -214,7 +214,9 @@ def _restore(osc: _OS, index: str, path: Path, row: dict, step) -> None:
             raise DrillFailed(f"Record {i + 1} came back different from the archive")
         row["sampled"] += 1
     for i, m in samples.items():
-        words = re.findall(r"[A-Za-z0-9]{3,40}", m["message"])[:3] if isinstance(m.get("message"), str) else []
+        # Only words that stand between spaces: OpenSearch keeps user_name or www.example.com as one word,
+        # so a search for a part of it finds nothing although the record is there.
+        words = re.findall(r"(?<!\S)[A-Za-z0-9]{3,40}(?!\S)", m["message"])[:3] if isinstance(m.get("message"), str) else []
         if not words:
             continue
         q = {"size": 0, "query": {"bool": {"filter": [{"ids": {"values": [str(i)]}}] + [

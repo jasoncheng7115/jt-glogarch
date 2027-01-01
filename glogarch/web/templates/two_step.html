@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>jt-glogarch - Two-step sign-in</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/css/style.css?v={{ version }}">
+    <link rel="stylesheet" href="/static/css/auth.css?v={{ version }}">
+    <link rel="stylesheet" href="/static/css/refine.css?v={{ version }}">
+</head>
+<body class="auth auth-top">
+    <div class="login-card ts-card{{ ' ts-wide' if mode in ('setup', 'on', 'codes') else '' }}">
+        <div class="login-header">
+            <img src="/static/favicon.svg" alt="" class="login-logo">
+            <h1>jt-glogarch</h1>
+            <div class="subtitle" data-i18n="ts_title">Two-step Sign-in</div>
+        </div>
+
+        {% if error == "bad_code" %}
+        <div class="login-error" role="alert" data-i18n="ts_err_code">This code is not valid. Enter the code the app shows now; a code works once.</div>
+        {% elif error == "clock" %}
+        <div class="login-error is-warn" role="alert"><span data-i18n="ts_err_clock">The code is right for another time: the clocks of this server and the phone differ. Set the right time on both, then try again. Difference in minutes, about: </span><b>{{ n }}</b></div>
+        {% elif error == "wait" %}
+        <div class="login-error is-warn" role="alert"><span data-i18n="ts_err_wait">Too many wrong codes. A recovery code works at once; for a code from the app, seconds to wait: </span><b>{{ n }}</b></div>
+        {% elif error == "db" %}
+        <div class="login-error" role="alert" data-i18n="ts_err_db">The code could not be checked: jt-glogarch cannot write its database. Check the disk of the server, then try again.</div>
+        {% elif error == "required" %}
+        <div class="login-error is-warn" role="alert" data-i18n="ts_err_required">An administrator requires two-step sign-in for every account, so it cannot be turned off.</div>
+        {% endif %}
+
+        {% if mode == "code" %}
+        <form method="POST" action="{{ post }}" class="ts-form" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p class="ts-p"><span data-i18n="ts_signing_in">Signing in as</span> <b>{{ account }}</b></p>
+            <div class="form-group">
+                <label for="ts-code" data-i18n="ts_code" data-icon="lock">Code from the authenticator app</label>
+                <input type="text" id="ts-code" name="code" class="ts-code" inputmode="text" autocomplete="one-time-code" maxlength="20" autofocus required>
+            </div>
+            <button type="submit" class="btn-primary" data-i18n="btn_login" data-icon="login">Login</button>
+            <p class="ts-p text-muted" data-i18n="ts_code_help">Without the phone: enter one of your recovery codes here. Without those either, an administrator can turn two-step sign-in off for your account.</p>
+        </form>
+
+        {% elif mode == "setup" %}
+        {% if signing_in %}<div class="login-notice" data-i18n="ts_required_now">An administrator requires two-step sign-in. Set it up now to finish signing in.</div>
+        {% else %}<p class="ts-p" data-i18n="ts_off_text">Two-step sign-in is off for your account. When it is on, signing in also asks for a code from an app on your phone, so a stolen password alone is not enough.</p>{% endif %}
+        <ol class="ts-steps">
+            <li><span data-i18n="ts_step_scan">Scan this with an authenticator app (any app that supports TOTP).</span>
+                <div class="ts-qr">{{ qr | safe }}</div>
+                <div class="ts-secret"><span data-i18n="ts_step_type">No camera? Type this key into the app:</span> <code id="ts-secret">{{ secret }}</code></div></li>
+            <li><span data-i18n="ts_step_code">Enter the six digits the app shows.</span>
+                <form method="POST" action="{{ post }}" class="ts-form ts-line" autocomplete="off">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="on">
+                    <input type="text" name="code" class="ts-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" data-i18n-aria="ts_code" autofocus required>
+                    <button type="submit" class="btn-primary" data-i18n="ts_btn_on" data-icon="check">Turn On</button>
+                </form></li>
+        </ol>
+
+        {% elif mode == "codes" %}
+        <p class="ts-p ts-ok"><span data-icon-only="check"></span> <b data-i18n="ts_codes_on">Two-step sign-in is on.</b></p>
+        <p class="ts-p" data-i18n="ts_codes_text">Keep these recovery codes somewhere safe, not on the phone. Each one signs you in once without the app. They are not shown again; older ones no longer work.</p>
+        <ul class="ts-codes" id="ts-codes">{% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}</ul>
+        <div class="ts-btns">
+            <button type="button" class="btn-secondary" id="ts-copy" data-i18n="btn_copy" data-icon="copy">Copy</button>
+            <a class="btn-primary" href="{{ next }}" id="ts-next" data-i18n="ts_btn_kept" data-icon="check">I have kept them</a>
+        </div>
+
+        {% else %}
+        <p class="ts-p ts-ok"><span data-icon-only="check"></span> <b data-i18n="ts_codes_on">Two-step sign-in is on.</b></p>
+        <dl class="ts-facts">
+            <dt data-i18n="ts_account">Account</dt><dd>{{ account }}</dd>
+            <dt data-i18n="ts_since">On since</dt><dd data-utc="{{ since }}">{{ since }}</dd>
+            <dt data-i18n="ts_left">Recovery codes left</dt><dd{% if left < 3 %} class="ts-low"{% endif %}>{{ left }}</dd>
+        </dl>
+        <form method="POST" action="{{ post }}" class="ts-form" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" disabled hidden></button><!-- what Enter would press: neither of the two below -->
+            <div class="form-group">
+                <label for="ts-code" data-i18n="ts_code_change" data-icon="lock">To change this, enter a code from the app or a recovery code</label>
+                <input type="text" id="ts-code" name="code" class="ts-code" autocomplete="one-time-code" maxlength="20" required>
+            </div>
+            <div class="ts-btns">
+                <button type="submit" name="action" value="codes" class="btn-secondary" data-i18n="ts_btn_codes" data-icon="refresh">New Recovery Codes</button>
+                {% if not required %}<button type="submit" name="action" value="off" class="btn-danger" data-i18n="ts_btn_off" data-icon="close">Turn Off</button>{% endif %}
+            </div>
+            {% if required %}<p class="ts-p text-muted" data-i18n="ts_err_required">An administrator requires two-step sign-in for every account, so it cannot be turned off.</p>
+            <p class="ts-p text-muted" data-i18n="ts_new_phone_req">New phone: ask another administrator to turn it off for your account, or turn it off on the server with the command <code>glogarch two-step --off</code>. You then set it up again at the next sign-in.</p>
+            {% else %}<p class="ts-p text-muted" data-i18n="ts_new_phone">New phone: turn it off and set it up again, or ask an administrator to turn it off for your account.</p>{% endif %}
+        </form>
+
+        {% endif %}
+
+        <div class="login-footer">
+            {% if mode == "code" or signing_in %}<a href="/logout" class="ts-back" data-i18n="ts_other" data-icon="arrow_left">Sign in with another account</a>
+            {% elif mode != "codes" %}<a href="/" class="ts-back" data-i18n="ts_back" data-icon="arrow_left">Back to jt-glogarch</a>{% endif %}
+            <div class="login-controls">
+                <select id="lang-select">
+                    <option value="en">English</option>
+                    <option value="zh-TW">繁體中文</option>
+                    <option value="ja">日本語</option>
+                </select>
+                <button type="button" class="theme-toggle" id="theme-toggle" data-label title="Toggle theme"></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/i18n.js?v={{ version }}"></script>
+    <script src="/static/js/two_step.js?v={{ version }}"></script>
+</body>
+</html>

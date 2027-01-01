@@ -2,6 +2,7 @@
    script (strict CSP). Loaded after i18n.js. */
 
 let step = 1;
+let hasPassword = false;    // a box that lost its last server: signed in already, step 4 is left out
 const TOTAL = 5;
 const $ = id => document.getElementById(id);
 
@@ -27,6 +28,7 @@ function render() {
     });
     const dots = $('setup-dots').children;
     for (let i = 0; i < dots.length; i++) {
+        dots[i].hidden = hasPassword && i + 1 === 4;
         dots[i].className = 'dot' + (i + 1 < step ? ' done' : (i + 1 === step ? ' active' : ''));
     }
     $('btn-back').classList.toggle('hidden', !(step > 1 && step < TOTAL));
@@ -35,7 +37,7 @@ function render() {
     $('btn-next').innerHTML = icon(step === TOTAL ? 'login' : 'arrow_right') + ' ' +
         ((step === TOTAL) ? t('setup_finish') : t('setup_next'));
     osHostPlaceholderFromGraylog();   // OpenSearch (step 2) example follows the step-1 Graylog host
-    $('setup-progress').textContent = `${t('setup_step')} ${Math.min(step, TOTAL)} ${t('setup_of')} ${TOTAL}`;
+    $('setup-progress').textContent = `${t('setup_step')} ${step - (hasPassword && step > 4 ? 1 : 0)} ${t('setup_of')} ${TOTAL - (hasPassword ? 1 : 0)}`;
     showError('');
 }
 
@@ -128,7 +130,7 @@ async function setupNext() {
         window.location.href = '/';
         return;
     }
-    step++;
+    step += hasPassword && step === 3 ? 2 : 1;
     render();
 }
 
@@ -165,8 +167,9 @@ function addRevealToggles() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     applyI18n();
+    hasPassword = !!(await api('/setup/status', null, 'GET')).has_admin_password;
     addRevealToggles();
     $('btn-next').addEventListener('click', setupNext);
     $('btn-back').addEventListener('click', setupBack);

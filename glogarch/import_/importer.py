@@ -373,7 +373,9 @@ class Importer:
             # common co-located VM every MB of OUR peak is a MB the JVMs don't
             # have. `pf_ids`/`pf_total_bytes` are computed here, before release.
             pf_ids = [a.id for a in archives if a.id is not None]
-            pf_total_bytes = sum(a.original_size_bytes or 0 for a in archives)
+            pf_total_bytes = sum(a.original_size_bytes or a.file_size_bytes or 0 for a in archives)
+            # A row without a count would make the total of the progress bar too small.
+            known_total = total_messages if all(a.message_count for a in archives) else 0
             archive_id_seq = [a.id for a in archives if a.id is not None]
             archives = None  # release the record list
 
@@ -543,6 +545,7 @@ class Importer:
                     cancel_check=lambda: fc.cancelled,
                     remediate_cb=_bulk_remediate,
                     health_cb=_bulk_health_cb,
+                    total_messages=known_total,
                 )
                 result.archives_processed = bulk_result.archives_processed
                 result.messages_sent = bulk_result.messages_sent

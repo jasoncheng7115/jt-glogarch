@@ -93,6 +93,7 @@ def build_briefing(settings: Settings, db: ArchiveDB, now: datetime | None = Non
                  and _at(h, "ran_at") >= since), None)
     blocks = blocking.waiting(db, now) if settings.security.block_enabled else []
     return {
+        "settled": db.settled_counts(since).get("auto", 0),
         "lookback": lookback,
         "blocks": {"total": len(blocks), "values": [b["value"] for b in blocks[:LIST]]} if blocks else None,
         "hunt": {"findings": last["findings"], "titles": [

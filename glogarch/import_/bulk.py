@@ -402,11 +402,11 @@ class BulkImporter:
 
     @staticmethod
     def _count_messages(path: Path) -> int:
-        """Message count for an archive WITHOUT reading its messages.
+        """Message count of an archive, for callers that have no count from the database.
 
-        The archive header carries `message_count`, so the pre-count pass no
-        longer decompresses and parses every archive in full just to size the
-        progress bar (that read the entire corpus twice per import).
+        Archives are written as a stream, so their header says 0 and the records
+        have to be read through to count them. Only archives of very early
+        versions carry the count in the header.
         """
         from glogarch.archive.storage import ArchiveIterator
         it = ArchiveIterator(Path(path), 1)
@@ -414,8 +414,7 @@ class BulkImporter:
         n = getattr(md, "message_count", 0) or 0
         if n:
             return int(n)
-        # Header lacked a count (very old archive) — fall back to streaming count,
-        # which is still bounded memory, unlike json.load().
+        # One record at a time: bounded memory, unlike json.load().
         return sum(len(b) for b in it)
 
     async def _ensure_index(self, client: httpx.AsyncClient, index_name: str) -> None:
@@ -490,8 +489,12 @@ class BulkImporter:
         cancel_check: Callable[[], bool] | None = None,
         remediate_cb: Callable[[list[str]], "Awaitable[bool]"] | None = None,
         health_cb: "Callable[[], Awaitable[None]] | None" = None,
+        total_messages: int = 0,
     ) -> BulkImportResult:
         """Bulk-import every archive in archive_paths.
+
+        total_messages: the number of records in them when the caller knows it. Without
+        it every archive is read through once more before the first record is sent.
 
         remediate_cb(fields) -> awaitable[bool]: called when a batch has mapping
         failures. It should pin those fields as string + cycle the index and
@@ -505,8 +508,8 @@ class BulkImporter:
         # Compute total messages. We always write to the deflector alias
         # (single target per pattern) so the per-doc index name walk that
         # earlier versions did is no longer needed. Just count.
-        total_msgs = 0
-        for p in archive_paths:
+        total_msgs = total_messages
+        for p in ([] if total_messages else archive_paths):
             try:
                 total_msgs += self._count_messages(p)
             except Exception as e:

@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from glogarch.security import campaign
 from glogarch.security.blocking import blocked_until
-from glogarch.security.outcome import DETECTORS as WITH_OUTCOME
+from glogarch.security.outcome import unread
 from glogarch.security.runner import _ipam_nets
 from glogarch.utils.logging import get_logger
 from glogarch.web.routes.api import _audit, _db, _settings
@@ -44,13 +44,13 @@ def attacks(request: Request):
 
 @router.post("/security/attacks/check")
 async def check(request: Request):
-    """Reads the outcome of open incidents that have none yet: a few searches in Graylog for each batch."""
+    """Reads the outcome of open incidents that have none for all of their time yet: a few searches in Graylog for each batch."""
     settings, db = _settings(request), _db(request)
     if not _checking.acquire(blocking=False):
         return JSONResponse({"error": "The results are already being looked up"}, status_code=409)
     try:
         rows, _ = campaign.open_incidents(db, "")
-        todo = [r for r in rows if r["detector"] in WITH_OUTCOME and not (r.get("metrics") or {}).get("outcome")]
+        todo = [r for r in rows if unread(r)]
         todo.sort(key=lambda r: r["last_seen"], reverse=True)
         todo = todo[:MAX_CHECK_ALL]
         _progress.clear()

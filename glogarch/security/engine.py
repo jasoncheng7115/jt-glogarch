@@ -19,6 +19,7 @@ from glogarch.security.detectors import (
     BASELINE_DETECTORS,
     BASELINE_HOURS, DETECTORS, SILENT_HOURS, STATIC_FILES, USAGE_DETECTORS, Detector, Probe,
 )
+from glogarch.security import decoys as lures
 from glogarch.security import logins
 from glogarch.security.fieldmap import FieldMap
 from glogarch.security.netset import NetSet, as_netset
@@ -95,6 +96,8 @@ class RunResult:
     # amounts to compare with the usual (1.58): detector -> {"rows": [(key, amount, {metrics})],
     # "min_count", "exclude"}, see security/usage.py
     usage: dict = field(default_factory=dict)
+    # regular contacts (1.71): {"rows", "min_count", "exclude"}; beacon.find reads the times and decides
+    contacts: dict | None = None
     clock: Clock = field(default_factory=Clock)
 
 
@@ -217,16 +220,21 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
                         field_map: dict | None = None,
                         internal_nets=None,
                         fetch_groups=None, critical_sources: list[str] | None = None,
-                        fetch_sums=None, service_accounts: list[str] | None = None) -> RunResult:
+                        fetch_sums=None, service_accounts: list[str] | None = None,
+                        decoys: dict[str, list[str]] | None = None) -> RunResult:
     """`settings` maps detector id -> {"enabled": bool, "min_count": int,
     "exclude": str}; missing keys fall back to the detector's defaults.
     `field_map` = security.field_map (fieldmap.py): where this site keeps what.
     `internal_nets`: the site's own networks (jt-ipam), internal even when public.
     `critical_sources`: the addresses rated critical or high (new_destination asks only for them).
-    `service_accounts`: names of security.service_accounts (service_interactive reports only those)."""
+    `service_accounts`: names of security.service_accounts (service_interactive reports only those).
+    `decoys`: security.decoys; the two decoy detections ask nothing without any."""
     settings = settings or {}
     fm = FieldMap.from_config(field_map)
     PROBES = fm.probes()
+    traps = lures.usable(decoys)
+    if traps.get("path"):
+        PROBES["decoy_paths"] = replace(PROBES["decoy_paths"], query=lures.path_query(fm.uri, traps["path"]))
     res = RunResult()
     fetch, fetch_pairs, fetch_groups, fetch_sums = map(res.clock.wrap, (fetch, fetch_pairs, fetch_groups, fetch_sums))
     active: list[tuple[Detector, int, str]] = []
@@ -278,6 +286,11 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
     for det, min_count, exclude in active:
         if det.id == "multi_attack":
             continue            # from the other findings, after the run (security/campaign.py)
+        if det.id == lures.USED:
+            await lures.find(fetch_groups, res, traps, fm, time_from, time_to, (exclude, global_exclude), internal_nets)
+            continue
+        if det.id == lures.PATH and not traps.get("path"):
+            continue
         if det.id == "account_new_source":
             await _pairs(fetch_pairs, res, PROBES[det.probe], build_query(PROBES[det.probe].query, exclude, global_exclude),
                          time_from, time_to)
@@ -295,6 +308,11 @@ async def run_detectors(fetch: Fetch, time_from: datetime, time_to: datetime, *,
             rows = await rows_for(probe, probe.fields[0], exclude)
             if rows is not None:
                 res.usage[det.id] = {"rows": _usage_rows(det.id, rows), "min_count": min_count, "exclude": exclude}
+            continue
+        if det.id == "beaconing":
+            rows = await rows_for(PROBES[det.probe], PROBES[det.probe].fields[0], exclude)
+            if rows is not None:
+                res.contacts = {"rows": rows, "min_count": min_count, "exclude": exclude}
             continue
         if det.id == "volume_anomaly":
             await _volume(fetch, res, PROBES[det.probe], build_query("*", exclude, global_exclude), time_from, time_to)

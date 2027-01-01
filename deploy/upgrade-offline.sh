@@ -95,6 +95,8 @@ usermod -aG systemd-journal jt-glogarch 2>/dev/null || true
 echo "[1/5] Backing up database..."
 mkdir -p /var/backups/jt-glogarch
 chown jt-glogarch:jt-glogarch /var/backups/jt-glogarch
+# The backups hold conversations, incidents and the secrets of two-step sign-in: for the service account and its group only.
+chmod o-rwx /var/backups/jt-glogarch || echo "  (could not close /var/backups/jt-glogarch to other accounts)"
 if ( cd "$INSTALL_DIR" && sudo -u jt-glogarch python3 -m glogarch db-backup --help ) >/dev/null 2>&1; then
     if ! ( cd "$INSTALL_DIR" && sudo -u jt-glogarch python3 -m glogarch db-backup ); then
         echo "  WARNING: database backup FAILED (see error above)."
@@ -107,8 +109,45 @@ if ( cd "$INSTALL_DIR" && sudo -u jt-glogarch python3 -m glogarch db-backup --he
         fi
     fi
 else
-    echo "  (skip: db-backup not available in current version)"
+    # The installed jt-glogarch cannot run its own db-backup: a version from
+    # before the command existed, or — after an OS upgrade — one installed for
+    # another Python (see above), which used to skip the backup at exactly the
+    # upgrade that needs it most. Python's own sqlite3 can always do it, with
+    # the same online-backup API and the same file name db-backup uses.
+    _db=$(sed -n 's/^database_path:[[:space:]]*//p' "$INSTALL_DIR/config.yaml" 2>/dev/null \
+          | head -1 | tr -d "\"'")
+    [ -n "$_db" ] || _db="jt-glogarch.db"
+    case "$_db" in /*) ;; *) _db="$INSTALL_DIR/$_db" ;; esac
+    if [ -f "$_db" ]; then
+        _out="/var/backups/jt-glogarch/$(basename "$_db" .db)-$(date -u +%Y%m%dT%H%M%SZ).db"
+        if python3 - "$_db" "$_out" <<'PYBACKUP'
+import os, sqlite3, sys
+os.umask(0o027)
+src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close()
+src.close()
+PYBACKUP
+        then
+            chown jt-glogarch:jt-glogarch "$_out" 2>/dev/null || true
+            echo "  Backup written (Python sqlite3): $_out ($(du -h "$_out" | cut -f1))"
+        else
+            echo "  ⚠ WARNING: database backup FAILED (see error above)."
+            if read -r -p "  Continue upgrade without a fresh backup? [y/N] " _ans </dev/tty 2>/dev/null; then
+                case "$_ans" in
+                    y|Y) echo "  Continuing without fresh backup." ;;
+                    *)   echo "  Aborting upgrade."; exit 1 ;;
+                esac
+            else
+                echo "  (non-interactive) Continuing WITHOUT a fresh backup — verify the backup manually."
+            fi
+        fi
+    else
+        echo "  (skip: no database at $_db yet)"
+    fi
 fi
+find /var/backups/jt-glogarch -maxdepth 1 -type f -name '*.db' -perm /007 -exec chmod o-rwx {} + || echo "  (could not close the earlier backups to other accounts)"
 
 # 2. Ensure op_audit config exists (new in v1.7+) — never overwrite existing config
 CONFIG_FILE="$INSTALL_DIR/config.yaml"

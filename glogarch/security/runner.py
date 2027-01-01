@@ -305,7 +305,7 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                 settings=cfg.detectors, global_exclude=cfg.exclude_query, sigma_rules=rules,
                 fetch_pairs=make_pair_fetch(client), field_map=cfg.field_map, internal_nets=nets,
                 fetch_groups=make_group_fetch(client), critical_sources=critical_sources(assets),
-                fetch_sums=make_sum_fetch(client), service_accounts=cfg.service_accounts)
+                fetch_sums=make_sum_fetch(client), service_accounts=cfg.service_accounts, decoys=cfg.decoys)
             corr: dict = {"findings": [], "observed": [], "queries": 0, "errors": []}
             if corr_rules:
                 from glogarch.security.correlation_run import run_rules
@@ -316,6 +316,18 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
                 except Exception as e:      # the detections' own findings are kept
                     log.warning("Correlation rules failed", server=server.name, error=str(e))
                     corr["errors"].append(f"correlation: {str(e)[:200]}")
+            regular: list[dict] = []
+            if res.contacts is not None:
+                from glogarch.security import beacon
+                from glogarch.security.graylog_fetch import make_events_fetch
+                from glogarch.security.threat_intel import matcher_for
+                try:
+                    regular = await beacon.find(db, server.name, res.contacts, make_events_fetch(client), t_from, now, res,
+                                                fm=FieldMap.from_config(cfg.field_map), nets=nets, exclude=cfg.exclude_query,
+                                                matcher=matcher_for(settings, db), important=critical_sources(assets))
+                except Exception as e:      # the other detections' findings are kept
+                    log.warning("Regular connections not judged", server=server.name, error=str(e))
+                    res.errors.append(f"beaconing: {str(e)[:200]}")
             if cfg.use_wazuh_vulns:
                 from glogarch.security import vulns
                 from glogarch.security.graylog_fetch import make_rows_fetch
@@ -340,7 +352,7 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
             log.warning("Sigma rule result not recorded", rule=rid, error=str(e))
     first = parse_db_ts(db.first_security_run_at())
     learning = first is not None and first > now - timedelta(hours=LEARNING_HOURS)
-    findings = [asdict(f) for f in res.findings] + corr["findings"]
+    findings = [asdict(f) for f in res.findings] + corr["findings"] + regular
     # a rule in observe mode (1.49): kept beside the rule, never an incident
     watching = {f"sigma:{r['id']}" for r in rules if r.get("mode") == "observe"}
     observed = corr["observed"] + [f for f in findings if f["detector"] in watching]
@@ -395,6 +407,11 @@ async def run_security_analysis(settings: Settings, db: ArchiveDB, *,
         record_today(settings, db, now)
     except Exception as e:      # the trend misses a day; the analysis itself is complete
         log.warning("The risk scores of today could not be recorded", error=str(e))
+    try:
+        from glogarch.security.settle import run_auto
+        await run_auto(settings, db, now)
+    except Exception as e:      # they stay open until the next run
+        log.warning("Incidents that are over were not closed", error=str(e))
     log.info("Security analysis finished", server=server.name, source=source, status=status,
              queries=res.queries, findings=len(findings), suppressed=suppressed, notified=notified)
     extra = {}
@@ -413,6 +430,7 @@ def new_source_findings(db: ArchiveDB, server: str, pairs: list[tuple[str, str, 
     Called BEFORE the pairs of this run are recorded."""
     from glogarch.security.engine import build_query, is_external, lucene_quote
     from glogarch.security.fieldmap import DEFAULT
+    from glogarch.security.usual_network import usual_networks
     fm = fm or DEFAULT
     accounts = sorted({a for a, _, _ in pairs})
     known, first = db.pair_history(server, accounts)
@@ -432,9 +450,11 @@ def new_source_findings(db: ArchiveDB, server: str, pairs: list[tuple[str, str, 
         srcs.sort(key=lambda x: -x[1])
         ext = any(is_external(b) for b, _ in srcs)
         ors = " OR ".join(lucene_quote(b) for b, _ in srcs[:20])
+        usual = usual_networks(db, server, a, [b for b, _ in srcs], now) if ext else []
         out.append({"detector": "account_new_source", "entity": a, "entity_field": fm.account,
-                    "severity": "medium" if ext else "low",
-                    "metrics": {"count": sum(n for _, n in srcs), "new_sources": [b for b, _ in srcs[:5]]},
+                    "severity": "medium" if ext and not usual else "low",
+                    "metrics": {"count": sum(n for _, n in srcs), "new_sources": [b for b, _ in srcs[:20]],
+                                **({"usual_networks": usual} if usual else {})},
                     "external": True if ext else (False if all(is_external(b) is False for b, _ in srcs) else None),
                     "query": build_query(f"{fm.q_auth_success} AND {fm.account}:{lucene_quote(a)} "
                                          f"AND {fm.peer[0]}:({ors})", global_exclude)})

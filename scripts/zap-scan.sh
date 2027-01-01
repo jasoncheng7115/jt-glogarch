@@ -46,13 +46,15 @@ echo "==> Reports: ${OUT_DIR}/zap-report.{html,json}"
 # -j : use the ajax spider too (SPA-ish pages)
 # -c : rule config (IGNORE/WARN/FAIL per rule, with written justifications)
 # -r/-J : HTML / JSON report filenames (written into the mounted /zap/wrk)
-DOCKER_ARGS=(--rm -t -v "${OUT_DIR}:/zap/wrk/:rw")
+# ZAP takes a quarter of the host's memory unless told otherwise. On a host that also runs Graylog and
+# OpenSearch that is enough to make the kernel kill one of them: a limit, and ZAP is the first to go.
+DOCKER_ARGS=(--rm -t --memory 4g --memory-swap 4g --oom-score-adj 900 -v "${OUT_DIR}:/zap/wrk/:rw")
 [ -f "${RULES}" ] && DOCKER_ARGS+=(-v "${RULES}:/zap/wrk/rules.tsv:ro")
 
 set +e
 docker run "${DOCKER_ARGS[@]}" "${ZAP_IMAGE}" zap-baseline.py \
     -t "${TARGET}" \
-    -I -j \
+    -I -j -z "-Xmx2g" \
     $( [ -f "${RULES}" ] && echo "-c rules.tsv" ) \
     -r zap-report.html \
     -J zap-report.json

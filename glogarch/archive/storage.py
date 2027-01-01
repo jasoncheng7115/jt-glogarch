@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -315,6 +316,9 @@ class StreamingArchiveWriter:
 
     def __init__(self, path: Path, metadata: ArchiveMetadata):
         self.path = path
+        # Where the data goes until close(): see open().
+        self.work_path = path
+        self.finished = False           # close() got through: the file is an archive now
         self.metadata = metadata
         self._file = None
         self._count = 0
@@ -328,7 +332,12 @@ class StreamingArchiveWriter:
 
     def open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = gzip.open(self.path, "wt", encoding="utf-8", compresslevel=6)
+        # An hour that is read again writes beside the archive it will replace.
+        # Opening that archive for writing would empty it first, and a cancel or
+        # a full disk would then leave neither the old one nor the new one.
+        self.work_path = (self.path.with_name(self.path.name + ".new")
+                          if self.path.exists() else self.path)
+        self._file = gzip.open(self.work_path, "wt", encoding="utf-8", compresslevel=6)
         # Write opening JSON structure
         meta_json = json.dumps(self.metadata.model_dump(), ensure_ascii=False, default=str)
         self._file.write(f'{{"metadata": {meta_json}, "messages": [')
@@ -418,9 +427,20 @@ class StreamingArchiveWriter:
         self._file = None
 
         # Update metadata with actual count
-        file_size = self.path.stat().st_size
-        checksum = compute_sha256(self.path)
-        write_checksum_file(self.path, checksum)
+        file_size = self.work_path.stat().st_size
+        checksum = compute_sha256(self.work_path)
+        if self.work_path != self.path:
+            os.replace(self.work_path, self.path)
+            self.work_path = self.path
+        self.finished = True
+        try:
+            write_checksum_file(self.path, checksum)
+        except OSError as e:
+            # The data is complete and the database keeps the checksum. One left
+            # from an older archive of this hour would call the new file damaged.
+            log.warning("The checksum file of an archive could not be written",
+                        path=str(self.path), error=str(e))
+            self.path.with_suffix(self.path.suffix + ".sha256").unlink(missing_ok=True)
 
         log.info("Archive written (streaming)",
                  path=str(self.path), messages=self._count,
@@ -445,8 +465,8 @@ class StreamingArchiveWriter:
                     except Exception as e:
                         log.debug("Could not close the archive writer during cleanup", error=str(e))
                     self._file = None
-                if self.path.exists():
-                    self.path.unlink()
+                if self.work_path.exists():
+                    self.work_path.unlink()
 
     @property
     def message_count(self) -> int:
@@ -466,6 +486,8 @@ class ArchiveIterator:
         self.batch_size = batch_size
         self.metadata: ArchiveMetadata | None = None
         self._total = 0
+        self.complete = False       # the end of the message list was reached: nothing is cut off
+        self.chars_read = 0         # decompressed characters
 
     def read_metadata(self) -> ArchiveMetadata:
         """Read only the metadata from the archive without loading messages."""
@@ -521,12 +543,15 @@ class ArchiveIterator:
         raw_decode = json.JSONDecoder().raw_decode
         _SEP = " \t\r\n,"
         self._total = 0
+        self.complete = False
+        self.chars_read = 0
         with gzip.open(self.path, "rt", encoding="utf-8") as f:
             # 1) Skip to the start of the messages array (the '[' after "messages").
             buf = ""
             started = False
             while not started:
                 chunk = f.read(self._READ_CHUNK)
+                self.chars_read += len(chunk)
                 if not chunk:
                     return  # no messages array — empty/short archive
                 buf += chunk
@@ -549,12 +574,14 @@ class ArchiveIterator:
                 while pos < n and buf[pos] in _SEP:
                     pos += 1
                 if pos < n and buf[pos] == "]":
+                    self.complete = True
                     break  # end of messages array
                 if pos >= n:
                     # Consumed the buffer — compact + refill.
                     buf = ""
                     pos = 0
                     chunk = f.read(self._READ_CHUNK)
+                    self.chars_read += len(chunk)
                     if not chunk:
                         break
                     buf = chunk
@@ -566,6 +593,7 @@ class ArchiveIterator:
                     buf = buf[pos:]
                     pos = 0
                     chunk = f.read(self._READ_CHUNK)
+                    self.chars_read += len(chunk)
                     if not chunk:
                         done = True
                         break  # truncated file — stop gracefully

@@ -17,6 +17,10 @@
 #       archives of BOTH export modes, with its count, source and account
 #   [11] Off-site copies (1.65) of both modes' archives on another disk, then a restore drill
 #       from the original AND from the copy; a damaged copy must fail; no drill index stays behind
+#   [12] An index that is MERGED while it is scanned (Graylog optimises every index
+#       after it rotates) is read completely and once, and its point in time is closed
+#   [13] db-rebuild into an empty database gives the same archives, record counts and
+#       checksums as the lost one (both export modes); a file copied back is available again
 #
 # Uses throwaway configs + DBs + archive dirs under /tmp, so it never touches
 # the live service's database. A GELF TCP input must be listening on GELF_PORT.
@@ -574,6 +578,88 @@ else
 fi
 osc -X DELETE "$OS_URL/$SIDX" >/dev/null 2>&1
 
+echo "=== [12] An index that is merged while it is read ==="
+# Graylog optimises (force merges) an index about half a minute after it rotates,
+# which is when an export reads it. `_doc`, the tiebreaker of the cursor, is
+# numbered afresh by that merge. Build many small segments that share a few
+# milliseconds, merge them after the first page, and demand every document once.
+MIDX="jt_e2e_merge"
+merge_out="$(OS_URL="$OS_URL" MIDX="$MIDX" python3 - <<'PYEOF'
+import asyncio, json, os
+from glogarch.core.config import OpenSearchConfig
+from glogarch.opensearch.client import IncompleteIndexScan, OpenSearchClient
+
+CFG = OpenSearchConfig(hosts=[os.environ["OS_URL"]], verify_ssl=False)
+IDX, N, SEGS = os.environ["MIDX"], 30000, 15
+
+
+async def build(c, shards):
+    try:
+        await c._request("DELETE", f"/{IDX}")
+    except Exception as e:
+        assert "404" in str(e), e
+    await c._request("PUT", f"/{IDX}", json={
+        "settings": {"number_of_shards": shards, "number_of_replicas": 0,
+                     "refresh_interval": "-1", "merge.policy.segments_per_tier": 50,
+                     "merge.policy.max_merge_at_once": 50},
+        "mappings": {"properties": {"message": {"type": "keyword"}, "timestamp": {
+            "type": "date", "format": "uuuu-MM-dd HH:mm:ss.SSS"}}}})
+    per = N // SEGS
+    for s in range(SEGS):
+        rows = []
+        for k in range(per):
+            i = s * per + k
+            rows.append(json.dumps({"index": {"_id": f"d{i}"}}))
+            rows.append(json.dumps({"timestamp": f"2026-01-01 00:00:00.{(i * 7) % 3:03d}",
+                                    "message": f"m{i}"}))
+        await c._request("POST", f"/{IDX}/_bulk", content="\n".join(rows) + "\n",
+                         headers={"Content-Type": "application/x-ndjson"})
+        await c._request("POST", f"/{IDX}/_refresh")
+
+
+async def scan(shards, live):
+    async with OpenSearchClient(CFG) as c:
+        await build(c, shards)
+        if live:
+            c._snapshots_ok = False
+            c._SNAPSHOT_MAX_REOPEN = 0
+        got, merged = [], False
+        short = False
+        try:
+            async for docs in c.iter_index_docs(IDX, batch_size=1000,
+                                                delay_between_requests_ms=0):
+                got += [d["message"] for d in docs]
+                if not merged:
+                    merged = True
+                    await c._request("POST", f"/{IDX}/_forcemerge",
+                                     params={"max_num_segments": "1"})
+                    await c._request("POST", f"/{IDX}/_refresh")
+        except IncompleteIndexScan:
+            short = True
+        nodes = (await c._request("GET", "/_nodes/stats/indices/search"))["nodes"]
+        left = sum(n["indices"]["search"].get("point_in_time_current", 0) for n in nodes.values())
+        await c._request("DELETE", f"/{IDX}")
+        return {"read": len(got), "once": len(set(got)), "short": short, "pits_left": left}
+
+
+async def main():
+    print(json.dumps({"n": N, "one": await scan(1, False), "four": await scan(4, False),
+                      "live": await scan(1, True)}))
+
+asyncio.run(main())
+PYEOF
+)"
+merge_json="$(printf '%s\n' "$merge_out" | grep '^{' | tail -1)"
+echo "  $merge_json"
+if python3 -c '
+import json,sys
+d=json.loads(sys.argv[1]); n=d["n"]
+sys.exit(0 if all(d[k]["read"]==d[k]["once"]==n and not d[k]["short"] and not d[k]["pits_left"] for k in ("one","four")) else 1)' "$merge_json" 2>/dev/null; then
+  echo "  PASS: an index merged during the scan is read completely, once, and no point in time is left open"
+else
+  echo "FAIL: an index merged during the scan was not read completely: $(printf '%s\n' "$merge_out" | tail -5)"; FAIL=1
+fi
+
 echo "=== [9] Overflow hole: OS Direct re-run fetches exactly the missing millisecond ==="
 # An API-mode export cannot read past Graylog's 10,000-per-query ceiling inside
 # ONE millisecond. It archives everything else and reports the overflow — and
@@ -666,6 +752,39 @@ else
     echo "  OpenSearch Direct exit code $os_rc, its output:"; tail -60 "$W9/os.log" | cut -c1-400 | sed 's/^/    /'
     curl -s -u "$OS_USER:$OS_PASS" "$OS_URL/_cat/indices/graylog_*?h=index,docs.count,status" | sed 's/^/    /'
     curl -s -u "$OS_USER:$OS_PASS" "$OS_URL/_alias/graylog_deflector" | cut -c1-200 | sed 's/^/    /'; echo
+fi
+
+echo ""
+echo "=== [13] Rebuild the database from the archive files ==="
+# A lost database is replaced by what the files say, so the two must agree.
+sed "s#^database_path: .*#database_path: $W9/rebuilt.db#" "$W9/cfg.yaml" > "$W9/cfg-rebuild.yaml"
+chown jt-glogarch:jt-glogarch "$W9/cfg-rebuild.yaml"
+P13="sudo -u jt-glogarch python3 -m glogarch --config $W9/cfg-rebuild.yaml"
+$P13 db-rebuild --yes 2>&1 | grep -E "scanned|inserted|errors" | sed 's/^/    /'
+cmp13="$(sudo -u jt-glogarch python3 - <<PY
+import sqlite3
+def rows(p):
+    return {r[0]: r[1:] for r in sqlite3.connect(p).execute(
+        "SELECT file_path, message_count, checksum_sha256, server_name, stream_id FROM archives WHERE status='completed'")}
+a, b = rows("$W9/db.db"), rows("$W9/rebuilt.db")
+size = sqlite3.connect("$W9/rebuilt.db").execute("SELECT COUNT(*) FROM archives WHERE original_size_bytes > file_size_bytes").fetchone()[0]
+print("same" if a == b and a and size == len(b) else f"different: {len(a)} before, {len(b)} rebuilt, {sum(a[k] != b.get(k) for k in a)} not equal, {size} with a size",
+      len(a), sum(r[0] for r in a.values()))
+PY
+)"
+if [ "${cmp13%% *}" = "same" ]; then
+    echo "  PASS: the rebuilt database has the same archives, record counts and checksums (${cmp13#* } archives/records)"
+else
+    echo "FAIL: the rebuilt database is $cmp13"; FAIL=1
+fi
+back="$(sudo -u jt-glogarch python3 -c "import sqlite3;print(sqlite3.connect('$W9/rebuilt.db').execute('SELECT file_path FROM archives LIMIT 1').fetchone()[0])")"
+mv "$back" "$W9/aside"; $P13 verify >/dev/null 2>&1
+mv "$W9/aside" "$back"; $P13 db-rebuild --yes >/dev/null 2>&1
+state="$(sudo -u jt-glogarch python3 -c "import sqlite3;print(sqlite3.connect('$W9/rebuilt.db').execute('SELECT status FROM archives WHERE file_path=?', ('$back',)).fetchone()[0])")"
+if [ "$state" = "completed" ]; then
+    echo "  PASS: an archive marked missing is available again once its file is copied back"
+else
+    echo "FAIL: the archive whose file was copied back is still '$state'"; FAIL=1
 fi
 
 echo ""

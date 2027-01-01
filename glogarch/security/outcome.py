@@ -18,6 +18,11 @@ the answer with the finding as `metrics.outcome`:
   inside   inside hosts that opened a connection to the address
   firewall connections of the address the firewall refused / let through
   shared   the address stands for many people (content delivery network, public DNS server)
+  since, until   the time the records were read for, without a gap (1.68): a run reads its own window only,
+           and looks at a limited number of findings, so an incident that lasted for days can have an
+           outcome for a part of it. `covers()` says whether it is the whole of it
+  tried    a later look-up could not read all of it, so it is not asked again: "part" = it lasted longer
+           than a look-up reads, or its first records are deleted; "none" = nobody outside to look up
 
 `no_sign` is what the records show, not proof that nothing happened, and every text says so.
 It only reads, never changes a severity and never closes anything.
@@ -43,7 +48,7 @@ RESULTS = ("stopped", "no_sign", "look", "unknown")
 _RANK = {"stopped": 0, "no_sign": 1, "unknown": 2, "look": 3}
 BASIS = ("waf_blocked", "refused", "redirected", "no_answer", "answered", "server_error", "login", "no_login",
          "firewall", "no_contact", "contact_back", "reply")
-WEB = ("waf_scanner", "ai_service_probe")
+WEB = ("waf_scanner", "ai_service_probe", "decoy_path")
 AUTH = ("auth_bruteforce", "auth_spray", "auth_multi_host")
 DETECTORS = (*WEB, *AUTH, "auth_success_after_fail", "ids_alert_passed")
 MAX_FINDINGS = 12       # per run, the ones without an incident yet first
@@ -102,6 +107,44 @@ def worse(old: dict | None, new: dict | None) -> dict | None:
     if a == b == _RANK["look"]:
         return {**old, **new, "basis": list(dict.fromkeys([*(new.get("basis") or []), *(old.get("basis") or [])]))}
     return new if b >= a else old
+
+
+def covers(inc: dict) -> bool:
+    """The outcome was read for the whole time the incident lasted. One stored before 1.68 does not say."""
+    o = (inc.get("metrics") or {}).get("outcome") or {}
+    return bool(o.get("since") and o.get("until")) and o["since"] <= str(inc.get("first_seen") or "") \
+        and o["until"] >= str(inc.get("last_seen") or "")
+
+
+def unread(inc: dict) -> bool:
+    """Looking it up can still say something: no outcome, or one for a part of the time. Something to look
+    at stays that, whatever the rest shows."""
+    o = (inc.get("metrics") or {}).get("outcome") or {}
+    return inc.get("detector") in DETECTORS and o.get("result") != "look" and not o.get("tried") and not covers(inc)
+
+
+def merge_run(old: dict | None, new: dict | None) -> dict | None:
+    """The outcome after another run saw the incident again. A run that did not look, and time between two
+    runs that neither of them read, end what is known without a gap."""
+    if not old or not new:
+        out = dict(old or new or {})
+        if out.get("tried") == "part":
+            del out["tried"]
+        return out or None
+    out = {k: v for k, v in worse(old, new).items() if k not in ("since", "until", "tried")}
+    if new.get("since") and new.get("until"):
+        joined = old.get("since") and old.get("until") and new["since"] <= old["until"]
+        out["since"] = min(old["since"], new["since"]) if joined else new["since"]
+        out["until"] = max(old["until"], new["until"]) if joined else new["until"]
+        if joined and old.get("tried") == "part":
+            out["tried"] = "part"
+    return out
+
+
+def merge_lookup(old: dict | None, new: dict) -> dict:
+    """The outcome after a look-up (campaign.check_outcomes): the worse result, and the time this one read."""
+    out = {k: v for k, v in (worse(old, new) or {}).items() if k not in ("since", "until", "tried")}
+    return {**out, **{k: new[k] for k in ("since", "until", "tried") if new.get(k)}}
 
 
 def turned(old: dict | None, new: dict | None) -> bool:
@@ -184,6 +227,7 @@ async def add_outcome(fetch_groups, findings: list[dict], fm: FieldMap, own, net
     def there(*names):
         return not have or all(n in have for n in names)
 
+    since, until = (x.strftime("%Y-%m-%dT%H:%M:%SZ") for x in (time_from, time_to))
     addrs = list(dict.fromkeys(a for _, l in todo for a in l))[:MAX_ADDRESSES]
     covered = set(addrs)
     # who signed in from these addresses
@@ -230,7 +274,7 @@ async def add_outcome(fetch_groups, findings: list[dict], fm: FieldMap, own, net
     for f, mine in todo:
         m = f.setdefault("metrics", {})
         det = f["detector"]
-        out: dict = {"result": "unknown", "basis": []}
+        out: dict = {"result": "unknown", "basis": [], "since": since, "until": until}
         checked = all(a in covered for a in mine)
         who = [[f"{acct} ({a})" if len(mine) > 1 else acct, n] for a in mine for acct, n in (logins.get(a) or {}).items()]
         who.sort(key=lambda x: -x[1])

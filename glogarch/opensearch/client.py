@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from datetime import datetime
+from contextlib import aclosing
 from typing import Any, AsyncIterator
 
 import httpx
@@ -47,6 +47,53 @@ class IncompleteIndexScan(Exception):
                f"({missing:,} missing")
         msg += f", {shards} shards)" if shards and shards > 1 else ")"
         super().__init__(msg)
+
+
+class _ScanCursor:
+    """Where one scan stands: its point in time and its last sort key."""
+
+    def __init__(self, index: str, preference: str | None, pit: str | None = None):
+        self.index = index
+        self.preference = preference
+        self.pit = pit
+        self.after: list | None = None
+        self.done = False
+        self.reopened = 0
+        self._last_ids: set[str] = set()    # returned already, at the last timestamp
+        self._skip: set[str] = set()
+
+    def repeats(self, hits: list[dict]) -> bool:
+        """Did the records of the last millisecond change their order?"""
+        return any(h.get("_id") in self._last_ids and h["_id"] not in self._skip
+                   for h in hits if h.get("sort") and self.after
+                   and h["sort"][0] == self.after[0])
+
+    def restart_last_millisecond(self, pit: str | None) -> None:
+        self.pit = pit
+        if self.after:
+            self.after = [self.after[0], -1]
+            self._skip = set(self._last_ids)
+
+    def take(self, hits: list[dict]) -> list[dict]:
+        """Move past a page; returns the documents not returned before."""
+        if not hits:
+            self.done = True
+            return []
+        before = self.after
+        self.after = hits[-1].get("sort")
+        fresh = [h for h in hits if h.get("_id") not in self._skip] if self._skip else hits
+        if not self.after:
+            self.done = True        # cannot page further
+            return fresh
+        last = self.after[0]
+        if not before or before[0] != last:
+            self._last_ids, self._skip = set(), set()
+        for h in reversed(hits):
+            if h["sort"][0] != last:
+                break
+            if h.get("_id"):
+                self._last_ids.add(h["_id"])
+        return fresh
 
 
 class OpenSearchClient:
@@ -310,6 +357,14 @@ class OpenSearchClient:
         primary and replica between requests, and their `_doc` order can differ —
         which would reintroduce exactly the bug being fixed.
 
+        **Why it reads a point in time.** `_doc` is also not stable over TIME: a
+        segment merge numbers the documents afresh, and Graylog optimises every
+        index shortly after it rotates, which is when a scheduled export reads
+        it. A page boundary inside one busy millisecond then skips whatever moved
+        in front of the cursor. A point in time keeps the segments the scan
+        started with. Where the server has none, the live index is read and the
+        count at the end is the safety net.
+
         The per-shard streams are MERGED here, so this method still yields in
         global timestamp order. That is not cosmetic: the exporter closes and
         RECORDS a chunk archive the moment a timestamp crosses an hour boundary,
@@ -350,19 +405,34 @@ class OpenSearchClient:
         total_fetched = 0
         per_shard_fetched: dict[int, int] = {}
 
-        if shards > 1:
-            scan = self._scan_shards_merged(
-                index_name, body, shards, batch_size,
-                delay_between_requests_ms, per_shard_fetched)
+        if os.environ.get("JT_OS_SCAN_SINGLE_CURSOR") == "1":
+            cursors = [_ScanCursor(index_name, None)]
         else:
-            scan = self._scan_single_cursor(
-                index_name, body, batch_size, delay_between_requests_ms)
+            # One shard: `_primary` and not `_shards:0`, because "1" is also what
+            # an unreadable shard count becomes.
+            prefs = ([f"_shards:{s}|_primary" for s in range(shards)]
+                     if shards > 1 else ["_primary"])
+            cursors = [_ScanCursor(index_name, p) for p in prefs]
+        try:
+            for cur in cursors:
+                if cur.preference:
+                    cur.pit = await self._open_snapshot(index_name, cur.preference)
+            if shards > 1:
+                scan = self._scan_shards_merged(
+                    index_name, body, cursors, batch_size,
+                    delay_between_requests_ms, per_shard_fetched)
+            else:
+                scan = self._scan_single_cursor(
+                    index_name, body, batch_size, delay_between_requests_ms, cursors[0])
 
-        async for docs in scan:
-            yield docs
-            total_fetched += len(docs)
-            if progress_callback:
-                progress_callback(total_fetched, total)
+            async with aclosing(scan):
+                async for docs in scan:
+                    yield docs
+                    total_fetched += len(docs)
+                    if progress_callback:
+                        progress_callback(total_fetched, total)
+        finally:
+            await self._close_snapshots(cursors)
 
         # Reconcile what we actually read against what the index said it held.
         # Without this the scan reports success no matter how much it skipped,
@@ -392,39 +462,121 @@ class OpenSearchClient:
         log.info("Index fetch completed", index=index_name, fetched=total_fetched,
                  shards=shards)
 
+    # --- Point-in-time reads ---
+
+    _SNAPSHOT_KEEP_ALIVE = "10m"
+    _SNAPSHOT_MAX_REOPEN = 3
+    # Turned off for the rest of a run once the server says it has no such
+    # function (OpenSearch before 2.4, Elasticsearch 7.10) or refuses it.
+    _snapshots_ok = True
+
+    async def _open_snapshot(self, index_name: str, preference: str) -> str | None:
+        """Open a point in time, or None when this server cannot give one."""
+        if not self._snapshots_ok:
+            return None
+        try:
+            resp = await self._request(
+                "POST", f"/{index_name}/_search/point_in_time",
+                params={"keep_alive": self._SNAPSHOT_KEEP_ALIVE,
+                        "preference": preference})
+            return resp.get("pit_id") or None
+        except Exception as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status in (400, 401, 403, 405):
+                self._snapshots_ok = False
+            log.warning("No point in time for this scan; reading the live index. "
+                        "An index that is merged during the scan can come back "
+                        "incomplete (this is checked at the end)",
+                        index=index_name, status=status, error=str(e))
+            return None
+
+    async def _close_snapshots(self, cursors: list["_ScanCursor"]) -> None:
+        ids = [c.pit for c in cursors if c.pit]
+        if not ids:
+            return
+        try:
+            await self._request("DELETE", "/_search/point_in_time",
+                                json={"pit_id": ids})
+        except Exception as e:
+            log.debug("Could not close the point in time; it expires by itself",
+                      error=str(e))
+
+    async def _next_page(self, cur: "_ScanCursor", body: dict, size: int) -> list[dict]:
+        """The next documents of this cursor, or [] at its end.
+
+        A point in time can be lost (a node restarts, a long backpressure pause
+        outlives the keep-alive). A new one numbers `_doc` afresh, so the old
+        position means nothing inside the last millisecond: that millisecond is
+        read again from its start and the documents already returned are left out
+        by id.
+        """
+        while not cur.done:
+            b = dict(body)
+            b["size"] = size
+            if cur.after:
+                b["search_after"] = cur.after
+            try:
+                if cur.pit:
+                    b["pit"] = {"id": cur.pit, "keep_alive": self._SNAPSHOT_KEEP_ALIVE}
+                    resp = await self.post("/_search", json=b)
+                else:
+                    params = {"preference": cur.preference} if cur.preference else None
+                    resp = await self.post(f"/{cur.index}/_search", json=b, params=params)
+            except httpx.HTTPStatusError as e:
+                if (not cur.pit or cur.reopened >= self._SNAPSHOT_MAX_REOPEN
+                        or e.response.status_code not in (404, 500, 502, 503)):
+                    raise
+                cur.reopened += 1
+                pit = await self._open_snapshot(cur.index, cur.preference)
+                if not pit:
+                    raise
+                log.warning("The point in time was lost; continuing with a new one",
+                            index=cur.index, attempt=cur.reopened)
+                cur.restart_last_millisecond(pit)
+                continue
+            raw = resp.get("hits", {}).get("hits", [])
+            if (not cur.pit and cur.reopened < self._SNAPSHOT_MAX_REOPEN
+                    and cur.repeats(raw)):
+                # The live index was merged between two pages. Repeated records
+                # can make up for the skipped ones in the count, so the check at
+                # the end would not see it.
+                cur.reopened += 1
+                log.info("The index changed its order between two pages; reading "
+                         "the last millisecond again", index=cur.index)
+                cur.restart_last_millisecond(None)
+                continue
+            cur.reopened = 0
+            if cur.pit:
+                cur.pit = resp.get("pit_id") or cur.pit
+            hits = cur.take(raw)
+            if hits:
+                return hits
+        return []
+
     async def _scan_single_cursor(
         self, index_name: str, body: dict, batch_size: int, delay_ms: int,
+        cur: "_ScanCursor",
     ) -> AsyncIterator[list[dict]]:
-        """One `search_after` cursor over the whole index (single-shard only)."""
-        body = dict(body)
-        search_after = None
+        """One cursor over the whole index (single-shard only)."""
+        size = batch_size
         while True:
-            if search_after:
-                body["search_after"] = search_after
-
-            resp = await self.post(f"/{index_name}/_search", json=body)
-            hits = resp.get("hits", {}).get("hits", [])
+            hits = await self._next_page(cur, body, size)
+            # The page running dry is the ONLY end. Do NOT stop on a document
+            # count: `total` is a point-in-time `_count`; if it under-counts the
+            # loop would stop early and skip the tail.
             if not hits:
                 break
 
-            body["size"] = self._fit_page_size(
-                hits, body["size"], batch_size, self._TARGET_PAGE_BYTES, index_name)
+            size = self._fit_page_size(
+                hits, size, batch_size, self._TARGET_PAGE_BYTES, index_name)
 
             yield self._hits_to_docs(hits)
 
             if delay_ms > 0:
                 await asyncio.sleep(delay_ms / 1000.0)
 
-            # Terminate ONLY when the sort cursor is gone or the page ran dry.
-            # Do NOT stop at `fetched >= total`: `total` is a point-in-time
-            # `_count`; if it under-counts (concurrent merge/refresh drift) the
-            # loop would stop early and skip the tail.
-            search_after = hits[-1].get("sort")
-            if not search_after:
-                break
-
     async def _scan_shards_merged(
-        self, index_name: str, body: dict, shards: int, batch_size: int,
+        self, index_name: str, body: dict, cursors: list["_ScanCursor"], batch_size: int,
         delay_ms: int, fetched_out: dict[int, int],
     ) -> AsyncIterator[list[dict]]:
         """One cursor PER SHARD, merged back into global timestamp order.
@@ -450,6 +602,7 @@ class OpenSearchClient:
         `_TARGET_PAGE_BYTES / (2 * shards)`, so 2N buffers weigh what one page
         used to on the co-located VM this product keeps getting OOM-killed on.
         """
+        shards = len(cursors)
         # A page in hand + a page in flight, per shard.
         per_shard_target = max(1, self._TARGET_PAGE_BYTES // (2 * shards))
         # The 500-document floor is a THROUGHPUT floor, sized for one cursor.
@@ -462,31 +615,23 @@ class OpenSearchClient:
             "shard": s,
             "hits": [],
             "pos": 0,
-            "after": None,
+            "cursor": cursors[s],
             "done": False,
             "task": None,
             "size": max(per_shard_floor, batch_size // shards),
             "fetched": 0,
         } for s in range(shards)]
 
-        async def fetch(st: dict, after) -> list[dict]:
-            b = dict(body)
-            b["size"] = st["size"]
-            if after:
-                b["search_after"] = after
+        async def fetch(st: dict) -> list[dict]:
             if delay_ms > 0:
                 await asyncio.sleep(delay_ms / 1000.0)
-            resp = await self.post(
-                f"/{index_name}/_search", json=b,
-                # `_primary` pins the copy — see iter_index_docs' docstring.
-                params={"preference": f"_shards:{st['shard']}|_primary"})
-            return resp.get("hits", {}).get("hits", [])
+            return await self._next_page(st["cursor"], body, st["size"])
 
         def prefetch(st: dict) -> None:
             """Start the NEXT page for this shard, now, while we merge."""
             if st["done"] or st["task"] is not None:
                 return
-            st["task"] = asyncio.create_task(fetch(st, st["after"]))
+            st["task"] = asyncio.create_task(fetch(st))
 
         async def land(st: dict) -> None:
             """Take delivery of the page in flight and queue the one after it."""
@@ -500,10 +645,9 @@ class OpenSearchClient:
                 hits, st["size"], batch_size, per_shard_target, index_name,
                 floor=per_shard_floor)
             st["hits"], st["pos"] = hits, 0
-            st["after"] = hits[-1].get("sort")
             st["fetched"] += len(hits)
             fetched_out[st["shard"]] = st["fetched"]
-            if not st["after"]:
+            if st["cursor"].done:
                 st["done"] = True      # cannot page further; drain, then stop
             else:
                 prefetch(st)

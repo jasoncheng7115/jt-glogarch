@@ -2158,11 +2158,11 @@ async def _fetch_date_fields(c, base, auth, hdr, secs) -> set:
 def archive_summary_sections(db, lang: str = "zh-TW") -> tuple[dict, list[dict]]:
     """Executive KPIs + archive/job/audit charts from jt-glogarch's own DB."""
     L = {"zh-TW": {
-            "kpi_arch": "封存份數", "kpi_msgs": "記錄總數", "kpi_size": "壓縮後大小", "kpi_orig": "原始大小",
-            "sec_trend": "封存趨勢（近 30 天）", "trend_desc": "每日新增封存的記錄數。",
-            "chart_msgs": "每日封存記錄數", "sec_jobs": "作業概況", "chart_jobs": "作業結果分布",
-            "jobs_desc": "近期匯出/匯入/清除/驗證作業的結果。", "sec_audit": "操作稽核",
-            "audit_desc": "近 7 天 Graylog 操作稽核統計。", "chart_ops": "每日操作次數",
+            "kpi_arch": "歸檔份數", "kpi_msgs": "記錄總數", "kpi_size": "壓縮後大小", "kpi_orig": "原始大小",
+            "sec_trend": "歸檔趨勢（近 30 天）", "trend_desc": "每日新增歸檔的記錄數。",
+            "chart_msgs": "每日歸檔記錄數", "sec_jobs": "作業概況", "chart_jobs": "作業結果分布",
+            "jobs_desc": "近期匯出/匯入/清除/驗證作業的結果。", "sec_audit": "行為稽核",
+            "audit_desc": "近 7 天 Graylog 行為稽核統計。", "chart_ops": "每日操作次數",
             "ok": "成功", "failed": "失敗", "running": "執行中", "cancelled": "已取消"},
          "en": {
             "kpi_arch": "Archives", "kpi_msgs": "Total Records", "kpi_size": "Compressed", "kpi_orig": "Original",

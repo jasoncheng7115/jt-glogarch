@@ -17,6 +17,7 @@
   /* an AI summary: sections follow one another (a four-line summary on a page of its own read as a gap);
      a section title stays with what comes after it */
   .page.page-flow { page-break-after: auto; break-after: auto; }
+  .page.page-flow + .page:not(.page-flow) { page-break-before: always; break-before: page; }
   .page.page-flow + .page.page-flow h1.section, .page.page-flow + .page.page-flow .summary-title { margin-top: 12mm; }
   /* break-after: avoid is not kept before a flex row of cards (measured: a title left alone at the foot of
      a page): when the first card cannot be split, the title and that card are kept in one box. In a
@@ -196,6 +197,9 @@
   ol.text-list { list-style: none; counter-reset: rec; padding-left: 0; }
   ol.text-list li { counter-increment: rec; position: relative; padding: 2.2mm 0 2.2mm 10mm; margin: 0;
                     border-bottom: 1px dashed var(--line); line-height: 1.75; }
+  ol.text-list li { break-inside: avoid; page-break-inside: avoid; }
+  /* never one item alone on the last page */
+  ol.text-list li:nth-last-child(-n+2) { break-before: avoid; page-break-before: avoid; }
   ol.text-list li:last-child { border-bottom: 0; }
   ol.text-list li::before { content: counter(rec); position: absolute; left: 0; top: 2.4mm; width: 6.5mm; height: 6.5mm;
                             border-radius: 50%; background: var(--brand); color: #fff; font-size: 11px; font-weight: 700;
@@ -266,9 +270,10 @@
   <!-- Sections -->
   {% for sec in sections %}
   {%- set w0 = sec.widgets[0] if sec.type == 'charts' and sec.widgets else none %}
-  {%- set keep_first = report.flow_sections and w0 and not w0.half and not (w0.kind == 'single' and w0.compact) and w0.kind != 'svgrows' and not (w0.kind == 'image' and (w0.flow or w0.tall)) %}
+  {%- set flow = report.flow_sections or sec.flow %}
+  {%- set keep_first = flow and w0 and not w0.half and not (w0.kind == 'single' and w0.compact) and w0.kind != 'svgrows' and not (w0.kind == 'image' and (w0.flow or w0.tall)) %}
   {%- set first_runs_on = keep_first and w0.kind == 'table' and w0.rows|length > 8 %}
-  <div class="page{% if report.flow_sections %} page-flow{% endif %}">
+  <div class="page{% if flow %} page-flow{% endif %}">
     {% if keep_first %}<div class="keep-first{% if first_runs_on %} keep-flow{% endif %}">{% endif %}
     <h1 class="section">{{ sec.title }}</h1>
     {% if sec.description and sec.type != 'note' %}<div class="desc">{{ sec.description }}</div>{% endif %}
@@ -293,14 +298,13 @@
       {#- a summary (flow_sections): only a run of half-width cards shares a flex row; every other card is a
           plain block, which Chromium splits and places reliably (a card after a flex row jumped to the next
           page with room left) #}
-      {%- set flow = report.flow_sections %}
       {% if not flow %}<div class="widgets">{% endif %}{% for w in sec.widgets %}
       {%- set pair = w.half or (w.kind == 'single' and w.compact) %}
       {%- set prev = loop.previtem %}{% set nxt = loop.nextitem %}
       {%- set prev_pair = prev is defined and prev and (prev.half or (prev.kind == 'single' and prev.compact)) %}
       {%- set next_pair = nxt is defined and nxt and (nxt.half or (nxt.kind == 'single' and nxt.compact)) %}
       {% if flow and pair and not prev_pair %}<div class="widgets">{% endif %}
-      <div class="card{% if w.kind == 'text' %} card-finding{% elif w.kind == 'image' and w.flow %} card-rows{% elif w.kind == 'image' and w.block %} card-block{% if w.half %} card-half{% endif %}{% elif w.kind == 'image' and w.tall %} card-image{% elif w.kind == 'svgrows' %} card-rows{% elif w.kind == 'single' and w.compact %} card-number{% elif w.kind == 'table' and report.flow_sections and w.rows|length > 8 %} card-split{% endif %}">
+      <div class="card{% if w.kind == 'text' %} card-finding{% elif w.kind == 'image' and w.flow %} card-rows{% elif w.kind == 'image' and w.block %} card-block{% if w.half %} card-half{% endif %}{% elif w.kind == 'image' and w.tall %} card-image{% elif w.kind == 'svgrows' %} card-rows{% elif w.kind == 'single' and w.compact %} card-number{% elif w.kind == 'table' and flow and w.rows|length > 8 %} card-split{% endif %}">
         {% if w.title or w.num %}<h2 class="widget">{% if w.num %}<span class="fnum">{{ w.num }}</span>{% endif %}<span>{{ w.title }}</span></h2>{% endif %}
         {% if w.description %}<div class="desc">{{ w.description }}</div>{% endif %}
         {% if w.kind == 'single' %}

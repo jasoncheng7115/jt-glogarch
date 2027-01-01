@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 from glogarch.security.detectors import DETECTORS, rule_title, sev_rank
 from glogarch.security.engine import build_query, is_external, lucene_quote
-from glogarch.security.outcome import DETECTORS as WITH_OUTCOME, attackers, worse
+from glogarch.security.outcome import DETECTORS as WITH_OUTCOME, attackers, covers, unread, worse
 from glogarch.security.shared_sources import shared_kind
 from glogarch.utils.logging import get_logger
 
@@ -28,13 +28,14 @@ log = get_logger("security.campaign")
 
 LOOKBACK_HOURS = 24
 DETECTOR = "multi_attack"
-KIND_OF = {"waf_scanner": "web", "ai_service_probe": "ai", "ids_alert_passed": "ids", "auth_bruteforce": "login",
+KIND_OF = {"waf_scanner": "web", "decoy_path": "web", "ai_service_probe": "ai", "ids_alert_passed": "ids", "auth_bruteforce": "login",
            "auth_spray": "login", "auth_multi_host": "login", "auth_success_after_fail": "access",
            "account_new_source": "access"}
 KINDS = ("web", "ai", "ids", "login", "access", "rule")
 MAX_INCIDENTS = 1000        # open incidents read for the overview
 MAX_CHECK = 24              # incidents one request looks up (each a few queries on the site's Graylog)
 MAX_CLOSE = 500
+LOOKUP_HOURS = 72           # a look-up reads the newest this many hours of an incident that lasted longer
 _CTX = ("vhost", "source", "destination_ip", "user_name", "uri")
 _TARGETS = ("vhost", "destination_ip", "source")
 _DEF = next(d for d in DETECTORS if d.id == DETECTOR)
@@ -165,12 +166,13 @@ def open_incidents(db, server: str | None) -> tuple[list[dict], int]:
     return rows, total
 
 
-def overview(db, settings, *, server: str = "", nets=None) -> dict:
-    """Open incidents by external address, the ones a person should look at first."""
+def overview(db, settings, *, server: str = "", nets=None, rows: list[dict] | None = None) -> dict:
+    """Open incidents by external address, the ones a person should look at first. `rows`: these instead of
+    the newest ones."""
     from glogarch.security.attack import TACTICS, incident_techniques
     from glogarch.security.known_benign import own_networks
     own = own_networks(settings)
-    rows, total = open_incidents(db, server)
+    rows, total = open_incidents(db, server) if rows is None else (rows, len(rows))
     verdicts = db.latest_security_verdicts([r["id"] for r in rows])
     order = [t for t, _ in TACTICS]
     groups: dict[tuple[str, str], dict] = {}
@@ -182,11 +184,12 @@ def overview(db, settings, *, server: str = "", nets=None) -> dict:
             other += 1
             continue
         o = m.get("outcome") or {}
-        if not o and inc["detector"] in WITH_OUTCOME:
+        if unread(inc):
             unchecked += 1
         item = {"id": inc["id"], "detector": inc["detector"], "title": rule_title(inc["detector"], m),
                 "entity": inc["entity"], "severity": inc["severity"], "status": inc["status"],
                 "first_seen": inc["first_seen"], "last_seen": inc["last_seen"], "result": o.get("result", ""),
+                "part": bool(o) and inc["detector"] in WITH_OUTCOME and not covers(inc),
                 "verdict": (verdicts.get(inc["id"]) or {}).get("verdict") or "", "reply": _is_reply(inc),
                 "ai_outcome": (verdicts.get(inc["id"]) or {}).get("outcome") or ""}
         for a in addrs:
@@ -228,26 +231,29 @@ def overview(db, settings, *, server: str = "", nets=None) -> dict:
             "look": sum(1 for g in out if g["result"] == "look"), "closable": closable}
 
 
-def closable_ids(groups: list[dict]) -> list[int]:
+def closable_ids(groups: list[dict], most: int | None = MAX_CLOSE) -> list[int]:
     """Open incidents whose records show no success, of addresses with nothing to look at. One the AI
-    found to have succeeded stays: a person reads that one."""
+    found to have succeeded stays: a person reads that one. So does one looked at for a part of its time."""
     keep = {i["id"] for g in groups if g["result"] == "look" for i in g["incidents"]}
-    out = []
+    # an attack in several ways has no look-up of its own: its result is its parts'
+    keep |= {i["id"] for g in groups if any(p["part"] for p in g["incidents"])
+             for i in g["incidents"] if i["part"] or i["detector"] == DETECTOR}
+    out: dict[int, None] = {}
     for g in groups:
         for i in g["incidents"]:
             if i["id"] in keep or i["id"] in out or i["result"] not in ("stopped", "no_sign"):
                 continue
             if i["ai_outcome"] == "succeeded":
                 continue
-            out.append(i["id"])
-    return out[:MAX_CLOSE]
+            out[i["id"]] = None
+    return list(out)[:most]
 
 
 # ---- outcomes of older incidents ---------------------------------------------------
 
 async def check_outcomes(settings, db, incidents: list[dict]) -> dict:
-    """Looks up the outcome of stored incidents in the window of their last run, as a run would have
-    (nothing else is read again). Incidents seen by the same run share their queries.
+    """Looks up the outcome of stored incidents for the whole time they lasted (1.68; the newest
+    LOOKUP_HOURS of a longer one), as a run would have. Incidents of the same time share their queries.
     Returns {"checked": n, "errors": [...]}."""
     from glogarch.graylog.client import GraylogClient
     from glogarch.ratelimit.limiter import RateLimiter
@@ -258,19 +264,22 @@ async def check_outcomes(settings, db, incidents: list[dict]) -> dict:
     from glogarch.security.runner import _ipam_nets, parse_db_ts
     from glogarch.security.sigma_library import graylog_fields
     cfg, own, nets = settings.security, own_networks(settings), _ipam_nets(settings, db)
-    fm = FieldMap.from_config(cfg.field_map)
+    fm, window = FieldMap.from_config(cfg.field_map), timedelta(minutes=int(cfg.window_minutes))
     todo = [i for i in incidents if i["detector"] in WITH_OUTCOME and i.get("query")][:MAX_CHECK]
-    batches: dict[tuple[str, str], list[dict]] = {}
+    batches: dict[tuple[str, str, str], list[dict]] = {}
     for i in todo:
-        batches.setdefault((i["server"], i["last_seen"]), []).append(i)
+        batches.setdefault((i["server"], i["first_seen"], i["last_seen"]), []).append(i)
     checked, errors, fields = 0, [], {}
-    for (name, last), incs in batches.items():
+    for (name, first, last), incs in batches.items():
         if name and not settings.has_server(name):
             errors.append(f"Graylog server {name} is no longer configured")
             continue
-        server, t1 = settings.get_server(name or None), parse_db_ts(last)
+        server, seen, t1 = settings.get_server(name or None), parse_db_ts(first), parse_db_ts(last)
         if t1 is None:
             continue
+        t1 += timedelta(minutes=1)
+        start = min(seen or t1, t1) - window
+        t0 = max(start, t1 - timedelta(hours=LOOKUP_HOURS))
 
         async def known(server=server):
             if server.name not in fields:
@@ -279,18 +288,30 @@ async def check_outcomes(settings, db, incidents: list[dict]) -> dict:
         found = [{**i, "metrics": dict(i.get("metrics") or {})} for i in incs]
         for f in found:
             f["metrics"].pop("outcome", None)
+        part = {f["id"] for f in found} if t0 > start else set()
         try:
             async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
+                fetch = make_group_fetch(client)
                 for k in range(0, len(found), 12):
-                    await add_outcome(make_group_fetch(client), found[k:k + 12], fm, own, nets,
-                                      (t1 - timedelta(minutes=int(cfg.window_minutes))).replace(tzinfo=timezone.utc),
-                                      (t1 + timedelta(minutes=1)).replace(tzinfo=timezone.utc), errors, known_fields=known)
+                    await add_outcome(fetch, found[k:k + 12], fm, own, nets, t0.replace(tzinfo=timezone.utc),
+                                      t1.replace(tzinfo=timezone.utc), errors, known_fields=known)
+                # the first records of a long one may be deleted by now: then this is the rest of it
+                for f in found if not part and t1 - start > 2 * window else []:
+                    fld = str(f.get("entity_field") or "") or fm.peer[0]
+                    if not await fetch(f["query"], [fld], start.replace(tzinfo=timezone.utc),
+                                       (start + window + timedelta(minutes=1)).replace(tzinfo=timezone.utc), [1]):
+                        part.add(f["id"])
         except Exception as e:
             log.warning("Outcome of older incidents not read", server=name, error=str(e)[:200])
             errors.append(str(e)[:200])
             continue
         for f in found:
             # one without an external attacker has nothing to look up; stored, so that it is not asked again
-            db.set_security_outcome(f["id"], f["metrics"].get("outcome") or {"result": "unknown", "basis": []})
+            out = f["metrics"].get("outcome") or {"result": "unknown", "basis": [], "tried": "none"}
+            if f["id"] in part and not out.get("tried"):
+                out = {**out, "tried": "part"}
+                if t0 == start:
+                    out.pop("since", None)
+            db.set_security_outcome(f["id"], out)
             checked += 1
     return {"checked": checked, "errors": errors[:5]}

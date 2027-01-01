@@ -5,10 +5,16 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from glogarch.archive.storage import ArchiveStorage
+
+
+def not_in_the_future(archives: list) -> list:
+    """The archives a run may continue from: those that do not end in the future."""
+    limit = datetime.now(timezone.utc).replace(tzinfo=None) + FUTURE_SLACK
+    return [a for a in archives if a.time_to and _ensure_naive(a.time_to) <= limit]
 
 
 def _ensure_naive(dt: datetime) -> datetime:
@@ -17,7 +23,7 @@ def _ensure_naive(dt: datetime) -> datetime:
         return dt.replace(tzinfo=None)
     return dt
 from glogarch.core.config import ExportConfig, GraylogServerConfig, RateLimitConfig
-from glogarch.core.database import ArchiveDB
+from glogarch.core.database import FUTURE_SLACK, ArchiveDB
 from glogarch.core.models import (
     ArchiveMetadata,
     ArchiveRecord,
@@ -845,6 +851,8 @@ class Exporter:
     @staticmethod
     def _cleanup_writer(writer, path):
         """Safely close writer and remove partial file."""
+        if getattr(writer, "finished", False):
+            return      # a whole archive, recorded or about to be: the error came after it
         try:
             if writer._file:
                 writer._file.close()
@@ -852,6 +860,8 @@ class Exporter:
         except Exception as e:
             log.warning("Could not close the archive writer during partial-file cleanup", error=str(e))
         try:
+            # Only what THIS writer wrote: an older archive of the same hour stays.
+            path = getattr(writer, "work_path", path)
             if path.exists():
                 path.unlink()
             sha_path = path.with_suffix(path.suffix + ".sha256")
@@ -940,11 +950,15 @@ class Exporter:
         Falls back to any archive for this server if no stream-specific match found.
         This avoids re-scanning time ranges that were already exported under a
         different stream configuration (e.g. NULL stream_id vs explicit stream).
+
+        An archive that ends in the future (an OpenSearch export of records whose
+        sender had a wrong clock or year) is never the resume point: every later
+        run would start after its own end and export nothing, with no error.
         """
-        all_archives = self.db.list_archives(
+        all_archives = not_in_the_future(self.db.list_archives(
             server=self.server_config.name,
             status=ArchiveStatus.COMPLETED,
-        )
+        ))
         if not all_archives:
             return None
 

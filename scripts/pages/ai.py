@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from lib import D, GH, code, dialogs, footer, header, page, reg, section, t, ticks, tk, PREFIX
+from lib import D, GH, code, dialogs, footer, header, page, reg, section, sponsor_btn, t, ticks, tk, PREFIX
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 I18N = os.path.normpath(os.path.join(HERE, "..", "..", "glogarch", "web", "static", "js", "i18n.js"))
@@ -69,7 +69,7 @@ def hero():
     {t("Ask a question the way you would ask a colleague. The model looks things up in Graylog through read-only tools, as your own Graylog account, and answers with the numbers Graylog computed. Every lookup is listed under the answer and opens in Graylog with one click. It runs on your own LLM server and is off by default.",
        "像問同事一樣發問。模型以您自己的 Graylog 帳號、透過唯讀工具向 Graylog 查詢，再用 Graylog 算出的數字回答。每一次查詢都列在答案下方，點一下就能在 Graylog 開啟同樣的查詢。使用您自己的 LLM 伺服器，預設關閉。",
        "同僚に聞くように質問してください。モデルはあなた自身の Graylog アカウントで、読み取り専用ツールを通して Graylog を調べ、Graylog が計算した数字で答えます。調べた内容はすべて回答の下に並び、ワンクリックで Graylog で開けます。自前の LLM サーバーで動き、既定では無効です。", tag="p", cls="lead")}
-    <div class="btns"><a class="btn primary" href="index.html" id="home-btn">← {tk("nav_home")}</a><a class="btn" href="how.html" id="how-btn">{tk("nav_how")}</a><a class="btn" href="{GH}">GitHub</a></div>
+    <div class="btns"><a class="btn primary" href="index.html" id="home-btn">← {tk("nav_home")}</a><a class="btn" href="how.html" id="how-btn">{tk("nav_how")}</a><a class="btn" href="{GH}">GitHub</a>{sponsor_btn("hero")}</div>
     <div class="chips">{chips}</div>
   </div>
 </div></div>

@@ -450,6 +450,8 @@ security:
   fast_enabled: false         # v1.67.0: a quick check between two runs, only the detections of an attack going on now
   fast_minutes: 5             # 2..30; must be shorter than interval_minutes, otherwise there is no quick check
   reopen_hours: 24            # quiet this long ends an incident; a later sighting opens a new one
+  settle_auto: false          # v1.68.0: after each run, close incidents that are over (the reason is kept; can be taken back)
+  settle_days: 7              # 3..90: quiet this long before an incident counts as over, also in the manual list
   new_days: 90                # NEW badge when the detector has not seen the entity for N days
   notify_min_severity: high   # high | medium | low | off
   renotify_hours: 24          # an ongoing incident is mentioned again after N hours
@@ -471,6 +473,10 @@ security:
   block_readers: []           # firewalls that may read the list; empty = any address that knows the URL
   use_wazuh_vulns: false      # v1.59.0: keep each host's open vulnerabilities from Wazuh's events; they raise its risk rank
   own_addresses: []           # v1.39.0: the site's own public addresses and networks (up to 10,000 entries)
+  decoys: {}                  # v1.71.0: names that exist only to be touched, at most 20 of each kind:
+                              #   {account: [adm_backup2], address: [10.20.30.250], path: [/old-admin],
+                              #   file: [finance/payroll_all.xlsx], text: [JT-DECOY-7Q4X2M9K]}
+                              #   Empty: the detections decoy_path and decoy_used ask Graylog nothing.
   service_accounts: []        # v1.58.0: accounts used by programs ("svc_*"; * = any text); the detection
                               #   service_interactive reports only these
   field_map: {}               # v1.35.0: where this site keeps what the built-in detections read (Settings -> Field mapping);
@@ -520,6 +526,10 @@ security:
       enabled: false                 #   7-day learning per account)
     new_destination:                 # v1.52.0, off by default (only addresses rated critical or high in
       enabled: false                 #   the asset list; 7-day learning per address)
+    beaconing:                       # v1.71.0, off by default (firewall records with source and destination;
+      enabled: false                 #   7-day learning; +1 search per run, and up to 20 that read times)
+      min_count: 12                  # connections at a regular interval in one run; at least 8
+      exclude: "destination_port:123"  # the default: the time service
     multi_attack:                    # v1.66.0, on by default: one external address with two or more kinds of
       enabled: true                  #   attack in 24 hours; reads the incidents, no search of its own
     ai_service_probe:                # v1.66.0, off by default (a site with its own AI service sees its clients)
@@ -800,6 +810,9 @@ sudo chown -R jt-glogarch:jt-glogarch /data/graylog-archives
 sudo -u jt-glogarch glogarch db-rebuild
 ```
 
+Files without a record are added. An archive that was marked missing or damaged is available again when the file that came back
+matches the recorded checksum (`restored` in the summary).
+
 ---
 
 ## restore_drill — Restore drill (v1.65, default OFF)
@@ -840,6 +853,7 @@ web:
   ssl_keyfile: /opt/jt-glogarch/certs/server.key
   localadmin_password_hash: ""          # Emergency login (salted scrypt hash)
   allowed_graylog_roles: [Admin]        # Graylog roles that may sign in (since 1.18.2)
+  two_step_required: false              # v1.69.0: every account must use two-step sign-in
 ```
 
 ### Who can sign in
@@ -887,6 +901,43 @@ the password again.
 **Login credentials:** Username: `localadmin`, Password: the emergency password you set.
 
 `localadmin` works whether or not Graylog is reachable (since 1.12.10), and the role check above does not apply to it. When Graylog is unreachable the login page shows an orange warning pointing to it.
+
+### Two-step sign-in
+
+Since 1.69.0 an account can ask for a second step after the password: a six-digit code from an
+authenticator app (TOTP). Each account turns it on for itself with a click on its name at the foot of
+the sidebar. An administrator can require it for every account under **System Settings → Two-step
+Sign-in**; accounts without it then set it up at their next sign-in, and sessions that are signed in
+go on until they end. A session ends 8 hours after the sign-in. Turning two-step sign-in on also ends
+the account's other sessions.
+
+Before requiring it, turn it on for your own account; the page asks for that. Edit
+`two_step_required` in the file only if the page cannot be opened.
+
+**Lost phone:** sign in with a recovery code, or have an administrator press **Turn Off** beside the
+account. If no administrator can sign in, run this on the server:
+
+```bash
+sudo -u jt-glogarch glogarch two-step                  # the accounts that use it
+sudo -u jt-glogarch glogarch two-step --off ACCOUNT    # turn it off for one of them
+```
+
+What to know:
+
+- The clocks of the server and the phone have to agree within about 30 seconds. Use NTP on the server.
+- An account is known by its Graylog user name, in capital or small letters, on every Graylog server.
+  Signing in to the page with an API token of that account asks for the code too. A Graylog user that
+  is also called `localadmin` is listed as `graylog:localadmin`.
+- While it is required, an account that has not set it up yet does so with its password alone. Ask people
+  to sign in soon after requiring it; the settings list who has it.
+- It protects this web page. Signing in to Graylog itself, Graylog's API tokens and the `/mcp` address
+  of jt-glogarch do not ask for a code.
+- Somebody who knows the password but not the code can make the account wait by entering wrong codes.
+  The audit log shows this as a warning: change the password. A recovery code still works during the wait.
+- The keys are in the jt-glogarch database. Since 1.70.0 the service removes the read right of other
+  accounts of the host from the database, and backups can be read by their owner only. Keep copies of the
+  database as safe as the database itself. After starting with an empty database two-step sign-in is
+  off for every account.
 
 ---
 

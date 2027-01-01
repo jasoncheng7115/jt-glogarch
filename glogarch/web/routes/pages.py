@@ -12,8 +12,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from glogarch.web.authz import (ACCESS_AI, ACCESS_FULL, ai_chat_allowed, check_graylog_role,
-                                 mark_authenticated, session_access, session_is_authenticated)
+                                 mark_authenticated, open_setup, second_step_done, session_access,
+                                 session_is_authenticated, setup_open)
 from glogarch import __version__ as _APP_VERSION
+from glogarch.web import two_step
 from glogarch.web.login_limit import limiter
 from glogarch.web.passwords import hash_password, needs_rehash, verify_password
 from glogarch.utils.logging import get_logger
@@ -41,6 +43,7 @@ def _render(name: str, request: Request, context: dict | None = None):
 
 def _is_logged_in(request: Request) -> bool:
     return (session_is_authenticated(request.session)
+            and second_step_done(request.session, request.app.state.db)
             and bool(session_access(request.session, request.app.state.settings)))
 
 
@@ -50,7 +53,7 @@ def _is_unconfigured(request: Request) -> bool:
 
 
 _VALID_LOGIN_ERRORS = {"auth_failed", "graylog_offline_with_local", "graylog_offline",
-                       "role_not_allowed", "role_unknown", "too_many"}
+                       "role_not_allowed", "role_unknown", "too_many", "code_expired"}
 
 _NO_RETURN = ("/login", "/logout", "/setup")
 
@@ -110,22 +113,26 @@ def setup_page(request: Request):
 
     The local admin password is the LAST step, so steps 1-3 (Graylog /
     OpenSearch / archive path) must write config BEFORE any password
-    authenticates the session. We grant a pre-auth `setup_mode` session here —
-    the sole place it is issued, and only on a still-unconfigured box. The
-    APIAuthMiddleware honours it for the wizard's config endpoints; the admin-
-    password step clears it. `setup_mode` also keeps the wizard reachable on a
-    mid-wizard reload after step 1 has written the Graylog server (which flips
-    _is_unconfigured to False)."""
-    if _is_unconfigured(request):
-        request.session["setup_mode"] = True
-    elif not request.session.get("setup_mode"):
-        return _to_login(request)
+    authenticates the session. That right is granted here and nowhere else, and
+    only on a box without a server and without an admin password (authz.open_setup).
+    It lasts over a reload after step 1 has written the Graylog server (which flips
+    _is_unconfigured to False) and ends with the admin-password step.
+
+    A box whose last server was deleted has its password already: sign in first,
+    then the wizard adds a server and leaves the password step out."""
+    settings = request.app.state.settings
+    open_setup(request.session, settings)
+    if not setup_open(request.session, settings):
+        if not _is_logged_in(request):
+            return _to_login(request)
+        if not _is_unconfigured(request):
+            return RedirectResponse(url="/", status_code=303)
     return _render("setup.html", request)
 
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
-    if _is_unconfigured(request):
+    if _is_unconfigured(request) and not request.app.state.settings.web.localadmin_password_hash:
         return RedirectResponse(url="/setup", status_code=303)
     error = request.query_params.get("error", "")
     if error not in _VALID_LOGIN_ERRORS:
@@ -187,10 +194,9 @@ async def login_submit(request: Request):
             if needs_rehash(settings.web.localadmin_password_hash):
                 await asyncio.to_thread(_store_new_hash, settings, password)
             _start_login(request)
-            mark_authenticated(request.session, "localadmin")
-            request.session["emergency_mode"] = True
-            _audit(request, "login_success", "User: localadmin (local admin)")
-            return RedirectResponse(url=_after_login(nxt), status_code=303)
+            return _password_ok(request, two_step.Pending(
+                account="localadmin", username="localadmin", access=ACCESS_FULL, emergency=True,
+                next=_after_login(nxt), audit="User: localadmin (local admin)"))
         # Wrong password for the reserved local account — never forward it to
         # Graylog (it isn't a Graylog user); reject directly.
         _audit(request, "login_failed", "User: localadmin")
@@ -209,6 +215,7 @@ async def login_submit(request: Request):
     except ValueError:
         servers = []
     denied = None   # "role_not_allowed" / "role_unknown" once valid credentials were refused
+    signed = None   # (server, role check, AI chat only) of the server that accepted the login
     for server in servers:
         try:
             async with httpx.AsyncClient(verify=server.verify_ssl, timeout=10.0) as client:
@@ -241,22 +248,8 @@ async def login_submit(request: Request):
                                     user=who, server=server.name, reason=rc.reason, roles=rc.roles,
                                     allowed=settings.web.allowed_graylog_roles)
                         continue
-                    display_name = rc.username or username
-                    if len(display_name) > 30:
-                        display_name = "token-user"
-                    _start_login(request)
-                    mark_authenticated(request.session, display_name,
-                                       access=ACCESS_AI if ai_only else ACCESS_FULL, roles=rc.roles)
-                    request.session["gl_server"] = server.name
-                    await _remember_graylog_identity(request, server, username, password)
-                    await _remember_other_servers(request, server, servers, username, password)
-                    from glogarch.web import gl_identity as _gli
-                    if _gli.signed_in_servers(request.session):
-                        # an identity kept on another server only also ends with this process
-                        _gli.mark_login(request.session)
-                    _audit(request, "login_success", f"User: {display_name} @ {server.name}"
-                           + (" (AI chat only)" if ai_only else ""))
-                    return RedirectResponse(url="/ai-chat" if ai_only else _after_login(nxt), status_code=303)
+                    signed = (server, rc, ai_only)
+                    break
                 # This server responded but rejected the credentials — Graylog is
                 # reachable, so keep trying the other servers before giving up.
                 graylog_ok = True
@@ -264,6 +257,20 @@ async def login_submit(request: Request):
             # This server is unreachable — try the next one.
             log.debug("Graylog server unreachable during login; trying the next one", error=str(e))
             continue
+
+    if signed:
+        server, rc, ai_only = signed
+        display_name = rc.username          # Graylog's, whatever was typed: an API token signs in too
+        _start_login(request)
+        # now, because only this request has the password. Nothing reaches the identities before the
+        # session is signed in; those of a sign-in that stops at the code expire on their own.
+        await _remember_graylog_identity(request, server, username, password)
+        await _remember_other_servers(request, server, servers, username, password)
+        return _password_ok(request, two_step.Pending(
+            account=two_step.graylog_account(rc.username), username=display_name,
+            access=ACCESS_AI if ai_only else ACCESS_FULL, roles=list(rc.roles), server=server.name,
+            next="/ai-chat" if ai_only else _after_login(nxt),
+            audit=f"User: {display_name} @ {server.name}" + (" (AI chat only)" if ai_only else "")))
 
     if denied:
         return RedirectResponse(url=_login_url(denied, nxt), status_code=303)
@@ -279,6 +286,39 @@ async def login_submit(request: Request):
     else:
         error = "auth_failed"
     return RedirectResponse(url=_login_url(error, nxt), status_code=303)
+
+
+def _password_ok(request: Request, p: two_step.Pending) -> RedirectResponse:
+    """The password was right: on to the code when the account has two-step sign-in, to its setup when
+    it is required, else signed in."""
+    st = request.app.state
+    if st.db.two_step(p.account):
+        url = "/login/code"
+    elif st.settings.web.two_step_required:
+        url = "/login/two-step"
+    else:
+        return sign_in(request, p)
+    request.session[two_step.PENDING_KEY] = two_step.pending.put(p)
+    _audit(request, "login_password_ok", p.audit + "; waiting for the second step")
+    return RedirectResponse(url=url, status_code=303)
+
+
+def sign_in(request: Request, p: two_step.Pending, how: str = "", second: bool = False) -> RedirectResponse:
+    """The one place where a login page signs a session in. `second`: the code was right as well."""
+    from glogarch.web import gl_identity
+    request.session.pop(two_step.PENDING_KEY, None)
+    mark_authenticated(request.session, p.username, access=p.access, roles=p.roles, account=p.account)
+    if second:
+        two_step.passed(request.session, request.app.state.db)
+    if p.emergency:
+        request.session["emergency_mode"] = True
+    if p.server:
+        request.session["gl_server"] = p.server
+    if gl_identity.signed_in_servers(request.session):
+        # an identity kept on any server ends with this process
+        gl_identity.mark_login(request.session)
+    _audit(request, "login_success", p.audit + how)
+    return RedirectResponse(url=p.next, status_code=303)
 
 
 # what the audit log keeps when the typed name belongs to no account seen here
@@ -331,11 +371,11 @@ def _store_new_hash(settings, password: str) -> None:
                     "the old one stays in use", error=str(e))
 
 
-def _audit(request: Request, action: str, detail: str = ""):
+def _audit(request: Request, action: str, detail: str = "", username: str = ""):
     """Helper to log audit events."""
     try:
         db = request.app.state.db
-        username = request.session.get("username", "")
+        username = username or request.session.get("username", "")
         ip = request.client.host if request.client else ""
         db.audit(action, detail, username, ip)
     except Exception as e:
@@ -422,7 +462,8 @@ async def _remember_other_servers(request: Request, signed, servers, username: s
 async def logout(request: Request):
     from glogarch.graylog import alerting as gla
     from glogarch.web import gl_identity
-    _audit(request, "logout")
+    if session_is_authenticated(request.session):       # also the way out of the code page
+        _audit(request, "logout")
     for ident in gl_identity.drop_all(request.session):
         if ident.kind != "session":
             continue

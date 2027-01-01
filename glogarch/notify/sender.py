@@ -710,6 +710,7 @@ _MSG = {
         "sec_det_source_silent": "Log source went silent",
         "sec_det_account_new_source": "Account logged in from a new source",
         "sec_m_new_sources": "new source(s)",
+        "sec_m_usual_networks": "in network(s) this account uses",
         "sec_det_account_off_hours": "Account logged in at an unusual time",
         "sec_det_account_dormant": "Long unused account logged in",
         "sec_det_account_new_host": "Account logged in to a server it had not used",
@@ -737,10 +738,16 @@ _MSG = {
         "sec_det_account_first_admin": "Account used administrator rights for the first time",
         "sec_det_mass_file_access": "Account opened far more files than usual",
         "sec_det_dns_volume": "Far more DNS queries than usual",
+        "sec_det_beaconing": "Regular connections to one outside address",
+        "sec_m_every_s": "seconds between connections",
+        "sec_m_regular_pct": "% of them regular",
         "sec_det_outbound_volume": "Far more data sent out than usual",
         "sec_det_wazuh_alert": "Wazuh raised a high importance alert",
         "sec_det_multi_attack": "One address attacks in several ways",
         "sec_det_ai_service_probe": "Search for exposed AI services",
+        "sec_det_decoy_path": "Somebody asked for a decoy path",
+        "sec_det_decoy_used": "A decoy was touched",
+        "sec_e_decoy": "Decoy",
         "sec_det_log_prompt_injection": "Log text written as an order to an AI",
         "sec_l_outcome": "How far it got",
         "sec_l_kinds": "Ways of attacking",
@@ -788,6 +795,7 @@ _MSG = {
         "sec_m_out_now": "MB per hour sent out now",
         "sec_m_out_usual": "MB per hour, usually",
         "sec_m_destinations": "mostly to",
+        "sec_br_settled": "Closed automatically because they are over: {n}",
         "sec_br_retro": "In the archives: {n} item(s) on a threat list were contacted (checked {t}).",
         "sec_br_hunt": "The AI threat hunt suggests {n} thing(s) to check (Security, tab AI verdicts):",
         "sec_br_blocks": "The AI proposes blocking {n} address(es); a person decides (Security, tab Block list):",
@@ -826,8 +834,8 @@ _MSG = {
                           "最多只能回傳 10000 筆。以下 {n} 個時間點，超出上限的那些記錄無法讀取。\n"
                           "這些區段的其餘記錄都已完整歸檔——本次匯出並未失敗，這些時段也不會重試。\n"
                           "若要補回未讀取的部分，請以 OpenSearch Direct 模式匯出包含以下時間點的那個小時。"
-                          "已封存的部分會保留並自動略過，缺少的那一毫秒會被補抓"
-                          "（該索引內其他尚未封存的資料也會一併封存）："),
+                          "已歸檔的部分會保留並自動略過，缺少的那一毫秒會被補抓"
+                          "（該索引內其他尚未歸檔的資料也會一併歸檔）："),
         "export_body": ("匯出區段：{chunks}\n"
                         "略過區段：{skipped}\n"
                         "記錄數　：{records}\n"
@@ -992,6 +1000,7 @@ _MSG = {
         "sec_det_source_silent": "記錄來源停止傳送",
         "sec_det_account_new_source": "帳號從新的來源登入",
         "sec_m_new_sources": "新來源",
+        "sec_m_usual_networks": "所屬網段此帳號曾使用",
         "sec_det_account_off_hours": "帳號在平常不會登入的時間登入",
         "sec_det_account_dormant": "久未使用的帳號登入",
         "sec_det_account_new_host": "帳號登入沒用過的主機",
@@ -1019,10 +1028,16 @@ _MSG = {
         "sec_det_account_first_admin": "帳號首次使用管理權限",
         "sec_det_mass_file_access": "帳號存取的檔案數異常增加",
         "sec_det_dns_volume": "DNS 查詢量異常增加",
+        "sec_det_beaconing": "定時連到同一個外部位址",
+        "sec_m_every_s": "秒連一次",
+        "sec_m_regular_pct": "% 的間隔規律",
         "sec_det_outbound_volume": "對外傳輸量異常增加",
         "sec_det_wazuh_alert": "Wazuh 發出高重要度告警",
         "sec_det_multi_attack": "同一來源以多種手法攻擊",
         "sec_det_ai_service_probe": "探測對外開放的 AI 服務",
+        "sec_det_decoy_path": "有人要求誘餌路徑",
+        "sec_det_decoy_used": "誘餌被碰觸",
+        "sec_e_decoy": "誘餌",
         "sec_det_log_prompt_injection": "記錄中出現對 AI 下指令的文字",
         "sec_l_outcome": "攻擊結果",
         "sec_l_kinds": "攻擊手法",
@@ -1070,6 +1085,7 @@ _MSG = {
         "sec_m_out_now": "MB/小時送往外部（目前）",
         "sec_m_out_usual": "MB/小時（平常）",
         "sec_m_destinations": "主要目的",
+        "sec_br_settled": "已結束並自動結案：{n} 件",
         "sec_br_retro": "歸檔比對：曾接觸 {n} 個威脅清單上的項目（{t} 比對）。",
         "sec_br_hunt": "AI 威脅獵捕建議查看 {n} 項（資安事件頁的「AI 研判」頁籤）：",
         "sec_br_blocks": "AI 建議封鎖 {n} 個位址，等待人員決定（資安事件頁的「封鎖清單」頁籤）：",
@@ -1276,6 +1292,7 @@ _MSG = {
         "sec_det_source_silent": "ログ送信元の送信停止",
         "sec_det_account_new_source": "アカウントが新しい送信元からログイン",
         "sec_m_new_sources": "新しい送信元",
+        "sec_m_usual_networks": "このアカウントが使用中のネットワーク",
         "sec_det_account_off_hours": "アカウントが通常と異なる時間にログイン",
         "sec_det_account_dormant": "長期間使われていないアカウントがログイン",
         "sec_det_account_new_host": "アカウントが使ったことのないサーバーにログイン",
@@ -1303,10 +1320,16 @@ _MSG = {
         "sec_det_account_first_admin": "アカウントが初めて管理者権限を使用",
         "sec_det_mass_file_access": "アカウントのファイルアクセス数が急増",
         "sec_det_dns_volume": "DNS クエリ数が急増",
+        "sec_det_beaconing": "同じ外部アドレスへの定期的な接続",
+        "sec_m_every_s": "秒ごとに接続",
+        "sec_m_regular_pct": "% の間隔が規則的",
         "sec_det_outbound_volume": "外部への送信量が急増",
         "sec_det_wazuh_alert": "Wazuh が重要度の高いアラートを検知",
         "sec_det_multi_attack": "同じ送信元が複数の手口で攻撃",
         "sec_det_ai_service_probe": "公開された AI サービスの探索",
+        "sec_det_decoy_path": "おとりのパスへの要求",
+        "sec_det_decoy_used": "おとりへの接触",
+        "sec_e_decoy": "おとり",
         "sec_det_log_prompt_injection": "AI への命令として書かれたログの文字列",
         "sec_l_outcome": "攻撃の結果",
         "sec_l_kinds": "攻撃の手口",
@@ -1354,6 +1377,7 @@ _MSG = {
         "sec_m_out_now": "MB/時を外部へ送信（現在）",
         "sec_m_out_usual": "MB/時（通常）",
         "sec_m_destinations": "主な宛先",
+        "sec_br_settled": "終了したため自動でクローズ：{n} 件",
         "sec_br_retro": "アーカイブとの照合：脅威リストの項目 {n} 件との接触がありました（{t} に照合）。",
         "sec_br_hunt": "AI 脅威ハンティングが確認を勧める項目：{n} 件（セキュリティページの「AI の判定」タブ）：",
         "sec_br_blocks": "AI がブロックを提案しているアドレス：{n} 件。担当者の判断待ちです（セキュリティページの「ブロックリスト」タブ）：",
@@ -1678,9 +1702,10 @@ _ENTITY_KIND = {
     "account_off_hours": "account", "account_dormant": "account", "account_new_host": "account",
     "impossible_travel": "account", "new_destination": "host", "archive_lookback": "host",
     "service_interactive": "account", "account_first_admin": "account", "mass_file_access": "account",
-    "dns_volume": "host", "outbound_volume": "host", "wazuh_alert": "host",
+    "dns_volume": "host", "outbound_volume": "host", "beaconing": "host", "wazuh_alert": "host",
     "ids_alert_passed": "signature", "source_silent": "host",
     "multi_attack": "peer", "ai_service_probe": "peer", "log_prompt_injection": "host",
+    "decoy_path": "peer", "decoy_used": "decoy",
 }
 _ATTACK_KINDS = ("web", "ai", "ids", "login", "access", "rule")
 _CONTEXT_ORDER = ("rule_description", "rule_mitre_id", "data_srcip", "source", "vhost", "user_name", "source_ip", "destination_ip",
@@ -1955,6 +1980,8 @@ def format_security_briefing(d: dict, server: str) -> tuple[str, str]:
             lines.append(_t("sec_dg_top", items=sep.join(
                 _t("sec_dg_item", name=_brief_det(x["detector"], x["title"]), n=x["count"]) for x in d["top_detectors"])))
     lines.append(_t("sec_dg_open", total=sum(d["open"].values()), high=d["open"]["high"]))
+    if d.get("settled"):
+        lines.append(_t("sec_br_settled", n=d["settled"]))
     if d["waiting"]:
         lines += ["", _t("sec_br_waiting", total=d["waiting_total"])]
         for w in d["waiting"]:

@@ -1,5 +1,5 @@
 """how.html: how jt-glogarch works inside (like jt-waf-mgr's how.html)."""
-from lib import D, GH, card, card_list, dialogs, footer, header, page, reg, section, steps, t, ticks, tk, PREFIX
+from lib import D, GH, card, card_list, dialogs, footer, header, page, reg, section, sponsor_btn, steps, t, ticks, tk, PREFIX
 
 
 def nav():
@@ -28,7 +28,7 @@ def hero():
     {t("Which parts it is made of, where each one runs, what it reads and writes, and the exact path a record takes out of Graylog and back. Everything here describes what the code actually does.",
        "由哪些部分組成、各自在哪裡執行、讀寫哪些資料，以及一筆記錄離開 Graylog 再回去的完整路徑。這裡寫的都是程式實際的行為。",
        "どんな部品でできているか、それぞれどこで動き、何を読み書きするか、そして 1 件のレコードが Graylog から出て戻るまでの正確な経路。ここに書くのはコードが実際に行うことです。", tag="p", cls="lead")}
-    <div class="btns"><a class="btn primary" href="index.html" id="home-btn">← {tk("nav_home")}</a><a class="btn" href="{GH}">GitHub</a></div>
+    <div class="btns"><a class="btn primary" href="index.html" id="home-btn">← {tk("nav_home")}</a><a class="btn" href="{GH}">GitHub</a>{sponsor_btn("hero")}</div>
     <div class="chips">{"".join(chips)}</div>
   </div>
 </div></div>

@@ -77,6 +77,8 @@ class AuditSyslogListener:
         self._batch: list[dict] = []
         self._batch_lock = asyncio.Lock()
         self._flush_task: asyncio.Task | None = None
+        self._bind_task: asyncio.Task | None = None
+        self.bind_error: str = ""              # why nothing is received right now ("" = listening)
         self._refresh_task: asyncio.Task | None = None
         self._probe_failures: list[str] = []   # why each server's probe failed
         self._probe_fail_streak: int = 0       # consecutive all-servers failures
@@ -104,18 +106,10 @@ class AuditSyslogListener:
         except Exception as e:
             log.warning("Could not refresh cluster IPs on startup", error=str(e))
 
-        loop = asyncio.get_event_loop()
-        transport, _ = await loop.create_datagram_endpoint(
-            lambda: AuditSyslogProtocol(self),
-            # nosec B104 - operator-configurable via op_audit.listen_host; this is
-            # only the fallback for an explicitly blank value, and the receiver
-            # additionally enforces an IP allowlist.
-            local_addr=(self.config.listen_host or "0.0.0.0", self.config.listen_port),  # nosec B104
-        )
-        self.transport = transport
-        log.info("API Audit listener started",
-                 port=self.config.listen_port,
-                 allowed_ips=sorted(self.allowed_ips))
+        # A port that is taken (or a wrong listen_host) used to end the whole start-up: no web page and no
+        # scheduled archiving because of the audit port. Everything else starts; this keeps trying.
+        if not await self._bind():
+            self._bind_task = asyncio.ensure_future(self._bind_again())
 
         # Periodic flush (every 5 seconds)
         self._flush_task = asyncio.ensure_future(self._periodic_flush())
@@ -126,7 +120,51 @@ class AuditSyslogListener:
         # Heartbeat: detect silent audit failure
         self._heartbeat_task = asyncio.ensure_future(self._periodic_heartbeat())
 
+    _BIND_RETRY = 60        # seconds between two tries
+    _BIND_ALERT_AFTER = 5   # tries; a restart that overlaps the old process is over long before
+
+    async def _bind(self) -> bool:
+        loop = asyncio.get_running_loop()
+        try:
+            transport, _ = await loop.create_datagram_endpoint(
+                lambda: AuditSyslogProtocol(self),
+                # nosec B104 - operator-configurable via op_audit.listen_host; this is
+                # only the fallback for an explicitly blank value, and the receiver
+                # additionally enforces an IP allowlist.
+                local_addr=(self.config.listen_host or "0.0.0.0", self.config.listen_port),  # nosec B104
+            )
+        except (OSError, OverflowError) as e:      # OverflowError: a port number above 65535
+            err = str(e)
+            if err != self.bind_error:
+                log.error("Operation Audit cannot listen - no audit records are received until it can; "
+                          "everything else runs on", host=self.config.listen_host or "0.0.0.0",  # nosec B104
+                          port=self.config.listen_port, error=err)
+            self.bind_error = err
+            return False
+        self.transport = transport
+        self.bind_error = ""
+        log.info("API Audit listener started",
+                 port=self.config.listen_port,
+                 allowed_ips=sorted(self.allowed_ips))
+        return True
+
+    async def _bind_again(self) -> None:
+        tries = 1
+        while True:
+            await asyncio.sleep(self._BIND_RETRY)
+            tries += 1
+            if await self._bind():
+                return
+            if tries == self._BIND_ALERT_AFTER:
+                await self._send_heartbeat_alert(
+                    f"jt-glogarch cannot listen on UDP port {self.config.listen_port}: {self.bind_error}",
+                    "Another program is using the port, or op_audit.listen_host is not an address of this host.")
+
     async def stop(self) -> None:
+        if self._bind_task:
+            self._bind_task.cancel()
+            self._bind_task = None
+        self.bind_error = ""
         if self.transport:
             self.transport.close()
             self.transport = None
@@ -317,14 +355,16 @@ class AuditSyslogListener:
             return "nginx_unreachable"
         return "ok"
 
-    async def _send_heartbeat_alert(self, detail: str) -> None:
+    async def _send_heartbeat_alert(
+            self, detail: str,
+            hint: str = "Please check nginx syslog configuration on all Graylog nodes.") -> None:
         """Send heartbeat alert notification."""
         try:
             from glogarch.notify.sender import send_notification, NotifyEvent, _t
             body = (
                 f"{detail}\n"
                 f"Last syslog: {self.last_received_at or 'never'}\n"
-                "Please check nginx syslog configuration on all Graylog nodes."
+                f"{hint}"
             )
             await send_notification(NotifyEvent.AUDIT_ALERT, _t("audit_alert_title"), body)
         except Exception as e:
@@ -1141,6 +1181,7 @@ class AuditSyslogListener:
         return {
             "enabled": self.config.enabled,
             "listening": self.transport is not None,
+            "bind_error": self.bind_error,
             "port": self.config.listen_port,
             "received": self.received_count,
             "rejected": self.rejected_count,

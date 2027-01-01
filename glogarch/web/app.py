@@ -16,7 +16,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from glogarch.core.config import get_settings
 from glogarch.web import settings_rev
-from glogarch.web.authz import ACCESS_AI, ai_only_api_allowed, session_access, session_is_authenticated
+from glogarch.web.authz import (ACCESS_AI, ai_only_api_allowed, second_step_done, session_access,
+                                 session_is_authenticated, setup_open)
 from glogarch.core.database import ArchiveDB
 from glogarch.scheduler.scheduler import ArchiveScheduler
 from glogarch.utils.logging import get_logger, setup_logging
@@ -116,10 +117,9 @@ class APIAuthMiddleware(BaseHTTPMiddleware):
     }
 
     # Endpoints the first-run wizard writes to BEFORE the local admin password
-    # (its LAST step) authenticates the session. Allowed only while a setup
-    # session is active — `session.setup_mode`, granted solely by GET /setup on a
-    # still-unconfigured box and cleared once the admin password is set. On a
-    # configured box no setup_mode is ever issued, so these stay auth-only.
+    # (its LAST step) authenticates the session. Allowed only while authz.setup_open
+    # says so: granted solely by GET /setup on a box without a server and without an
+    # admin password, kept in this process, and over once that password is set.
     SETUP_API_PATHS = {
         "/api/config/servers",
         "/api/config/servers/test",
@@ -132,12 +132,15 @@ class APIAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/") and path not in self.PUBLIC_API_PATHS:
-            authed = session_is_authenticated(request.session)
-            setup_ok = request.session.get("setup_mode", False) and path in self.SETUP_API_PATHS
-            if not authed and not setup_ok:
+            settings = request.app.state.settings
+            authed = session_is_authenticated(request.session) and second_step_done(request.session, request.app.state.db)
+            if not authed and not (path in self.SETUP_API_PATHS and setup_open(request.session, settings)):
                 return JSONResponse({"error": "Not authenticated"}, status_code=401)
+            if request.method not in ("GET", "HEAD") and request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+                # a page of another site, or of another name or port of this host, which SameSite=Strict
+                # lets through; browsers set this header themselves
+                return JSONResponse({"error": "This request came from another site"}, status_code=403)
             if authed:
-                settings = request.app.state.settings
                 access = session_access(request.session, settings)
                 if not access:
                     return JSONResponse({"error": "Not authenticated"}, status_code=401)
@@ -275,10 +278,12 @@ def create_app() -> FastAPI:
     from glogarch.web.routes.security_blind import router as security_blind_router
     from glogarch.web.routes.security_retro import router as security_retro_router
     from glogarch.web.routes.security_corr import router as security_corr_router
+    from glogarch.web.routes.security_decoys import router as security_decoys_router
     from glogarch.web.routes.security_hunt import router as security_hunt_router
     from glogarch.web.routes.security_block import list_router as block_list_router, router as security_block_router
     from glogarch.web.routes.security_ai import router as security_ai_router
     from glogarch.web.routes.security_attacks import router as security_attacks_router
+    from glogarch.web.routes.security_settle import router as security_settle_router
     from glogarch.web.routes.ai import router as ai_router, mcp_router
 
     app.include_router(api_router, prefix="/api")
@@ -290,6 +295,7 @@ def create_app() -> FastAPI:
     app.include_router(ops_perf_router, prefix="/api")
     app.include_router(security_router, prefix="/api")
     app.include_router(security_corr_router, prefix="/api")
+    app.include_router(security_decoys_router, prefix="/api")
     app.include_router(security_hunt_router, prefix="/api")
     app.include_router(security_block_router, prefix="/api")
     app.include_router(block_list_router)               # read by firewalls: its secret address is the credential
@@ -297,6 +303,7 @@ def create_app() -> FastAPI:
     app.include_router(security_retro_router, prefix="/api")
     app.include_router(security_ai_router, prefix="/api")
     app.include_router(security_attacks_router, prefix="/api")
+    app.include_router(security_settle_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     from glogarch.web.routes.ai_followup import router as ai_followup_router
     app.include_router(ai_followup_router, prefix="/api")
@@ -315,6 +322,9 @@ def create_app() -> FastAPI:
     from glogarch.web.routes.identity import router as identity_router
     app.include_router(identity_router, prefix="/api")
     app.include_router(mcp_router)
+    from glogarch.web.routes.two_step import api as two_step_api, router as two_step_router
+    app.include_router(two_step_api, prefix="/api")
+    app.include_router(two_step_router)
     app.include_router(pages_router)
 
     return app

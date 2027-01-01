@@ -986,6 +986,108 @@ def quick_step(srv, tag: str) -> None:
             db.close()
 
 
+async def beacon_step(srv, tag: str) -> None:
+    """1.71: the times of the connections to one outside address, read from a real Graylog: a program that
+    calls every five minutes is found, one that connects as often at irregular times is not."""
+    import random, tempfile, time
+    from glogarch.core.database import ArchiveDB
+    from glogarch.security import beacon as BC
+    from glogarch.security.detectors import DETECTORS
+    from glogarch.security.fieldmap import FieldMap
+    from glogarch.security.graylog_fetch import make_events_fetch
+    a, b, pc, pc2, rnd = "198.41.0.4", "45.33.32.156", "10.81.0.5", "10.81.0.6", random.Random(7)  # nosec B311 - fixed test data, not security
+    base, t0 = {"version": "1.1", "host": f"e2e-bc-{tag}", "_e2e": tag, "_event_category": "network"}, time.time() - 9000
+    ev = [dict(base, short_message="allowed", timestamp=round(t0 + 60 + n * 300 + rnd.uniform(-20, 20), 3), _source_ip=pc,
+               _destination_ip=a, _destination_port="443") for n in range(29)]
+    ev += [dict(base, short_message="allowed", timestamp=round(t0 + rnd.uniform(0, 8900), 3), _source_ip=pc2,
+                _destination_ip=b, _destination_port="443") for _ in range(29)]
+    ev += [dict(base, short_message="time", timestamp=round(t0 + 60 + n * 64, 3), _source_ip=pc2, _destination_ip=b,
+                _destination_port="123") for n in range(130)]
+    s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
+    for e in ev:
+        s.sendall(json.dumps(e).encode() + b"\0")
+    s.close()
+    only, excl = {d.id: {"enabled": d.id == "beaconing"} for d in DETECTORS}, f"NOT source:\"e2e-bc-{tag}\""      # other steps use these addresses too
+    db = ArchiveDB(os.path.join(tempfile.mkdtemp(prefix="jt-e2e-"), "e2e.db"))
+    db.connect()
+    async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as c:
+        for _ in range(30):
+            now = datetime.now(timezone.utc)
+            res = await run_detectors(make_fetch(c), now - timedelta(minutes=151), now, settings=only, global_exclude=excl)
+            got = {r["entity"]: (r["count"], r.get("card:source_ip")) for r in (res.contacts or {}).get("rows", [])}
+            if got == {a: (29, 1), b: (29, 1)}:
+                break
+            await asyncio.sleep(2)
+        check(got == {a: (29, 1), b: (29, 1)}, f"connections per outside address, without the time service: {got}")
+        naive = now.replace(tzinfo=None)
+        for d in (30, 0.05):
+            db.record_baseline("e2e", BC.KIND, [("", "")], naive - timedelta(days=d))
+        f = await BC.find(db, "e2e", res.contacts, make_events_fetch(c), naive - timedelta(minutes=151), naive, res,
+                          fm=FieldMap.from_config({}), exclude=excl)
+        check(not res.errors and [x["entity"] for x in f] == [pc], f"only the regular one is found: {f} {res.errors or ''}")
+        m = f[0]["metrics"] if f else {}
+        check(abs(m.get("every_s", 0) - 300) < 30 and m.get("regular_pct", 0) >= 80 and m.get("destinations") == [a], f"every five minutes: {m}")
+        rows = await make_fetch(c)(f[0]["query"], "source_ip", (("count", None),), now - timedelta(minutes=151), now, 5) if f else []
+        check([(r["entity"], r["count"]) for r in rows] == [(pc, m.get("count"))] == [(pc, 29)], f"the incident's query finds its events: {rows}")
+    db.close()
+
+
+async def decoy_step(srv, tag: str) -> None:
+    """1.71: the queries written from the site's own names, against a real Graylog and OpenSearch: an account in
+    the three ways products write it, both path separators, characters that mean something in a query."""
+    from glogarch.security import decoys as D
+    from glogarch.security.detectors import DETECTORS
+    from glogarch.security.fieldmap import FieldMap
+    from glogarch.security.graylog_fetch import make_group_fetch
+    acc, addr = f"E2E.decoy$a${tag}", "10.78.0.250"
+    path, file, text = f"/e2e-old-{tag}", f"Payroll (all) {tag}.xlsx", f"JT-DECOY-{tag}-$KEY$"
+    low = acc.lower()
+    base = {"version": "1.1", "_e2e": tag}
+
+    def login(name, outcome="failure"):
+        return dict(base, host="e2e-dc", short_message="login", _event_category="authentication", _event_outcome=outcome,
+                    _source_ip="10.78.0.66", _user_name=name)
+    ev = [login(n) for n in (low, "CORP\\" + low, acc.upper() + "@corp.test", low + "x", "x" + low)] + [login(low, "success")]
+    ev += [dict(base, host="e2e-fw", short_message="pass", _event_category="network", _source_ip="10.78.0.66", _destination_ip=d)
+           for d in (addr, addr, "10.78.0.251")]
+    ev += [dict(base, host="e2e-nas", short_message="read", _event_category="file", _user_name="e2e-bob", _file_path=p)
+           for p in (f"C:\\Share\\Finance\\{file.lower()}", f"/srv/finance/{file}", f"/srv/finance/{file}.bak", f"/srv/xfinance/{file}")]
+    ev += [dict(base, host="e2e-app", short_message=m) for m in (f"key {text} was used", f"key JT-DECOY-{tag} was used")]
+    ev += [dict(base, host="e2e-waf", short_message="request", _client_ip="45.33.32.240", _uri=u, _vhost="www.e2e.test")
+           for u in (path, path + "/login.php?a=1", "/blog" + path)]
+    s = socket.create_connection(("127.0.0.1", GELF_PORT), timeout=10)
+    for e in ev:
+        s.sendall(json.dumps(e).encode() + b"\0")
+    s.close()
+    lists = D.normalize({"account": [acc], "address": [addr], "path": [path], "file": ["finance/" + file], "text": [text]})
+    only = {d.id: {"enabled": d.id in (D.USED, D.PATH)} for d in DETECTORS}
+    fmap, excl = {"q_file": "event_category:file", "f_file_path": "file_path"}, f"_exists_:e2e AND NOT e2e:{tag}"
+    want = {lists["account"][0]: 4, addr: 2, lists["file"][0]: 2, text: 1, "45.33.32.240": 2}
+    async with GraylogClient(srv, RateLimiter(RateLimitConfig())) as c:
+        for _ in range(30):
+            now = datetime.now(timezone.utc)
+            t0, t1 = now - timedelta(minutes=30), now + timedelta(minutes=1)
+            res = await run_detectors(make_fetch(c), t0, t1, settings=only, global_exclude=excl, field_map=fmap,
+                                      fetch_groups=make_group_fetch(c), decoys=lists)
+            got = {f.entity: f for f in res.findings}
+            if {k: f.metrics["count"] for k, f in got.items()} == want:
+                break
+            await asyncio.sleep(2)
+        check(not res.errors and {k: f.metrics["count"] for k, f in got.items()} == want,
+              f"each decoy is found, and only it: {({k: f.metrics['count'] for k, f in got.items()})} {res.errors or ''}")
+        a = got.get(lists["account"][0])
+        check(bool(a) and (a.severity, a.metrics["success"]) == ("high", 1) and a.metrics["context"]["source_ip"] == [["10.78.0.66", 4]],
+              f"who used the decoy account, and that it worked once: {a and a.metrics}")
+        fetch = make_fetch(c)
+        for f in got.values():
+            rows = await fetch(f"({f.query}) AND e2e:{tag}", "source", (("count", None),), t0, t1, 5)
+            check(sum(r["count"] for r in rows) == f.metrics["count"], f"the query kept with {f.entity} finds its events: {rows}")
+        rep = await D.check(fetch, {**lists, "account": [acc, f"e2e_free_{tag}"]}, FieldMap.from_config(fmap), t0, t0, t1, excl)
+        counts = {d["name"]: d["count"] for k in rep for d in k["decoys"]}
+        check(not any(k["error"] for k in rep) and all(k["records"] for k in rep) and counts[acc] == 4
+              and counts[f"e2e_free_{tag}"] == 0, f"the check before saving: {counts}")
+
+
 async def main() -> int:
     if not GL_PASS:
         print("GL_PASS is required (from scripts/datanode-stack/up.sh)")
@@ -1045,6 +1147,8 @@ async def main() -> int:
     await usage_step(srv, tag)
     await wazuh_step(srv, tag)
     await attack_step(srv, tag)
+    await decoy_step(srv, tag)
+    await beacon_step(srv, tag)
     await asyncio.to_thread(quick_step, srv, tag)       # it runs an event loop of its own, like the scheduler's thread
     print("RESULT: ALL PASS" if ok else "RESULT: FAILED")
     return 0 if ok else 1

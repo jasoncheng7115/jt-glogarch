@@ -231,6 +231,29 @@ def _find_section_page(page_texts: list, title: str, first: int):
     return None
 
 
+def _find_heading(page_lines: list, title: str, first: int):
+    """Page index where `title` is printed largest as a line of its own, from `first` on; the earliest of
+    equals. A table cell can hold the same words, but not in the size of a heading."""
+    best, where = 0.0, None
+    for i in range(first, len(page_lines)):
+        for text, size in page_lines[i]:
+            if text == title and size > best + 0.5:
+                best, where = size, i
+    return where
+
+
+def _page_lines(page) -> list:
+    """[(text, largest font size)] of every line of a page (no images: a screenshot page would copy them)."""
+    import fitz
+    out = []
+    for b in page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)["blocks"]:
+        for ln in b.get("lines", ()):
+            spans = ln.get("spans") or ()
+            if spans:
+                out.append(("".join(s["text"] for s in spans).strip(), max(s["size"] for s in spans)))
+    return out
+
+
 def _add_toc_page_numbers(pdf: bytes, toc_titles: list, brand_color: str) -> bytes:
     """Fill in the page number on the right of each table-of-contents entry.
     Page breaks are decided by Chromium at render time, so we resolve them here:
@@ -263,19 +286,28 @@ def _add_toc_page_numbers(pdf: bytes, toc_titles: list, brand_color: str) -> byt
         rgb = _hex_to_rgb01(brand_color)
         outline = []
         page_texts = [doc[i].get_text() for i in range(n)]
+        page_lines = [_page_lines(doc[i]) for i in range(n)]
+        at, below = toc_page + 1, 0.0     # sections and their entries both come in order
         for t in titles:
-            # 2) Section start page = first page AFTER the TOC that shows the header.
-            idx = _find_section_page(page_texts, t, toc_page + 1)
+            # 2) Section start page = first page AFTER the TOC that shows the header. Searched from where the
+            #    section before it starts: a table on an earlier page can hold the same words in a cell.
+            idx = _find_heading(page_lines, t, at)
+            if idx is not None:
+                at = idx
+            else:
+                idx = _find_section_page(page_texts, t, at)
             if idx is None:
                 continue
             start = idx + 1  # 1-based
             # 3) Draw the number right-aligned on this entry's TOC line. Use
             #    point-based insert_text (insert_textbox silently drops text that
             #    doesn't fit its box); compute the x so it's right-aligned.
-            rects = doc[toc_page].search_for(t)
+            # below the entry before it: "Audit" is also found inside "Graylog audit" further up
+            rects = [x for x in doc[toc_page].search_for(t) if x.y0 > below]
             if not rects:
                 continue
             r = rects[0]
+            below = r.y0 + 1
             num = str(start)
             twid = fitz.get_text_length(num, fontname="helv", fontsize=11)
             doc[toc_page].insert_text((right - twid, r.y1 - 2), num, fontsize=11, color=rgb)

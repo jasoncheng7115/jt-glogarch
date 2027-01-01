@@ -84,7 +84,7 @@ the manual sections below = ship.
 | 10 | `test_multi_server.py` | 6 | Multi-server config, get-server-by-name, scheduler reads server, UI server selector, JS save/load server |
 | 11 | `test_database_datetime.py` | 5 | Naive/UTC/+08:00 round-trip, None passthrough, offset string parsing |
 | 12 | `test_import_lock.py` | 5 | Claim/conflict/release/wrong-owner/reclaim |
-| 13 | `test_db_rebuild.py` | 5 | Dry-run, actual rebuild, skip existing, backup, prune |
+| 13 | `test_db_rebuild.py` | 19 | Dry-run, actual rebuild, skip existing, backup, prune; counts and sizes of archives written as a stream, cut-off files, copied-back files, orphans |
 | 14 | `test_preflight_conflicts.py` | 4 | Intra-archive conflict, cross-conflict with actual mapping, string-only not pinned, mixed scenario |
 | 15 | `test_config.py` | 4 | Default settings, search paths `/etc/jt-glogarch/`, file loading, WebConfig localadmin |
 | 16 | `test_upgrade.py` | 4 | Old DB auto-migration, old config backward compat, archives survive upgrade, DB backup validity |
@@ -330,6 +330,9 @@ Run by `run-tests.sh`; ZAP is dynamic and structurally cannot see any of this.
 - [ ] `Server` response header is absent (uvicorn banner stripped)
 - [ ] The report belongs to this run: `zap-scan.sh` deletes the earlier report first and fails when ZAP
       wrote none or when it is about another site
+- [ ] Memory: ZAP takes a quarter of the host's memory by default; `scripts/zap-scan.sh` limits it to 4 GB.
+      On a host that also runs Graylog or OpenSearch, run the scan, the full test suite and the browser
+      tests one after the other, and never copy the whole project to `/dev/shm` (that is memory)
 - [ ] Any accepted ZAP rule in `.zap/rules.tsv` has a written justification
 
 ### Destructive operations — clear target index set (v1.13.66)
@@ -560,6 +563,29 @@ nowhere) while the API, the flag and every unit test were fine. The rule:
       e2e step exists because production has 4 shards and this cluster has 1,
       which is how a real record-dropping bug hid for its whole life. Any new
       scan/cursor work must keep BOTH.*
+- [ ] **An index that is merged while it is read comes back complete and once** —
+      e2e step [12] builds 15 segments sharing three milliseconds, force-merges
+      them after the first page, and compares the distinct records (1 and 4
+      shards); `live` in its output is the old way of reading, which loses 666 of
+      30,000 there while the count agrees to within one. No point in time may be
+      left open. `tests/test_scan_during_merge.py`: lost or unsupported point in
+      time, a short hour read again, a cancelled second read keeps the old file,
+      and the same for Graylog API paging. *A matching COUNT is not proof: compare
+      distinct records.*
+- [ ] **An error never removes a finished archive** — `tests/test_scan_during_merge.py`:
+      with two hours in the index and a disk that is full at the second one, the
+      archive of the first stays; a checksum file that cannot be written does not
+      cost the archive (and no older checksum file stays beside new data); an hour
+      whose last write fails is named in the job result and read by the next run.
+      *Clean-up after an error may only touch what is unfinished: ask what the
+      variables still point to when the statement BETWEEN two files fails.*
+- [ ] **A rebuilt database says the same as the lost one** — e2e step [13] rebuilds
+      into an empty database and compares files, record counts and checksums, then
+      moves one archive away, verifies, moves it back and rebuilds again: it must be
+      available. `tests/test_db_rebuild.py`. *Test data must come from the real
+      writer: a hand-made archive had the count in its header, real ones say 0.*
+- [ ] **A Bulk import does not read the archives twice** — the total comes from the
+      database (`tests/test_bulk_streaming.py`).
 - [ ] **Every shard request pins the primary copy** (`_shards:N|_primary`) —
       `_shards:N` alone may alternate between primary and replica, whose `_doc`
       order differs, which reintroduces exactly the bug being fixed.
@@ -757,6 +783,19 @@ failure.
       millisecond: 10,000 kept, K unread)". `test_truncation_record_carries_the_count`.
 - [ ] **Upgrade adds `archives.overflow_ms`** — `upgrade-compat-test.sh`
       (auto-migration; nullable, additive).
+
+### Reports — records for an ISO 27001 audit (v1.70.0)
+
+- [ ] `tests/test_report_evidence.py`: every language has every key with the same placeholders and no
+      key is written twice; the wording never claims conformity; each counted audit action is one the
+      product writes; an empty site, a site in use and a part that cannot be read all produce a report
+      (the last one marked as unread, not dropped); section numbers in the overview match the contents;
+      figures, period limits (7 to 366 days, one-off dates), cut lists with the count left out, escaped
+      free text, and the daily chart at 7, 90 and 366 days (no day's label twice).
+- [ ] `ui-sim-test.py`: the box is off for a new report, a click shows the days field, and 500 is saved as 366.
+- [ ] By hand, for a change to these sections: generate the report in the three languages on a host with
+      the PDF engine and read every page (nothing cut off, no table wider than the page, the overview's
+      section numbers lead to the right section).
 
 ### Reports — enable switch (v1.36.0)
 
@@ -1657,7 +1696,7 @@ Graylog too (a scratch config on any box; `.36` points at production log4).
       changed habit is reported once, midnight, travel speed and nearby places, private destinations, proxies, an
       analysis window that is too long, no critical asset, a 1.51 database
 - [ ] `tests/test_security_blindspots.py`: the four states of a source, no category anywhere, a failed query, assets by
-      name, address and network, rules that failed or were quiet, clocks ahead, one check at a time, the last result kept
+      name, address and network, rules that failed or were quiet, clocks ahead (a wrong year too), one check at a time, the last result kept
 - [ ] `scripts/e2e-security-test.py` (step for baselines and blind spots) on a real Graylog
 - [ ] `scripts/ui-sim-test.py`: the blind-spot panel, filter by state, the link to ATT&CK coverage
 
@@ -2307,7 +2346,7 @@ Automated: `tests/test_settings_rev.py` (also fails when a new settings form is 
       reason; a damaged archive is not copied while the others are; an existing file of the same name is kept; a copy that
       reads back wrong does not count; one lost connection is survived; one message per failing streak. S3 against a local
       fake: signature example of AWS, wrong secret, short upload, path style and virtual host.
-- [ ] `tests/test_restore_drill.py`: a good archive passes; missing, changed or damaged records fail; a red or full cluster is
+- [ ] `tests/test_restore_drill.py`: a good archive passes, also when its messages hold joined words (`user_name=root`, a web address); missing, changed or damaged records fail; a red or full cluster is
       "not run" and no failure of the archive; only `jt-restore-drill-*` is touched and it is removed on success, failure,
       cancel and after a killed run; archives take turns.
 - [ ] `scripts/e2e-archive-test.sh` step [11] on a real OpenSearch: API and OpenSearch archives are copied and compared, drills
@@ -2336,6 +2375,26 @@ Automated: `tests/test_settings_rev.py` (also fails when a new settings form is 
       released afterwards.
 - [ ] By hand on a site with a WAF: the result of a few incidents agrees with the records behind them.
 
+### Decoys (1.71.0)
+
+- [ ] `tests/test_security_decoys.py`: what each kind accepts, every name escaped in its query (a name with
+      `$`, `.`, `+`, quotes), accounts in three notations and any case, a path and everything below it, files
+      with either separator; severity by where the attempt came from; no query without names; one failed
+      kind does not hide the others; the check, saving, clearing a list; signed out = 401.
+- [ ] `tests/test_decoy_draft.py`: names in use, names that say what they are, and names that could not be
+      counted never reach the page; a second request only for the kinds with too few; nothing is stored.
+- [ ] `scripts/e2e-security-test.py` (on the test Graylog): a record of each kind is sent and found, and a
+      similar name is not.
+- [ ] `ui-sim-test.py`: the check sends what was typed, markup in a name stays text, an emptied list is
+      gone after saving; a proposed name is added with a click and appears in the list.
+- [ ] `tests/test_security_beacon.py` (regular connections): fixed and varying intervals, start and end
+      logged separately, 400 samples of ordinary traffic without one hit; nothing during the first 7 days
+      or after a gap; a known network is not reported, one that goes on is; a run reads at most 20
+      destinations and the rest get their turn. In `e2e-security-test.py`: 29 connections every five
+      minutes are found, 29 at irregular times and the time service are not.
+- [ ] After a change to `decoy_draft.py`: one real run against an LLM server. Read the names: they
+      follow the naming of the site and contain no person's name.
+
 ### Quick check between two runs, blocking without a person (1.67.0)
 
 - [ ] `tests/test_security_fast.py`: off by default and after an upgrade, nothing before the first full run, gives way to a full run,
@@ -2352,6 +2411,20 @@ Automated: `tests/test_settings_rev.py` (also fails when a new settings form is 
 - [ ] By hand: with "Observe only", read the list of the firewall with `curl -k`: an observed address is not in it. Turn the
       quick check on and look at the time of its queries on the Graylog host; the "Next run" tile names it.
 - [ ] Both themes, three languages and 390 px: block list settings and the observed list.
+
+### Closing what is over, known networks, one row of tabs (1.68.0)
+
+- [ ] `tests/test_security_settle.py`: each reason on its own, and everything that must hold an incident back (needs a look, the AI says it
+      succeeded, marked, opened again, in an open investigation, no analysis within a day); an incident seen again after the page was read
+      stays open; taking back opens exactly that closing; off by default and after an upgrade; one that cannot be looked up does not hold
+      up the others; the filter, the export column, the briefing in three languages.
+- [ ] `tests/test_security_new_source.py`: another address in a network the account was using for a week is low and names the network; a
+      network that is new, or only days old, stays medium; an ongoing incident keeps every source.
+- [ ] `scripts/ui-sim-test.py`: the dialog with faked answers (three languages, escaping, opening a reason, unticking, the question above the
+      dialog, exactly the ticked ids are sent); the tabs are one row with the open one in it at five widths in three languages, the menu
+      lists exactly those that did not fit, Escape closes it.
+- [ ] On a site with real data: open the dialog, read a few incidents of each reason, and compare them with their records before closing.
+- [ ] By eye, both themes: the dialog with a long list at 390 px, the "More" menu.
 
 ## Upgrade Compatibility Test (mandatory)
 
@@ -2661,3 +2734,47 @@ Save each scan report under `zap/<YYYY-MM-DD>/` (JSON + summary). **Do NOT commi
 - [ ] `scripts/ui-sim-test.py`: tick boxes, select all, one question per index set and the pinned label, by real clicks. The answers are made in the test, so no field type is changed.
 - [ ] Live on a test Graylog: without a pin, messages with whole numbers and decimals sent in parallel right after a rotation lose some; with the field pinned as decimal number, none over four rotations.
 - [ ] Upgrade: "other" failures counted by an earlier version show that no reason was kept.
+
+### Operation Audit port taken (v1.69.0)
+
+- [ ] `tests/test_audit_bind.py`: with the UDP port taken, or an address that is not of this host, the service starts, `/api/audit/status` and `/api/health` say why, health stays healthy, and the port is used as soon as it is free.
+- [ ] `tests/test_audit_bind.py`: one notification after five tries, naming the port and not nginx.
+
+### Two-step sign-in (v1.69.0)
+
+- [ ] `tests/test_two_step.py`: the codes are those of RFC 6238 and of an independent library; the QR code is the same, point by point, as that of an independent library.
+- [ ] `tests/test_two_step.py`: a code works once, also with 40 requests at the same time; five wrong ones pause the account, the right code does not help during the pause, and the pauses grow up to an hour.
+- [ ] `tests/test_two_step.py`: with the password alone no page and no API answers, two-step sign-in can be neither set up anew nor turned off, and the waiting step ends by itself, with a sign-out and with a restart.
+- [ ] `tests/test_two_step.py`: a database error while signing in lets nobody in, and the page says that the database cannot be written.
+- [ ] `tests/test_two_step.py`: a recovery code works during a pause; a pause or a used code from a time when the clock was ahead does not lock the account.
+- [ ] `tests/test_two_step.py`: a session ends 8 hours after the sign-in although pages were opened meanwhile; turning two-step sign-in on ends the other sessions of the account only, also after it was turned off on the command line.
+- [ ] `tests/test_two_step.py`: a Graylog account is the same account whichever way its name is typed and with an API token.
+- [ ] `tests/test_two_step.py`: requiring it asks for the own account first, accounts without it set it up while signing in, and an administrator cannot reset the own account.
+- [ ] `tests/test_two_step.py`: neither the key nor a recovery code is in an API answer, a later page, the audit log or the output of the command.
+- [ ] `scripts/ui-sim-test.py`: turned on from the sidebar, refused code, recovery code, the list in the settings and turned off, by real clicks. It is the last part and leaves the account as it was.
+- [ ] Live: scan the QR code with a real phone, sign in with its code in all three languages and both themes, also at phone width.
+- [ ] `scripts/ui-sim-test.py`: Enter in the code field does not choose between new recovery codes and turning it off.
+- [ ] Upgrade: every account signs in with the password alone as before; the settings show that nobody uses it.
+
+### A page whose data cannot be read (v1.71.0)
+
+- [ ] `scripts/ui-sim-test.py` block 1a answers every `/api/` request with HTTP 500 and opens all 15 pages: each one shows the error, none keeps a visible "Loading", and there are no JS errors. A new page goes into that list in the same release.
+- [ ] Same block: pressing Save on the notification page and on the seven settings forms sends nothing, because the form was never filled. With `formWasRead()` switched off, the check lists all seven addresses.
+- [ ] By hand: with a list on the screen, stop the service. The rows stay; after a reload the page says that loading failed.
+
+### Archives dated in the future, and what the ISO 27001 records leave out (v1.71.0)
+
+- [ ] `tests/test_archives_dated_ahead.py`: with one archive dated next year, a scheduled export starts after the newest ordinary archive in both modes, the card, the alert and the report count no missing days for it, and the disk estimate uses the days that hold an archive.
+- [ ] `tests/test_report_evidence.py`: archiving that stopped shows the days after the last archive and "some records"; one day without archives at the end is not reported; the newest gaps are listed, not the oldest.
+- [ ] `tests/test_report_evidence.py`: checks by hand are in the table, altered archives have their own column, and a check stored by an earlier version counts them as well.
+- [ ] `tests/test_report_evidence.py`: every action written to the audit log is in the list of changes or in the list of what changes nothing. An unknown one shows as "Other operations".
+- [ ] `tests/test_security_settle.py`: an incident is only replaced by a newer one that includes every address, account and host of it (two visitors of one decoy).
+- [ ] `tests/test_settings_api.py`: the last server cannot be removed while no local admin password is set.
+- [ ] Live: a scheduled integrity check with an altered archive ends as failed, the note names the number in three languages, and one notification arrives.
+
+### Setup wizard, other sites and file rights (v1.70.0)
+
+- [ ] `tests/test_settings_api.py`: once the emergency password is set, neither an old cookie nor a second browser can use the wizard. Without any Graylog server the wizard needs a sign-in and has no password step.
+- [ ] `tests/test_settings_api.py`: a change requested with `Sec-Fetch-Site: cross-site` or `same-site` is refused, reading and the own page work.
+- [ ] `tests/test_upgrade.py`: the database loses the read right of other accounts and keeps that of the group; a backup is mode 0640, earlier ones lose the right of other accounts only, files of others stay as they are, and a failed backup leaves no file.
+- [ ] `tests/test_os_upgrade_paths.py`: both upgrade scripts back up without the installed package, and a file system that refuses a change of mode does not stop them.

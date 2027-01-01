@@ -2,6 +2,137 @@
 
 All notable changes to jt-glogarch will be documented in this file.
 
+## [1.71.2] - 2027-01-02
+
+### Fixed
+- **A database rebuilt from the archive files had no record counts.** `glogarch db-rebuild` took the number of records from the first lines of each archive, which are written before the records and say 0. Totals, reports and the coverage chart then showed 0 records, and restore drills found no archive to try. The command now counts the records and fills in the uncompressed size. For a database that was rebuilt earlier, run `glogarch db-rebuild` again: rows without a count get one.
+- **Rebuilding read each archive into memory as a whole.** A large archive could use up the memory of the host. It is now read in small parts.
+- **Archives copied back from another storage stayed marked as missing.** When an integrity check had marked an archive as missing or damaged, `glogarch db-rebuild` skipped it even after the file was back. It is now available again if the file matches the recorded checksum. Archives marked as tampered are not changed.
+- **An archive without a checksum file was called damaged after a rebuild.** The checksum is now calculated in that case.
+- **The integrity check listed files as having no record although they had one**: archives already marked as damaged, and those of the other servers when only one server was checked.
+
+### Changed
+- **Bulk imports start sooner.** Before the first record was sent, every archive was read through once only to know the total. The total now comes from the database.
+
+## [1.71.1] - 2027-01-02
+
+### Fixed
+- **A finished archive could be deleted when the next one could not be started.** In OpenSearch-direct mode, each hour becomes one archive. When the disk was full, or the folder for the next hour could not be created, cleaning up after that error removed the archive of the hour before, although it was complete and recorded. It was then reported as missing by the next integrity check. Finished archives are no longer part of that clean-up.
+- **A complete archive was thrown away when only its checksum file could not be written.** The checksum is kept in the database as well, so the archive now stays and the system log says that the file is missing.
+- **An hour that could not be finished was not reported.** When the last step of writing an archive failed in OpenSearch-direct mode, only the system log said so and the job ended without an error. The job result now names it. The hour counts as not archived, and the next run reads it again, as before.
+
+### Upgrade
+- No settings or stored data change. If an integrity check lists archives as missing and OpenSearch still has the index, run an export for those days again: an hour listed as missing counts as not archived.
+
+## [1.71.0] - 2027-01-02
+
+### Added
+- **Decoys: names that exist only to be touched.** An intruder, or a program an intruder runs, tries the accounts, paths and files it finds. Nobody else has a reason to use a name that leads nowhere, so a single record that names one is worth an incident. In the security settings, enter up to 20 names of each kind:
+  - accounts (also found as `DOMAIN\name` and `name@domain`), addresses on which nothing runs, paths on your web sites, files on a server that records file access, and texts such as a made-up key written into a document.
+  - The incident names the decoy, the source address and the reporting host, or the account that opened the file. An address that asked for a decoy path is the subject itself, so it joins the other attacks of that address and may be proposed for the block list.
+  - Failed sign-ins with a decoy account from the Internet are rated medium: the name got around, and nobody is inside. Inside the network, and for any successful sign-in, the rating is high.
+  - "Check the names" counts how often each name occurs in the records of the last 30 days, and says when the records that would show it do not arrive.
+  - "Let the AI propose names" shows the LLM of your site the accounts, paths and files used most in the last day and asks for names in the same style. Names that occur in the records are left out. Nothing is saved and no account is created; you pick what goes into the lists.
+  - The quick check includes decoys. Without any names, Graylog is asked nothing.
+- **Regular connections to one outside address (off by default).** A program that waits for orders from outside connects to its server every minute or every ten minutes. Each connection looks ordinary; the regularity does not. The new detection reads the times of the connections to addresses that few hosts contact and reports a host whose connections follow a fixed interval.
+  - Updates, monitoring and cloud clients connect regularly too, so only networks that are new to the site are reported. The first 7 days only learn.
+  - The incident shows the interval, how regular it is and the destinations. It is rated low, medium for a host rated important in the asset list, and high when the destination is on a threat list.
+  - It needs firewall records with source and destination address. Not seen: a program that connects less often than about every ten minutes, one that keeps a single connection open, and one whose waiting time is mostly random.
+- **The ISO 27001 records say when archiving stopped**: the days of the period after the last archive and before the first one are listed, and the control for logging is then shown as "some records". Integrity checks started by hand or on the command line are in the table too, with a column for altered archives.
+
+### Changed
+- The last Graylog server cannot be removed while no local admin password is set. Nobody could have signed in after that, and the setup wizard would have opened to whoever asked for it first.
+
+### Fixed
+- **Archives made while an index was being merged could miss records or hold some twice.** Graylog optimises an index shortly after it rotates, and that can be the moment an export reads it. Records that share one millisecond then changed their order between two pages.
+  - OpenSearch-direct mode now reads a fixed point in time of the index, which a merge does not change. Servers without this function (OpenSearch before 2.4) are read as before, and a changed order is noticed from repeated records.
+  - Until now only a different number of records was noticed, as "incomplete scan" in the job result. Repeated records could make up for missing ones, and then nothing was reported.
+  - If an index still comes up short, the hours concerned are found by comparing them with the index and read again in the same run. An hour that stays short is read again by the next run; before, it counted as archived.
+  - Graylog API mode reads such a millisecond again too.
+- An hour that is read again no longer empties the existing archive first. The old file stays until the new one is complete.
+- **Scheduled export: one record with a date in the future stopped the following runs.** A device whose clock or year is wrong can write a record for the next year. When it was archived, scheduled exports through the Graylog API continued after that date and found nothing to export until then. The OpenSearch-direct mode was not affected. Archives dated in the future are now left out when the next start is chosen.
+- **Blind spots: a source with a wrong year was not listed.** The check looked two days ahead only; it now looks ten years ahead.
+- **Restore drill: a good archive could be reported as failed**, with "A search for a restored record does not find it". The drill searched for a part of a joined word such as `user_name` or `www.example.com`, which OpenSearch keeps as one word. Such a result says nothing about the archive; run the drill again after the upgrade.
+- **The dashboard and the archive alerts counted the days up to such a date as missing**, and the estimate of how long the disk lasts was too high. These days are now left out, and the "Days archived" card says how many days lie in the future; pointing at it shows the latest date.
+- **A scheduled integrity check that found altered archives ended as "completed".** It is now shown as failed, and its note gives the number. The notification was already sent before.
+- **A page that could not read its data looked as if there were none.** When the server answered with an error, the archive, job, schedule, audit and report pages showed an empty list and the dashboard stayed on "Loading". They now say that reading failed, and why. A list that is already on the screen stays when a single refresh fails.
+- **Settings that could not be read could be saved as "off".** When the page failed to load the notification, jt-ipam, MISP, web search, CVE or ID number settings, pressing Save stored an empty form. Save now refuses until the settings have been read.
+- After a failed scheduled integrity check, the system log said that no notification was sent although one was.
+
+### Upgrade
+- The decoy lists are empty after the upgrade and the detection of regular connections is off. Nothing changes until you enter names or turn it on.
+- Existing archives are not changed. If the job history shows "incomplete scan" for an index that OpenSearch still has, delete the archives of that index for the days concerned and run an OpenSearch-direct export for them again.
+- If archives hold records dated in the future, the next scheduled export continues from the newest archive that is not. What was skipped and is still in Graylog is archived then, so that run can take longer.
+
+## [1.70.0] - 2027-01-02
+
+### Added
+- **Reports can include the records for an ISO 27001 audit (off by default).** Tick "Include the records for an ISO 27001 audit" in a report and choose how many days it covers (7 to 366, 90 by default). The report then lists what jt-glogarch already has on record for 12 controls of ISO/IEC 27001:2022 Annex A. Its first page maps each control to a section and states whether there are records, only some, or none.
+  - It covers the archived and missing dates, schedules and job results, integrity checks, off-site copies and restore drills, sign-ins and changes, the Graylog operation audit, how security monitoring ran, how incidents and cases were handled, threat intelligence sources, clock synchronisation, and retention and deletion.
+  - It shows records and does not state conformity. The last section lists what this system cannot see and what has to be provided separately.
+  - A feature that is off is reported as off, and a part that cannot be read is reported as unread instead of being left out.
+  - It can share a report with dashboards and the archive summary, or be generated and e-mailed on its own. All figures come from the local database; no query is sent to Graylog or OpenSearch.
+
+### Changed
+- Chinese wording in the UI, reports and notifications now uses one term each for archiving and for the operation audit.
+- **A session ends 8 hours after the sign-in.** Before, a page left open renewed it without end.
+- When all Graylog servers are removed from the settings, the setup wizard asks for a sign-in first and leaves out the password step. Only a new installation opens it without one.
+- Changes requested by a page of another site, or of another port or name of the same host, are refused.
+- The database and its backups can no longer be read by other accounts of the host: the service removes that right when it starts, and the upgrade scripts close `/var/backups/jt-glogarch`, including the backups already there. The rights of the owner and the group stay.
+
+### Fixed
+- **The right to run the setup wizard ends when the emergency password is set.** It was kept in the browser only, so a browser that had opened the wizard could set that password again for as long as its cookie was valid.
+- **The offline upgrade makes its backup also after an operating system upgrade**, when the installed version cannot be started. Before, it went on without one.
+- A backup of the database that fails half way is removed instead of staying as an unusable file.
+- **Reports: page numbers in the table of contents** could point to an earlier page when a table there contained the title of a later section, and two numbers could be printed on one line when one title was part of another ("Audit" and "Graylog audit").
+- **Reports: date labels under a chart** overlapped when they contained the year.
+
+### Upgrade
+- Everybody signs in to the web page once more after the upgrade. Archiving and schedules are not affected.
+- Existing reports do not change; the records are added only after the box is ticked.
+- If another program reads the database or its backups directly with its own account, add that account to the group `jt-glogarch`, or copy the files for it.
+
+## [1.69.0] - 2027-01-02
+
+### Added
+- **Two-step sign-in for the web page (off by default).** After the password, jt-glogarch asks for a six-digit code from an authenticator app on the phone (TOTP, any such app). jt-glogarch can read logs, AI answers and incidents and can change Graylog, so a stolen password should not be enough to get in. Each account turns it on for itself: click the name at the foot of the sidebar, scan the QR code and enter the code. It works for Graylog accounts, for accounts limited to AI chat and for `localadmin`.
+  - Ten recovery codes are shown once. Each signs in once without the phone, also while the account has to wait.
+  - A code works once. After five wrong codes the account has to wait, for 1 minute at first and up to an hour.
+  - In the settings an administrator sees which accounts use it, can require it for every account, and can turn it off for an account whose phone is lost. On the server, `glogarch two-step --off ACCOUNT` does the same.
+  - Turning it on or off, new recovery codes, wrong codes and pauses are in the audit log; wrong codes after a right password are warnings.
+  - Turning it on ends the account's other sessions.
+  - Nothing is sent anywhere: the codes and the QR code are made on the server itself.
+
+### Changed
+- The name at the foot of the sidebar is a link to the own two-step sign-in, also when the sidebar is narrow.
+- The audit log has a sign-out only for a session that was signed in.
+
+### Fixed
+- **The service did not start when the Operation Audit port was taken.** If another program used UDP 8991, or `op_audit.listen_host` was not an address of the host, start-up ended there: no web page and no scheduled archiving. Now everything else starts, only Operation Audit waits. It tries again every minute, the Operation Audit page and `/api/health` say why nothing is received, and a notification is sent when it is still not possible after five tries.
+- Operation Audit can be turned off while it is waiting for its port.
+
+### Upgrade
+- Two-step sign-in is off for every account after the upgrade, and nobody has to set anything up until an administrator requires it. Archiving and schedules are not affected. The database gets one new table.
+
+## [1.68.0] - 2027-01-02
+
+### Added
+- **Closing the incidents that are over, with a reason each.** "Close what is over" on the Incidents tab lists the open incidents that have a reason to be closed, grouped by that reason, and how many stay and why. Nothing is closed before the button is pressed, and what was closed together can be opened again together.
+  - The reasons: the records of the whole attack show no sign of success; a newer incident of the same subject is open, at least as severe, and includes every address, account and host of the older one; a login came from networks the account was already using; an unusual amount of messages is back to normal; a host that was silent sends again.
+  - It never includes an incident that needs a look, that the AI found to have succeeded, that a person marked or opened again, or that belongs to an open investigation.
+  - Results that are missing for older incidents can be looked up from the same dialog.
+- **The same after each analysis (off by default).** With "Close incidents that are over" on in the security settings, incidents that have been quiet for 7 days (3 to 90) are closed without a person. One that a newer incident replaces does not wait for these days. They show as "Closed automatically" with the reason, have their own filter and column in the export, and the daily briefing says how many there were.
+- The Security page keeps its tabs in one row: those that do not fit are behind "More". The same holds for Alerting, Graylog Ops, Off-site copies and Content packs.
+
+### Changed
+- **"Account logged in from a new source" is low when the network is known.** A phone or a home line changes its address every few days. When every new address lies in a network this account was already using from another address at least a week earlier, the incident is low instead of medium and names the network. A network that is new to the account stays medium.
+- An ongoing incident of this kind keeps every new source, not only those of the last analysis.
+- The result of an attack says when only part of its time could be read.
+- On the Security page the block list now comes after the attackers, and the rule pages are at the end.
+
+### Upgrade
+- Nothing is closed by the upgrade: automatic closing is off until switched on. Open incidents, notifications, archiving and schedules stay as they are. The incident table gets one new column for the reason.
+
 ## [1.67.0] - 2027-01-01
 
 ### Added

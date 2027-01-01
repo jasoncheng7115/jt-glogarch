@@ -52,7 +52,7 @@
                 <button class="theme-toggle" id="theme-toggle" title="Toggle theme"></button>
             </div>
             <div class="sidebar-user">
-                <span class="sidebar-username" title="{{ username }}"><span class="su-ic" data-icon-only="user"></span><span class="su-name">{{ username }}</span></span>
+                <a href="/two-step" class="sidebar-username" title="{{ username }}" data-i18n-aria="ts_adm_mine_btn"><span class="su-ic" data-icon-only="user"></span><span class="su-name">{{ username }}</span></a>
                 <a href="/logout" class="logout-link logout-btn" data-i18n-title="nav_logout"><span data-i18n="nav_logout" data-icon="logout">Logout</span></a>
             </div>
         </div>
@@ -1135,14 +1135,14 @@
           <button class="arch-tab active" data-act="secTab" data-arg="overview" data-i18n="sec_tab_overview" data-icon="dashboard">Overview</button>
           <button class="arch-tab" data-act="secTab" data-arg="incidents" data-i18n="sec_tab_incidents" data-icon="shield">Incidents</button>
           <button class="arch-tab" data-act="secTab" data-arg="attacks" data-i18n="sec_tab_attacks" data-icon="warning">Attackers</button>
+          <button class="arch-tab" data-act="secTab" data-arg="blocks" data-i18n="sec_tab_blocks" data-icon="block">Block list</button>
           <button class="arch-tab" data-act="secTab" data-arg="cases" data-i18n="sec_tab_cases" data-icon="log">Investigations</button>
           <button class="arch-tab" data-act="secTab" data-arg="risk" data-i18n="sec_tab_risk" data-icon="report">Assets &amp; risk</button>
+          <button class="arch-tab" data-act="secTab" data-arg="ai" data-i18n="sec_tab_ai" data-icon="light_bulb">AI verdicts</button>
+          <button class="arch-tab" data-act="secTab" data-arg="identity" data-i18n="sec_tab_identity" data-icon="user">Identities</button>
+          <button class="arch-tab" data-act="secTab" data-arg="retro" data-i18n="sec_tab_retro" data-icon="clock">Look back</button>
           <button class="arch-tab" data-act="secTab" data-arg="corr" data-i18n="sec_tab_corr" data-icon="link">Correlation rules</button>
           <button class="arch-tab" data-act="secTab" data-arg="sigma" data-i18n="sec_tab_sigma" data-icon="filter">Sigma rules</button>
-          <button class="arch-tab" data-act="secTab" data-arg="retro" data-i18n="sec_tab_retro" data-icon="clock">Look back</button>
-          <button class="arch-tab" data-act="secTab" data-arg="identity" data-i18n="sec_tab_identity" data-icon="user">Identities</button>
-          <button class="arch-tab" data-act="secTab" data-arg="ai" data-i18n="sec_tab_ai" data-icon="light_bulb">AI verdicts</button>
-          <button class="arch-tab" data-act="secTab" data-arg="blocks" data-i18n="sec_tab_blocks" data-icon="block">Block list</button>
         </div>
 
         <div id="sec-overview-panel"></div>
@@ -1154,6 +1154,7 @@
                     <option value="open" data-i18n-opt="sec_st_open" selected>Open</option>
                     <option value="acknowledged" data-i18n-opt="sec_st_acknowledged">Acknowledged</option>
                     <option value="closed" data-i18n-opt="sec_st_closed">Closed</option>
+                    <option value="auto" data-i18n-opt="sec_st_auto">Closed automatically</option>
                 </select>
                 <select id="sec-f-severity" data-act-change="secLoad">
                     <option value="" data-i18n-opt="sec_f_sev_all">All severities</option>
@@ -1180,7 +1181,9 @@
                     <option value="none" data-i18n-opt="sec_f_ai_none">Not analysed</option>
                 </select>
                 <input type="search" id="sec-f-q" class="sec-f-q" maxlength="200" data-act-input="secSearch" data-i18n-placeholder="sec_f_q_ph" placeholder="Source, target or detection" autocomplete="off">
+                <div class="sec-actions">
                 <span class="u028 sec-total" id="sec-total"></span>
+                <button type="button" class="btn-secondary" id="sec-settle-btn" data-act="stlOpen" data-i18n="stl_btn" data-i18n-title="stl_help" data-icon="check">Close what is over</button>
                 <div class="sec-export">
                     <button type="button" class="btn-secondary sec-export-btn" data-act="secExportMenu" aria-haspopup="true" aria-expanded="false"><span class="glyph-centre" data-i18n="sec_btn_export" data-icon="download">Export</span></button>
                     <div class="sec-export-menu hidden" id="sec-export-menu" role="menu">
@@ -1190,6 +1193,7 @@
                         <button type="button" role="menuitem" data-act="secExport" data-arg="json">JSON (.json)</button>
                         <button type="button" role="menuitem" data-act="secExport" data-arg="md">Markdown (.md)</button>
                     </div>
+                </div>
                 </div>
             </div>
             <div class="table-wrap">
@@ -1501,6 +1505,14 @@
                 <button class="u134" data-act="knClose" title="Close">&times;</button>
                 <h3 id="kn-modal-title"></h3>
                 <div id="kn-content"></div>
+            </div>
+        </div>
+
+        <div id="sec-settle-modal" class="modal-overlay u066">
+            <div class="modal-card stl-card">
+                <button class="u134" data-act="stlClose" title="Close">&times;</button>
+                <h3 data-i18n="stl_title" data-icon="check">Close incidents that are over</h3>
+                <div id="sec-settle-content"></div>
             </div>
         </div>
 
@@ -2069,6 +2081,13 @@
             </div>
         </div>
 
+        <!-- Two-step sign-in: own account, all accounts, required or not -->
+        <div class="section">
+            <h2 data-i18n="ts_title" data-icon="lock">Two-step Sign-in</h2>
+            <div class="text-muted fs-085 mb8" data-i18n="ts_adm_desc"></div>
+            <div class="form-card" id="settings-two-step"></div>
+        </div>
+
         <!-- Emergency local admin -->
         <div class="section">
             <h2 data-i18n="settings_admin" data-icon="lock">Emergency Local Admin</h2>
@@ -2126,6 +2145,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/i18n.js?v={{ version }}"></script>
     <script src="/static/js/datepicker.js?v={{ version }}"></script>
     <script src="/static/js/app.js?v={{ version }}"></script>
+    <script src="/static/js/tabs.js?v={{ version }}"></script>
     <script src="/static/js/alerting.js?v={{ version }}"></script>
     <script src="/static/js/packs.js?v={{ version }}"></script>
     <script src="/static/js/ops.js?v={{ version }}"></script>
@@ -2133,6 +2153,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/ops-capture.js?v={{ version }}"></script>
     <script src="/static/js/ops-perf.js?v={{ version }}"></script>
     <script src="/static/js/offsite.js?v={{ version }}"></script>
+    <script src="/static/js/accounts.js?v={{ version }}"></script>
     <script src="/static/js/security.js?v={{ version }}"></script>
     <script src="/static/js/cases.js?v={{ version }}"></script>
     <script src="/static/js/risk.js?v={{ version }}"></script>
@@ -2146,6 +2167,7 @@ sudo bash upgrade-offline.sh</pre>
     <script src="/static/js/hunt.js?v={{ version }}"></script>
     <script src="/static/js/block.js?v={{ version }}"></script>
     <script src="/static/js/attacks.js?v={{ version }}"></script>
+    <script src="/static/js/settle.js?v={{ version }}"></script>
     <script src="/static/js/blind.js?v={{ version }}"></script>
     <script src="/static/js/upkeep.js?v={{ version }}"></script>
     <script src="/static/js/retro.js?v={{ version }}"></script>

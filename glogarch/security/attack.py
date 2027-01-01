@@ -69,6 +69,10 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     # scanning) means checking software and versions for a known hole, which a path count does not show
     "waf_scanner": ("T1595.003",),
     "ai_service_probe": ("T1595.003",),
+    "decoy_path": ("T1595.003",),
+    # a decoy account tried or used. The other three kinds (an address, a file, a text) say that somebody
+    # looks around, which is Discovery: not one of the tactics shown here, so they carry none
+    "decoy_used": ("T1078",),
     # multi_attack and log_prompt_injection: none. The parts of the first have their own, and Enterprise
     # ATT&CK has no technique for text aimed at an AI (that is ATLAS AML.T0051)
     # logs that stop: possibly logging turned off to hide (also a broken forwarder)
@@ -88,6 +92,7 @@ DETECTOR_TECHNIQUES: dict[str, tuple[str, ...]] = {
     "mass_file_access": ("T1039",),
     "dns_volume": ("T1071.004",),
     "outbound_volume": ("T1048",),
+    "beaconing": ("T1071",),
     # ids_alert_passed: by signature, see IDS_RULES
     # wazuh_alert (1.59): none, Wazuh's own rule says which (shown with the incident)
 }
@@ -135,6 +140,8 @@ def incident_techniques(inc: dict) -> list[dict]:
     m = inc.get("metrics") or {}
     if m.get("login_kind") in NOT_A_GUESS and not inc.get("external"):
         return []
+    if inc.get("detector") == "decoy_used" and m.get("decoy") != "account":
+        return []
     return techniques_for(str(inc.get("detector") or ""), str(inc.get("entity") or ""), rule_tags(m))
 
 
@@ -148,7 +155,8 @@ def detector_technique_ids(detector: str) -> list[str]:
 def _detector_state(det_row: dict, coverage: list[dict], ran: bool) -> str:
     """active | no_data | error | disabled | not_run, from the settings and the
     last finished run's coverage (one row per probe field)."""
-    if not det_row["enabled"]:
+    decoys = det_row.get("decoys")          # None: not a decoy detection
+    if not det_row["enabled"] or decoys == 0:
         return "disabled"
     if not ran:
         return "not_run"
@@ -159,7 +167,7 @@ def _detector_state(det_row: dict, coverage: list[dict], ran: bool) -> str:
         return "active"
     if all(c.get("error") for c in rows):
         return "error"
-    return "no_data"
+    return "active" if decoys else "no_data"        # an untouched decoy is a working one
 
 
 _RANK = {"active": 5, "signature": 4, "no_data": 3, "error": 2, "not_run": 1, "disabled": 0}

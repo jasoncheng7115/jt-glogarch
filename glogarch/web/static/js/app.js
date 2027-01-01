@@ -97,6 +97,40 @@ async function withButton(btnOrEvent, asyncFn) {
     }
 }
 
+/** "Failed to load: <reason>", escaped; the reason came through fetchJSON and is translated. */
+function unreadText(data) {
+    const why = data && data.error ? (getLang() === 'en' ? ': ' : '：') + data.error : '';
+    return esc(t('load_failed') + why);
+}
+
+/** A "Loading" that will not be followed by anything: say what happened in its place. */
+function stopWaiting(ids, text) {
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        const wait = el && el.querySelector('.spinner-text');
+        if (wait) wait.outerHTML = `<span class="pk-err fs-085">${text}</span>`;
+    });
+}
+
+/** True when a list could not be read. Says so in the table, because a list without rows reads
+ *  as "there is nothing". Rows that are already there stay: a timer may have hit one bad answer. */
+function rowsUnread(table, data) {
+    if (data && Array.isArray(data.items)) return false;
+    const tb = document.querySelector(table + ' tbody');
+    if (tb && ![...tb.rows].some(r => r.cells.length > 1)) {
+        tb.innerHTML = `<tr><td class="u141" colspan="20">${unreadText(data)}</td></tr>`;
+    }
+    return true;
+}
+
+/** A settings form that could not be read has no fields, and a missing tick box reads as "off":
+ *  saving it would switch the feature off. So the save buttons ask here first. */
+function formWasRead(field, result) {
+    if (document.getElementById(field)) return true;
+    _setResult(result, false, t('notify_not_loaded'));
+    return false;
+}
+
 /** Show loading in a table tbody, then load data */
 async function loadTable(selector, asyncFn) {
     const tbody = document.querySelector(selector + ' tbody');
@@ -141,13 +175,6 @@ function showReportFingerprint(arg) {
 }
 
 /** Escape HTML to prevent XSS */
-// A row of tabs scrolls sideways on a narrow screen: bring the chosen one into the row's view
-function tabIntoView(sel) {
-    const b = document.querySelector(`${sel} .arch-tab.active`), row = b && b.parentElement;
-    if (!row || row.scrollWidth <= row.clientWidth) return;
-    row.scrollLeft += b.getBoundingClientRect().left - row.getBoundingClientRect().left - 24;
-}
-
 function esc(s) {
     if (!s) return '';
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -468,6 +495,8 @@ function renderHealthCards(h, s) {
 async function loadDashboard() {
     try {
         const status = await fetchJSON(`${API}/status`);
+        _dashUnread = status.archive_stats ? null : status;
+        if (_dashUnread) throw new Error(status.error || 'no archive statistics');
         const s = status.archive_stats;
         setStatValue(document.getElementById('stat-total'), formatNumber(s.total));
         setStatValue(document.getElementById('stat-messages'), formatNumber(s.total_messages));
@@ -483,8 +512,11 @@ async function loadDashboard() {
             (t('archive_days_value') || '{n} days').replace('{n}', formatNumber(ad.days || 0)));
         const dr = document.getElementById('stat-days-range');
         if (dr) {
+            // records whose sender had a wrong clock or year: counted apart, or a year of days reads as missing
+            const ahead = ad.future_days > 0
+                ? `<br><span class="days-missing" title="${esc(t('archive_days_future_tip').replace('{t}', ad.future_last))}">${esc(t('archive_days_future').replace('{n}', formatNumber(ad.future_days)))}</span>` : '';
             if (!ad.days) {
-                dr.textContent = t('archive_days_none');
+                dr.innerHTML = esc(t('archive_days_none')) + ahead;
             } else {
                 const span = (a, b) => t('archive_days_range').replace('{a}', a).replace('{b}', b);
                 const range = span(ad.first_day, ad.last_day);
@@ -492,9 +524,9 @@ async function loadDashboard() {
                     const gaps = (ad.missing_ranges || []).map(r => r[0] === r[1] ? r[0] : span(r[0], r[1]));
                     if ((ad.missing_ranges_total || 0) > gaps.length) gaps.push('…');
                     const miss = t('archive_days_missing').replace('{n}', formatNumber(ad.missing_days));
-                    dr.innerHTML = `${esc(range)}<br><span class="days-missing" title="${esc(t('archive_days_missing_tip') + '\n' + gaps.join('\n'))}">${esc(miss)}</span>`;
+                    dr.innerHTML = `${esc(range)}<br><span class="days-missing" title="${esc(t('archive_days_missing_tip') + '\n' + gaps.join('\n'))}">${esc(miss)}</span>${ahead}`;
                 } else {
-                    dr.textContent = range;
+                    dr.innerHTML = esc(range) + ahead;
                 }
             }
         }
@@ -542,7 +574,7 @@ async function loadDashboard() {
             '#5c6bc0', x => t('dash_spark_verify').replace('{t}', formatDT(x.at)).replace('{n}', formatNumber(x.n))
                 + (x.failed ? ' · ' + t('dash_st_failed') : '')));
     } catch (e) {
-        console.error('Failed to load dashboard stats:', e);
+        console.warn('dashboard figures unavailable', e);       // shown by loadArchiveAlerts
     }
 
     loadArchiveAlerts();
@@ -572,6 +604,7 @@ async function loadDashboard() {
     if (_stb0) _stb0.innerHTML = `<tr><td colspan="5" class="text-center text-muted"><span class="spinner-text">${t('loading')}...</span></td></tr>`;
     try {
         const servers = await fetchJSON(`${API}/servers`);
+        if (rowsUnread('#servers-table', servers)) throw new Error(servers.error || 'no server list');
         // Detect Data Node — set global flag for export/import mode warnings.
         // A Data Node server that jt-glogarch holds a certificate for (beta)
         // does NOT lock OpenSearch Direct / Bulk any more.
@@ -592,7 +625,8 @@ async function loadDashboard() {
             <tr class="srv-result-row hidden" id="srv-result-row-${i}"><td colspan="5"><div id="srv-result-${i}" class="test-result-line"></div></td></tr>
         `).join('');
     } catch (e) {
-        console.error('Failed to load servers:', e);
+        rowsUnread('#servers-table', {error: e.message});
+        console.warn('server list unavailable', e);
     }
 
     await loadRecentJobs();
@@ -604,7 +638,7 @@ async function loadRecentJobs() {
     try {
         const jobs = await fetchJSON(`${API}/jobs?limit=5`);
         const tbody = document.querySelector('#recent-jobs-table tbody');
-        if (!tbody || !jobs.items) return;
+        if (!tbody || rowsUnread('#recent-jobs-table', jobs)) return;
         tbody.innerHTML = jobs.items.map(j => {
             const srcParts = (j.source || '').split(':');
             const st = srcParts[0] || '', sm = srcParts[1] || '';
@@ -843,12 +877,18 @@ function renderArchiveAlerts(a) {
     return out.join('');
 }
 
+let _dashUnread = null;         // the answer of /status when it held no figures
 async function loadArchiveAlerts() {
     const el = document.getElementById('archive-alerts');
     if (!el) return;
     try {
-        el.innerHTML = renderArchiveAlerts(await fetchJSON(`${API}/archive-alerts`));
+        const d = await fetchJSON(`${API}/archive-alerts`);
+        // no warning and "the warnings could not be read" must not look the same
+        const bad = d && d.error ? d : _dashUnread;
+        el.innerHTML = (bad ? `<div class="pk-err mb15">${unreadText(bad)}</div>` : '') + (d && d.error ? '' : renderArchiveAlerts(d));
     } catch (e) {
+        const why = unreadText({error: e.message});          // escaped there
+        el.innerHTML = `<div class="pk-err mb15">${why}</div>`;
         console.warn('archive alerts unavailable', e);
     }
 }
@@ -884,6 +924,7 @@ async function loadNotifyStatus() {
         const el = document.getElementById('notify-info');
         const btn = document.querySelector('#notify-card .btn-secondary');
         if (!el) return;
+        if (!Array.isArray(data.channels)) { el.innerHTML = `<span class="u018">${unreadText(data)}</span>`; return; }
         if (data.channels.length > 0) {
             el.innerHTML = `<span class="notify-ch-label">${t('enabled_channels')}${getLang() === 'en' ? ':' : '：'}</span> ${data.channels.map(c => channelChip(c.name)).join('')}`;
             if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
@@ -952,6 +993,11 @@ async function _loadArchivesInner(page) {
     _archiveFilter = newFilter;
 
     const data = await fetchJSON(`${API}/archives?${params}`);
+    if (!Array.isArray(data.items)) {
+        document.querySelector('#archives-table tbody').innerHTML = '';
+        rowsUnread('#archives-table', data);
+        return;
+    }
     _archiveTotal = data.total || 0;
     // Load stream names for display
     if (!window._streamNames) {
@@ -3361,7 +3407,7 @@ async function loadJobs() {
     const tbody = document.querySelector('#jobs-table tbody');
     if (!tbody) return;
     const data = await fetchJSON(`${API}/jobs?limit=100`);
-    if (!data.items) return;
+    if (rowsUnread('#jobs-table', data)) return;
     // This runs on a timer now, so keep whatever column the operator sorted by.
     const sortedTh = document.querySelector('#jobs-table thead th.sort-asc, #jobs-table thead th.sort-desc');
     const sortDesc = !!(sortedTh && sortedTh.classList.contains('sort-desc'));
@@ -3590,7 +3636,7 @@ async function loadSchedules() {
         fetchJSON(`${API}/jobs?limit=5`),
     ]);
     const tbody = document.querySelector('#schedules-table tbody');
-    if (!tbody) return;
+    if (!tbody || rowsUnread('#schedules-table', data)) return;
     // Build a map of running export jobs keyed by schedule name. The job's
     // `source` field is "{manual|scheduled}:{api|opensearch}:{schedule_name}".
     // Two-part values ("manual:api" / "scheduled:api" without a schedule
@@ -4175,6 +4221,7 @@ async function loadRealtimeLog() {
     el.textContent = t('loading') + '...';
     try {
         const data = await fetchJSON(`${API}/logs/realtime?lines=${lines}`);
+        if (data.error) { el.textContent = t('load_failed') + (getLang() === 'en' ? ': ' : '：') + data.error; return; }
         const raw = data.lines || t('log_no_data');
         el.innerHTML = raw.split('\n').map(_colorizeLogLine).join('\n');
         el.scrollTop = el.scrollHeight;
@@ -4216,7 +4263,7 @@ async function loadAuditLog() {
     const tbody = document.querySelector('#audit-table tbody');
     if (!tbody) return;
     const data = await fetchJSON(`${API}/logs/audit?limit=100`);
-    if (!data.items) return;
+    if (rowsUnread('#audit-table', data)) return;
     tbody.innerHTML = data.items.map(a => `<tr>
         <td>${formatDT(a.timestamp)}</td>
         <td>${esc(a.username || '-')}</td>
@@ -4230,7 +4277,7 @@ async function loadHistory() {
     const tbody = document.querySelector('#history-table tbody');
     if (!tbody) return;
     const data = await fetchJSON(`${API}/logs/history?limit=100`);
-    if (!data.items) return;
+    if (rowsUnread('#history-table', data)) return;
     tbody.innerHTML = data.items.map(j => `<tr>
         <td title="${j.id}">${j.id.substring(0, 8)}</td>
         <td>${j.job_type}</td>
@@ -4243,10 +4290,18 @@ async function loadHistory() {
 }
 
 // ---- Notification Settings ----
+let _notifyLoaded = false;
 async function loadNotifySettings() {
     let data;
-    try { data = await fetchJSON(`${API}/notify/config`); } catch(e) { return; }
-    if (!data) return;
+    try { data = await fetchJSON(`${API}/notify/config`); } catch(e) { data = {error: e.message}; }
+    // Without the saved settings every box would be drawn unticked, and Save would store that:
+    // all channels off. So nothing is drawn, and Save refuses (saveNotifySettings).
+    _notifyLoaded = !!(data && !data.error && data.telegram);
+    if (!_notifyLoaded) {
+        const res = document.getElementById('notify-settings-result');
+        if (res) res.innerHTML = `<span class="status-failed">${unreadText(data)}</span>`;
+        return;
+    }
 
     // Events
     const eventsEl = document.getElementById('notify-events-form');
@@ -4387,6 +4442,10 @@ function nfUseThisAddress() {
 }
 
 async function saveNotifySettings(evt) {
+    if (!_notifyLoaded) {
+        document.getElementById('notify-settings-result').innerHTML = `<span class="status-failed">${esc(t('notify_not_loaded'))}</span>`;
+        return;
+    }
     const body = {};
     // Language
     body.language = document.getElementById('nf-language')?.value || 'zh-TW';
@@ -4841,7 +4900,10 @@ async function loadAuditData(page) {
 
     try {
         const data = await fetchJSON(`${API}/audit?${params}`);
-        if (!data.items || data.items.length === 0) {
+        if (!Array.isArray(data.items)) {
+            if (tbody) tbody.innerHTML = '';
+            rowsUnread('#audit-table', data);
+        } else if (data.items.length === 0) {
             if (tbody) tbody.innerHTML = `<tr><td class="u146" colspan="8">${t('log_no_data')}</td></tr>`;
         } else {
             const methodColors = {GET:'#4caf50',POST:'#2196f3',PUT:'#ff9800',DELETE:'#f44336',PATCH:'#9c27b0'};
@@ -4882,6 +4944,10 @@ async function loadAuditData(page) {
         const s3 = document.getElementById('audit-stat-errors');
         const s4 = document.getElementById('audit-stat-sensitive');
         const sLF = document.getElementById('audit-stat-loginfail');
+        if (stats.error) {                          // "0 failed logins" would be a statement
+            [s1, s2, sLF, s4].forEach(c => { if (c) c.querySelector('.card-value').textContent = '-'; });
+            return;
+        }
         if (s1) s1.querySelector('.card-value').textContent = formatNumber(stats.total || 0);
         if (s2) s2.querySelector('.card-value').textContent = stats.unique_users || 0;
         if (sLF) sLF.querySelector('.card-value').textContent = stats.login_failures || 0;
@@ -4928,6 +4994,9 @@ async function loadAuditStatus() {
                     + `<span class="u123">${rx}</span>`
                     + ret
                     + hbAlert;
+            } else if (st.enabled && st.bind_error) {
+                bar.innerHTML = `<span class="u019">${icon('warning',14)} ${t('audit_bind_blocked').replace('{port}', esc(String(st.port)))}</span>`
+                    + `<span class="u123">${esc(st.bind_error)}</span>`;
             } else if (st.enabled) {
                 bar.innerHTML = `<span class="u032">● ${t('audit_starting')}...</span>`;
             } else {
@@ -5132,6 +5201,7 @@ async function loadSettingsPage() {
     loadWebSearchSettings();
     loadCveLookupSettings();
     loadPrivacySettings();
+    loadTwoStep();
 }
 
 // Settings form twin of onGelfHostChange: the API URL is required for every
@@ -5149,6 +5219,7 @@ function onSettingsImpHostInput(host) {
 function renderImportDefaultsForm(c) {
     const el = document.getElementById('settings-import-form');
     if (!el) return;
+    if (!c || c.error) { el.innerHTML = `<div class="pk-err">${unreadText(c)}</div>`; return; }
     el.innerHTML = `
       <div class="form-group"><label>${t('settings_imp_gelf_host')}</label>
         <input type="text" id="settings-imp-host" value="${esc(c.gelf_host || '')}" placeholder="192.168.1.10" data-act-input="onSettingsImpHostInput"></div>
@@ -5182,6 +5253,7 @@ function _gatherImportBody() {
 }
 
 async function saveImportDefaults() {
+    if (!formWasRead('settings-imp-host', 'settings-import-result')) return;
     const r = await fetchJSON(`${API}/config/import-defaults`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(_gatherImportBody()),
     });
@@ -5204,7 +5276,8 @@ async function testImportDefaults() {
 function renderServersTable(data) {
     const tbody = document.querySelector('#servers-table tbody');
     if (!tbody) return;
-    const items = data.items || [];
+    if (rowsUnread('#servers-table', data)) return;
+    const items = data.items;
     const def = data.default_server || '';
     if (!items.length) {
         tbody.innerHTML = `<tr><td class="u142" colspan="6">${t('settings_none')}</td></tr>`;
@@ -5946,6 +6019,7 @@ function _mispPost(path) {
 }
 
 async function saveMispConfig() {
+    if (!formWasRead('misp-enabled', 'settings-misp-result')) return;
     const r = await _mispPost('config');
     _setResult('settings-misp-result', !r.error, r.error || t('settings_saved'));
     if (r.error) return;
@@ -6043,6 +6117,7 @@ function _gatherIpamBody() {
 }
 
 async function saveIpamConfig() {
+    if (!formWasRead('ipam-enabled', 'settings-ipam-result')) return;
     _setResult('settings-ipam-result', true, t('loading') + '...');
     const r = await fetchJSON(`${API}/ipam/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(_gatherIpamBody())});
@@ -6107,6 +6182,7 @@ function _gatherWebSearchBody() {
 }
 
 async function saveWebSearchConfig() {
+    if (!formWasRead('ws-enabled', 'settings-ws-result')) return;
     _setResult('settings-ws-result', true, t('loading') + '...');
     const r = await fetchJSON(`${API}/web-search/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(_gatherWebSearchBody())});
@@ -6164,6 +6240,7 @@ function _gatherCveLookupBody() {
 }
 
 async function saveCveLookupConfig() {
+    if (!formWasRead('cve-enabled', 'settings-cve-result')) return;
     _setResult('settings-cve-result', true, t('loading') + '...');
     const r = await fetchJSON(`${API}/cve-lookup/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(_gatherCveLookupBody())});
@@ -6193,6 +6270,7 @@ async function loadPrivacySettings() {
 }
 
 async function savePrivacyConfig() {
+    if (!formWasRead('priv-id-notify', 'settings-priv-result')) return;
     _setResult('settings-priv-result', true, t('loading') + '...');
     const on = id => !!document.getElementById(id)?.checked;
     const r = await fetchJSON(`${API}/privacy/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -6214,6 +6292,7 @@ async function refreshIpamSubnets() {
 function renderOpenSearchForm(os) {
     const el = document.getElementById('settings-os-form');
     if (!el) return;
+    if (!os || os.error) { el.innerHTML = `<div class="pk-err">${unreadText(os)}</div>`; return; }
     el.innerHTML = `
       <div class="form-group"><label>${t('settings_os_hosts')}</label>
         <textarea class="u150" id="settings-os-hosts" rows="2">${esc((os.hosts || []).join('\n'))}</textarea></div>
@@ -6236,6 +6315,7 @@ function _gatherOsBody() {
 }
 
 async function saveOpenSearchConfig() {
+    if (!formWasRead('settings-os-hosts', 'settings-os-result')) return;
     const body = _gatherOsBody();
     const r = await fetchJSON(`${API}/config/opensearch`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -6422,8 +6502,8 @@ async function loadReportsPage() {
             warn.innerHTML = `${t('reports_engine_missing')} <button type="button" class="btn-sm btn-secondary" data-act="showReportEngineHelp">${t('reports_engine_howto')}</button>`;
         } else { warn.className = 'hidden'; }
     }
-    renderReportsTable(defs.items || []);
-    renderReportHistory(hist.items || []);
+    if (!rowsUnread('#reports-table', defs)) renderReportsTable(defs.items);
+    if (!rowsUnread('#reports-history-table', hist)) renderReportHistory(hist.items);
     applyI18n();
 }
 
@@ -6449,6 +6529,7 @@ function renderReportsTable(items) {
     tb.innerHTML = items.map(r => {
         const c = r.config || {};
         const bits = [];
+        if (c.include_evidence) bits.push(t('reports_content_evidence'));
         if (c.include_archive_summary !== false) bits.push(t('reports_content_archive'));
         if ((c.dashboards || []).length) bits.push(`${c.dashboards.length} ${t('reports_content_dash')}`);
         return `<tr>
@@ -6543,6 +6624,9 @@ async function openReportModal(name) {
       ${_reportLogoField('rp-hlogo', cfg.header_logo_data_uri, 'logo-preview-dark', 'reports_f_hlogo_dark', 'reports_hlogo_dark_hint')}
       ${_reportLogoField('rp-hlogo2', cfg.header_logo_light_data_uri, '', 'reports_f_hlogo_light', 'reports_hlogo_light_hint')}
       <div class="form-group"><label class="inline-check"><input type="checkbox" id="rp-archive" ${cfg.include_archive_summary===true?'checked':''}> ${t('reports_f_archive')}</label></div>
+      <div class="form-group"><label class="inline-check"><input type="checkbox" id="rp-evidence" ${cfg.include_evidence===true?'checked':''} data-act-change="reportToggleEvidence" data-act-self> ${t('reports_f_evidence')}</label>
+        <div class="text-muted fs-08 mt3">${t('reports_evidence_hint')}</div></div>
+      <div class="form-group${cfg.include_evidence===true?'':' hidden'}" id="rp-evidence-g"><label>${t('reports_f_evidence_days')}</label><input type="number" id="rp-evidence-days" min="7" max="366" step="1" value="${esc(String(cfg.evidence_days||90))}" class="mw120"> <span class="text-muted fs-08">${t('reports_evidence_days_unit')}</span></div>
       <hr class="u003">
       <div class="form-group"><label>${t('reports_f_server')}</label><select id="rp-server" data-act-change="reportLoadDashboards"><option value="">-</option>${serverOpts}</select></div>
       <div class="form-group"><label>${t('reports_f_dashboards')}</label><div id="rp-dashboards" class="text-muted fs-085">${t('reports_pick_server')}</div></div>
@@ -6793,6 +6877,10 @@ function reportToggleMode(mode) {
     }
 }
 
+function reportToggleEvidence(on) {
+    document.getElementById('rp-evidence-g')?.classList.toggle('hidden', !document.getElementById('rp-evidence')?.checked);
+}
+
 function reportToggleWm(on) {
     const opts = document.getElementById('rp-wm-opts');
     if (opts) opts.classList.toggle('hidden', !document.getElementById('rp-wm-enabled')?.checked);
@@ -6818,6 +6906,8 @@ function _gatherReport() {
             title: v('rp-title'), subtitle: v('rp-subtitle'), author: v('rp-author'),
             lang: v('rp-lang'), header_text: v('rp-header'),
             include_archive_summary: ck('rp-archive'),
+            include_evidence: ck('rp-evidence'),
+            evidence_days: Math.max(7, Math.min(366, parseInt(v('rp-evidence-days'), 10) || 90)),
             server: v('rp-server'), dashboards,
             dashboard_mode: v('rp-mode') || 'rebuild',
             time_range_seconds: (isNaN(hours) ? 24 : hours) * 3600,

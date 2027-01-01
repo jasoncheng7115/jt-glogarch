@@ -648,6 +648,7 @@ def verify(server: str | None, workers: int):
 
         result = verifier.verify_all(server=server, progress_callback=_progress,
                                      workers=workers)
+    db.audit("verify_run", result.audit_text(server) + " (command line)")
 
     console.print()
     console.print(f"[bold]Verification Report[/bold]")
@@ -1309,6 +1310,34 @@ def audit_status():
         console.print(f"  Config server IPs: {', '.join(sorted(ips))}")
 
     db.close()
+
+
+@cli.command("two-step")
+@click.option("--off", "account", metavar="ACCOUNT", help="Turn two-step sign-in off for this account")
+def two_step_cmd(account: str | None):
+    """List the accounts with two-step sign-in, or turn it off for one.
+
+    For an account that lost both the phone and the recovery codes. The change works at once, also
+    while the service runs; the local admin account is `localadmin`.
+    """
+    from glogarch.web.two_step import account_key
+    db = _get_db()
+    try:
+        if account:
+            if not db.two_step_off(account_key(account)):
+                click.echo(f"No two-step sign-in for {account}", err=True)
+                sys.exit(1)
+            db.audit("two_step_reset", f"User: {account_key(account)} (command line)", "", "")
+            click.echo(f"Two-step sign-in is off for {account_key(account)}")
+        else:
+            rows = db.two_step_accounts()
+            click.echo("Required for every account: " + ("yes" if get_settings().web.two_step_required else "no"))
+            for r in rows:
+                click.echo(f"{r['account']}  on since {r['created_at']}  last used {r['used_at']}  recovery codes left {r['recovery_left']}")
+            if not rows:
+                click.echo("No account has it on")
+    finally:
+        db.close()
 
 
 @cli.command("hash-password")

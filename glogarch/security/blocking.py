@@ -49,7 +49,7 @@ AUTO_RECENT_HOURS = 6                # an older incident is not blocked on its o
 AUTO_REPEATS, AUTO_REPEAT_DAYS = 5, 7    # how often one address may be blocked without a person
 # detections whose entity is the address the attack comes from
 AUTO_DETECTORS = ("auth_bruteforce", "auth_spray", "auth_multi_host", "ids_alert_passed", "waf_scanner",
-                  "ai_service_probe", "multi_attack")
+                  "ai_service_probe", "decoy_path", "multi_attack")
 PLACEHOLDER = {4: "192.0.2.1", 6: "2001:db8::1"}
 PUBLIC_DNS = ("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112", "208.67.222.222",
               "208.67.220.220", "168.95.1.1", "168.95.192.1", "101.101.101.101", "101.102.103.104",

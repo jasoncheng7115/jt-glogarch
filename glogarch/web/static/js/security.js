@@ -39,15 +39,18 @@ function secSevBadge(sev) {
 // detections whose count is failed logins
 const SEC_LOGIN_FAILS = ['auth_bruteforce', 'auth_spray', 'auth_multi_host', 'auth_success_after_fail', 'account_multi_host'];
 
+// kinds of decoy (security/decoys.py)
+const SEC_DECOYS = ['account', 'address', 'path', 'file', 'text'];
+
 function secStats(m, withContext = true, det = '') {
     const order = ['count', 'success', 'card:user_name', 'card:source', 'card:source_ip',
-        'card:uri', 'card:vhost', 'card:rule_id', 'min:alert_severity', 'baseline', 'new_sources', 'rate', 'usual',
+        'card:uri', 'card:vhost', 'card:rule_id', 'min:alert_severity', 'baseline', 'new_sources', 'usual_networks', 'rate', 'usual',
         // behaviour baselines (1.52)
         'off_hours', 'usual_hours', 'active_days', 'weekend_logins', 'idle_days', 'last_login', 'new_hosts', 'known_hosts',
         'places', 'distance_km', 'speed_kmh', 'new_destinations', 'known_destinations',
         // 1.58
         'login_hosts', 'admin_hosts', 'last_admin', 'files_now', 'files_usual', 'dns_now', 'dns_usual', 'dns_names',
-        'out_now', 'out_usual', 'ratio', 'destinations',
+        'out_now', 'out_usual', 'ratio', 'every_s', 'regular_pct', 'destinations',
         'allowed_contacts', 'listed_total', 'listed', 'last_contact'];
     const parts = [];
     for (const k of order) {
@@ -56,6 +59,7 @@ function secStats(m, withContext = true, det = '') {
         if (Array.isArray(m[k])) { parts.push(`${esc(label)} ${esc(m[k].slice(0, 5).map(String).join(', '))}`); continue; }
         parts.push(k === 'min:alert_severity' || typeof m[k] === 'string' ? `${label} ${esc(m[k])}` : `${formatNumber(m[k])} ${label}`);
     }
+    if (m && SEC_DECOYS.includes(m.decoy)) parts.unshift(esc(t('sec_dk_' + m.decoy)));
     const waf = secWaf(m);
     if (waf && !withContext) parts.push(esc(waf));
     return parts.join(' · ') + (withContext ? secContext(m, waf) : '');
@@ -203,7 +207,7 @@ function secShowOpenHigh() {
 
 async function secLoadOverview() {
     const d = await fetchJSON(`${API}/security/overview`);
-    if (!d || d.error) { secMsg(d && d.error, 'err'); return; }
+    if (!d || d.error) { secMsg(d && d.error, 'err'); stopWaiting(['sec-status'], unreadText(d)); return; }
     _sec.data = d;
     _sec.running = !!d.running;
     const last = (d.runs || [])[0];
@@ -290,7 +294,8 @@ function secRow(i) {
     if (i.status === 'open') words.push(tb([i.id, 'acknowledged'], 'check', 'sec_btn_ack'));
     if (i.status !== 'closed') words.push(tb([i.id, 'closed'], 'close', 'sec_btn_close'));
     else words.push(tb([i.id, 'open'], 'refresh', 'sec_btn_reopen'));
-    const by = i.status_by ? `<div class="text-muted fs-08">${esc(i.status_by)}</div>` : '';
+    const by = (i.status_by ? `<div class="text-muted fs-08">${esc(stlBy(i.status_by))}</div>` : '')
+        + (i.close_reason ? `<div class="text-muted fs-08">${esc(t('stl_r_' + i.close_reason))}</div>` : '');
     const note = secNoteRow(i);
     return `<tr class="sec-row sec-row-${esc(i.severity)}${note ? ' sec-has-note' : ''}">
         <td class="sec-sev-cell">${secSevBadge(i.severity)}</td>
@@ -418,7 +423,7 @@ function secSyncToggles() {
 
 // detections with a line about when they start to judge
 const SEC_HINTS = ['waf_scanner', 'volume_anomaly', 'account_off_hours', 'account_dormant', 'account_new_host', 'impossible_travel', 'new_destination',
-    'service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume', 'outbound_volume', 'wazuh_alert', 'multi_attack', 'ai_service_probe', 'log_prompt_injection'];
+    'service_interactive', 'account_first_admin', 'mass_file_access', 'dns_volume', 'outbound_volume', 'beaconing', 'wazuh_alert', 'multi_attack', 'ai_service_probe', 'decoy_path', 'decoy_used', 'log_prompt_injection'];
 // one panel at a time under the status card; opening
 // one closes the others, and the CSS drops it down into place
 const SEC_PANELS = ['sec-settings', 'sec-coverage', 'sec-blind', 'sec-upkeep', 'sec-attack'];
@@ -450,7 +455,7 @@ function secRenderCoverage() {
         if (!c.error && pct === 0 && usedField[c.probe] && usedField[c.probe] !== c.field)
             state = `<span class="text-muted">${esc(t('sec_cov_alt_unused').replace('{f}', usedField[c.probe]))}</span>`;
         else if (c.error) state = `<span class="sec-cov-bad">${esc(t('sec_cov_error'))}</span> <span class="text-muted fs-08">${esc(jobNote(c.error))}</span>`;
-        else if (!c.events) state = `<span class="text-muted">${esc(t('sec_cov_nodata'))}</span>`;
+        else if (!c.events) state = `<span class="text-muted">${esc(t(/^decoy/.test(c.probe) ? 'sec_cov_untouched' : 'sec_cov_nodata'))}</span>`;
         else if (pct === 0) state = `<span class="sec-cov-bad">${esc(t('sec_cov_field_empty'))}</span>`;
         else state = `${pct}%`;
         return `<tr><td>${esc(t('sec_probe_' + c.probe))}</td><td><code>${esc(c.field)}</code></td>
@@ -587,6 +592,9 @@ function secRenderSettings() {
                 ${fld(t('sec_s_reopen'), num('sec-s-reopen', s.reopen_hours, 1, 720))}
                 ${fld(t('sec_s_new_days'), num('sec-s-newdays', s.new_days, 1, 365))}
                 ${fld(t('sec_s_retention'), num('sec-s-retention', s.retention_days, 7, 3650))}
+                <div class="sec-set-f sec-set-wide">${sw('sec-s-settle', s.settle_auto, t('sec_s_settle'))}</div>
+                ${fld(t('sec_s_settle_days'), num('sec-s-settle-days', s.settle_days, 3, 90))}
+                <div class="sec-set-f sec-set-wide"><div class="sec-set-note">${esc(t('sec_s_settle_note'))}</div></div>
                 ${fld(t('sec_s_exclude'), `<input type="text" id="sec-s-exclude" value="${esc(s.exclude_query)}" placeholder="${esc(t('sec_exclude_ph'))}">`, 'sec-set-wide')}
                 ${fld(t('sec_s_internal_domains'), `<input type="text" id="sec-s-intdom" maxlength="1000" value="${esc((s.internal_domains || []).join(', '))}" placeholder="corp.example, corp.local">
                     <div class="sec-set-note">${esc(t('sec_s_internal_domains_note'))}</div>`, 'sec-set-wide')}
@@ -598,6 +606,14 @@ function secRenderSettings() {
                 <div class="sec-set-f sec-set-wide"><label>${esc(t('sec_s_vulns'))}</label>
                     <label class="sec-chk"><input type="checkbox" id="sec-s-vulns" ${s.use_wazuh_vulns ? 'checked' : ''}> ${esc(t('sec_s_vulns_on'))}</label>
                     <div class="sec-set-note">${esc(t('sec_s_vulns_note'))}</div></div>
+            </div>`)}
+        ${group(t('sec_grp_decoys'), t('sec_grp_decoys_d'), `<div class="sec-set-grid" id="sec-decoys">
+                ${SEC_DECOYS.map(k => fld(t('sec_dk_' + k), `<textarea id="sec-s-dk-${k}" rows="3" spellcheck="false" autocomplete="off" placeholder="${esc(SEC_DECOY_PH[k])}">${esc(((s.decoys || {})[k] || []).join('\n'))}</textarea>
+                    <div class="sec-set-note">${esc(t('sec_dk_note_' + k))}</div>`)).join('')}
+                <div class="sec-set-f sec-set-wide"><div class="sec-dk-act"><button class="btn-secondary" id="sec-dk-check" data-act="secCheckDecoys">${icon('search', 16)} ${esc(t('sec_dk_check'))}</button>
+                    <span class="sec-set-note">${esc(t('sec_dk_check_note'))}</span></div><div id="sec-dk-out" aria-live="polite"></div>
+                    <div class="sec-dk-act"><button class="btn-secondary" id="sec-dk-ai" data-act="secDraftDecoys">${icon('chat', 16)} ${esc(t('sec_dk_ai'))}</button>
+                    <span class="sec-set-note">${esc(t('sec_dk_ai_note'))}</span></div><div id="sec-dk-prop" aria-live="polite"></div></div>
             </div>`)}
         ${group(t('sec_grp_ai'), t(aiOn ? 'sec_s_ai_note' : 'sec_s_ai_off'), `${sw('sec-s-ai-auto', s.ai_auto, t('sec_s_ai_auto'))}
             <div class="sec-set-grid">
@@ -623,6 +639,7 @@ function secRenderSettings() {
     if (typeof initCustomSelects === 'function') initCustomSelects();
     secApplyNeeds();
     secBindSettings();
+    secPollDecoyDraft();        // proposals asked for before the page was left
 }
 
 // A field that only matters while its switch is on is greyed out and locked while it is off
@@ -652,6 +669,104 @@ function secApplyNeeds() {
             if (typeof el._skinRepaint === 'function') el._skinRepaint();
         }));
     }
+}
+
+const SEC_DECOY_PH = {account: 'adm_backup2\nsql_report_old', address: '10.20.30.250', path: '/old-admin\n/backup/site.zip',
+    file: 'passwords_2024.xlsx\nfinance/payroll_all.xlsx', text: 'JT-DECOY-7Q4X2M9K'};
+
+function secDecoyLists() {
+    const out = {};
+    SEC_DECOYS.forEach(k => {
+        const el = document.getElementById('sec-s-dk-' + k);
+        const rows = el ? el.value.split('\n').map(x => x.trim()).filter(Boolean) : [];
+        if (rows.length) out[k] = rows;
+    });
+    return out;
+}
+
+// were these names seen already, and do the records arrive that would show them
+async function secCheckDecoys() {
+    const out = document.getElementById('sec-dk-out'), btn = document.getElementById('sec-dk-check');
+    const lists = secDecoyLists();
+    if (!Object.keys(lists).length) { out.innerHTML = `<p class="text-muted">${esc(t('sec_dk_none'))}</p>`; return; }
+    btn.disabled = true;
+    out.innerHTML = `<p class="text-muted">${esc(t('sec_dk_checking'))}</p>`;
+    let d;
+    try {
+        d = await fetchJSON(`${API}/security/decoys/check`, {method: 'POST',
+            headers: {'Content-Type': 'application/json'}, body: JSON.stringify({decoys: lists})});
+    } finally {
+        btn.disabled = false;
+    }
+    if (!document.body.contains(out)) return;       // the form was drawn again meanwhile
+    if (!d || d.error) { out.innerHTML = `<p class="pk-err">${icon('warning', 16)} ${esc((d && d.error) || t('sec_save_failed'))}</p>`; return; }
+    const say = (ok, text) => `<span class="sec-dk-r ${ok ? 'pk-ok' : 'pk-err'}">${icon(ok ? 'check' : 'warning', 16)}<span>${esc(text)}</span></span>`;
+    out.innerHTML = `<div class="table-wrap"><table class="sec-dk-table"><thead><tr><th>${esc(t('sec_dk_th_kind'))}</th><th>${esc(t('sec_dk_th_name'))}</th><th>${esc(t('sec_dk_th_result'))}</th></tr></thead><tbody>${d.kinds.map(k => {
+        const kind = `<td>${esc(t('sec_dk_' + k.kind))}</td>`;
+        const head = k.error ? `<tr>${kind}<td></td><td>${say(false, k.error)}</td></tr>`
+            : !k.records ? `<tr>${kind}<td></td><td>${say(false, t('sec_dk_no_records_' + k.kind))}</td></tr>` : '';
+        return head + k.decoys.map(x => `<tr>${kind}<td><code>${esc(x.name)}</code></td><td>${say(!x.count, x.count
+            ? t('sec_dk_seen').replace('{n}', formatNumber(x.count)).replace('{d}', d.days) : t('sec_dk_unseen').replace('{d}', d.days))}</td></tr>`).join('');
+    }).join('')}</tbody></table></div>`;
+}
+
+// names proposed by the LLM: a job on the server, because a model on a CPU takes minutes
+const _dkAi = {timer: null, d: null};
+
+async function secDraftDecoys() {
+    const btn = document.getElementById('sec-dk-ai'), out = document.getElementById('sec-dk-prop');
+    btn.disabled = true;
+    const d = await fetchJSON(`${API}/security/decoys/draft`, {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({decoys: secDecoyLists(), lang: getLang()})});
+    if (!document.body.contains(out)) return;
+    if (!d || d.error) { btn.disabled = false; secDrawDecoyDraft({state: 'failed', error: (d && d.error) || t('sec_save_failed')}); return; }
+    secPollDecoyDraft();
+}
+
+async function secPollDecoyDraft() {
+    clearTimeout(_dkAi.timer);
+    const d = await fetchJSON(`${API}/security/decoys/draft`);
+    if (!document.getElementById('sec-dk-prop')) return;
+    secDrawDecoyDraft(d || {});
+    if (d && d.state === 'running') _dkAi.timer = setTimeout(secPollDecoyDraft, 2000);
+}
+
+function secDrawDecoyDraft(d) {
+    const out = document.getElementById('sec-dk-prop'), btn = document.getElementById('sec-dk-ai'), run = d.state === 'running';
+    btn.disabled = run || !!d.unavailable;
+    _dkAi.d = d.state === 'done' ? d.result : null;
+    if (d.unavailable) { out.innerHTML = `<p class="text-muted fs-085">${esc(jobNote(d.unavailable))}</p>`; return; }
+    if (run) {
+        out.innerHTML = `<div class="cd-run"><span class="spinner-text">${esc(t('sec_dk_step_' + (['names', 'ask', 'check'].includes(d.step) ? d.step : 'ask')))}</span><span class="text-muted fs-085">${esc(t('cd_seconds').replace('{n}', formatNumber(d.seconds || 0)))}</span>
+            <button type="button" class="btn-secondary" data-act="secStopDecoyDraft">${icon('pause', 16)} ${esc(t('cd_stop'))}</button></div>`;
+        return;
+    }
+    if (d.error) { out.innerHTML = `<p class="pk-err">${icon('warning', 16)} ${esc(jobNote(d.error))}</p>`; return; }
+    if (!_dkAi.d) { out.innerHTML = ''; return; }
+    const have = secDecoyLists();
+    out.innerHTML = `<div class="table-wrap"><table class="sec-dk-table sec-dk-prop"><thead><tr><th>${esc(t('sec_dk_th_kind'))}</th><th>${esc(t('sec_dk_th_name'))}</th><th></th><th>${esc(t('sec_dk_th_place'))}</th></tr></thead><tbody>${_dkAi.d.kinds.map((k, i) =>
+        (k.arrives === false ? `<tr><td>${esc(t('sec_dk_' + k.kind))}</td><td></td><td></td><td><span class="sec-dk-r pk-err">${icon('warning', 16)}<span>${esc(t('sec_dk_no_records_' + k.kind))}</span></span></td></tr>` : '')
+        + k.names.map((x, j) => {
+            const on = (have[k.kind] || []).includes(x.name);
+            return `<tr><td>${esc(t('sec_dk_' + k.kind))}</td><td><code>${esc(x.name)}</code></td><td>${on ? `<span class="sec-dk-r pk-ok">${icon('check', 16)}<span>${esc(t('sec_dk_added'))}</span></span>`
+                : `<button type="button" class="btn-secondary btn-sm" data-act="secAddDecoy" data-args="[${i},${j}]">${icon('plus', 14)} ${esc(t('sec_dk_add'))}</button>`}</td><td>${esc(x.place || (k.kind === 'text' ? t('sec_dk_place_text') : ''))}</td></tr>`;
+        }).join('')).join('')}</tbody></table></div>
+        <p class="sec-set-note">${esc(t('sec_dk_ai_by').replace('{m}', _dkAi.d.model))}</p>`;
+}
+
+// into the form; stored when the form is saved
+function secAddDecoy(i, j) {
+    const k = _dkAi.d.kinds[i], el = document.getElementById('sec-s-dk-' + k.kind), rows = el.value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (!rows.includes(k.names[j].name)) rows.push(k.names[j].name);
+    el.value = rows.join('\n');
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+    secDrawDecoyDraft({state: 'done', result: _dkAi.d});
+}
+
+async function secStopDecoyDraft() {
+    clearTimeout(_dkAi.timer);
+    await fetchJSON(`${API}/security/decoys/draft/cancel`, {method: 'POST'});
+    secPollDecoyDraft();
 }
 
 function secBindSettings() {
@@ -702,6 +817,8 @@ async function secSaveSettings() {
         notify_min_severity: v('sec-s-notify'),
         renotify_hours: n('sec-s-renotify'),
         reopen_hours: n('sec-s-reopen'),
+        settle_auto: document.getElementById('sec-s-settle').checked,
+        settle_days: n('sec-s-settle-days'),
         new_days: n('sec-s-newdays'),
         retention_days: n('sec-s-retention'),
         exclude_query: v('sec-s-exclude'),
@@ -709,6 +826,7 @@ async function secSaveSettings() {
         own_addresses: secOwnList(v('sec-s-own')),
         use_wazuh_vulns: document.getElementById('sec-s-vulns').checked,
         service_accounts: v('sec-s-svc').split(/[\n,]+/).map(x => x.trim()).filter(Boolean),   // a name may contain spaces
+        decoys: secDecoyLists(),
         ai_auto: document.getElementById('sec-s-ai-auto').checked,
         ai_auto_min_severity: v('sec-s-ai-min'),
         ai_auto_max_per_run: n('sec-s-ai-max'),

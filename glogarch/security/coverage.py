@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from glogarch.core.config import SecurityConfig
+from glogarch.security import decoys as lures
 from glogarch.security.detectors import DETECTORS
 from glogarch.security.fieldmap import FieldMap
 from glogarch.security.runner import parse_db_ts
@@ -16,6 +17,7 @@ def detector_rows(cfg: SecurityConfig) -> list[dict]:
     out = []
     fm = FieldMap.from_config(cfg.field_map)
     probes = fm.probes()
+    traps = lures.usable(cfg.decoys)
     for d in DETECTORS:
         s = cfg.detectors.get(d.id) or {}
         p = probes[d.probe]
@@ -31,8 +33,10 @@ def detector_rows(cfg: SecurityConfig) -> list[dict]:
             "exclude": s["exclude"] if "exclude" in s else default_ex,
             "default_exclude": default_ex,
             "probe": d.probe,
-            "query": p.query,
+            "query": p.query or lures.shown_query(d.id, traps, fm),
             "fields": list(p.fields),
+            # a decoy: silence is what is expected of it, and without a name nothing is asked
+            "decoys": lures.count_for(d.id, traps),
         })
     return out
 

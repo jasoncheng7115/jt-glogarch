@@ -1,5 +1,5 @@
 """index.html: what jt-glogarch is, laid out like jt-waf-mgr's project page."""
-from lib import (D, GH, card, card_list, code, header, footer, dialogs, page, reg, section, shot, steps, t, ticks, tk,
+from lib import (D, GH, card, card_list, code, header, footer, dialogs, page, reg, section, sponsor_btn, shot, steps, t, ticks, tk,
                  PREFIX)
 
 
@@ -44,7 +44,7 @@ def hero():
     btns = (f'<a class="btn primary" href="{GH}">GitHub</a>'
             f'<a class="btn" href="#install">{t("Get started", "開始使用", "はじめる", key="get_started")}</a>'
             f'<a class="btn cl-link" href="{GH}/blob/main/CHANGELOG.md">{tk("changelog")}</a>'
-            f'<a class="btn" href="how.html" id="how-btn">{tk("nav_how")}</a>')
+            f'<a class="btn" href="how.html" id="how-btn">{tk("nav_how")}</a>' + sponsor_btn("hero"))
     chips = "".join(f'<span class="chip">{c}</span>' for c in
                     ("Graylog 6 / 7", "OpenSearch 2 / 3", "Graylog Data Node", "Python 3.10+", "FastAPI · SQLite", "AGPL-3.0"))
     return f'''<div class="hero"><div class="wrap">
@@ -401,6 +401,12 @@ def security():
         t("How far an attacker got: refused, no sign of success, or needs a look, read from the answers of the web site, the logins and the firewall; open incidents are grouped by attacker",
           "攻擊者做到什麼程度：依網站回應、登入與防火牆的記錄，標示已擋下、未見成功跡象或需要查看，並把未結案的事件依攻擊來源歸在一起",
           "攻撃者がどこまで到達したか：サイトの応答、ログイン、ファイアウォールのログから、ブロック済み・成功の形跡なし・要確認を示し、未対応のインシデントを攻撃元ごとにまとめます"),
+        t("Decoys: accounts, paths, files and texts nobody has a reason to use; one record that names one opens an incident. The AI can propose names in the style of your site",
+          "誘餌：沒有人有理由使用的帳號、路徑、檔案與文字，只要有一筆記錄提到就建立事件。名稱可以由 AI 依照您站台的命名習慣建議",
+          "おとり：誰も使う理由のないアカウント・パス・ファイル・文字列を登録し、それを含むレコードが 1 件でもあればインシデントを作成します。名前は、サイトの命名の流儀に沿って AI に提案させることもできます"),
+        t("Hosts that connect to a new outside address at a fixed interval, as programs under remote control do",
+          "以固定間隔連往新的外部位址的主機，被遠端控制的程式就會這樣連線",
+          "新しい外部アドレスへ一定の間隔で接続するホスト。遠隔操作されたプログラムに見られる動きです"),
         t("Block list for firewalls: the AI can propose an address, a person approves it, every entry has an end time, and your firewall reads the list and does the blocking. An attacking address can also be blocked for a few hours without a person, if you switch that on",
           "給防火牆讀取的封鎖名單：AI 可以提案，由人核准，每一筆都有到期時間；防火牆讀取名單後執行封鎖。需要時可另外啟用自動封鎖，不經人核准封鎖攻擊來源幾小時",
           "ファイアウォール向けブロックリスト：AI が提案し、人が承認し、すべての項目に終了時刻があります。ファイアウォールがリストを読み取ってブロックします。有効にすれば、攻撃元を人の承認なしで数時間ブロックすることもできます"),
@@ -517,6 +523,9 @@ def reports():
         t("Cron schedules, e-mail delivery, your logo, a tiled watermark and a SHA-256 fingerprint on every PDF",
           "Cron 排程、Email 寄送、自訂 logo、平鋪浮水印，每份 PDF 都有 SHA-256 指紋",
           "cron スケジュール、メール送信、ロゴ、タイル状の透かし、各 PDF に SHA-256 の指紋"),
+        t("The records for an ISO 27001 audit on request: archive coverage, integrity checks, restore drills, sign-ins, changes and incidents, by control of Annex A",
+          "可加入 ISO 27001 稽核佐證：依附錄 A 的控制措施整理歸檔涵蓋、完整性驗證、還原演練、登入、變更與事件處理的紀錄",
+          "ISO 27001 監査用の記録も追加できます：アーカイブ範囲、完全性の検証、リストア訓練、ログイン、変更、インシデント対応を附属書 A の管理策ごとに整理"),
         t("Long reports show their progress while they run", "產製較久的報表會即時顯示進度", "時間のかかるレポートは進捗を表示します"),
     ])
     shots = (f'<div class="shots two-shots">{shot("7_reports", t("Reports from Graylog dashboards", "從 Graylog 看板產生報表", "Graylog ダッシュボードからレポート"))}'

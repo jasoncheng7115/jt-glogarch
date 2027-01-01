@@ -42,6 +42,8 @@ class GraylogSearch:
     """
 
     _CPU_SAMPLE_SEC = 15
+    # How often one millisecond is read again when its records keep changing order.
+    _MAX_TIE_RESTARTS = 5
 
     def __init__(self, client: GraylogClient, system_monitor: SystemMonitor | None = None,
                  delay_between_requests_ms: int = 200):
@@ -191,9 +193,11 @@ class GraylogSearch:
         # boundary millisecond is ever lost or duplicated.
         carry_ids: set[str] = set()
         carry_boundary: str | None = None
+        tie_restarts = (None, 0)        # (timestamp, times read again)
 
         while current_from < time_to:
             offset = 0
+            restart_tie = False
             last_ts = None
             hit_window = False
             # Identities of emitted messages sharing the maximum timestamp seen
@@ -229,6 +233,34 @@ class GraylogSearch:
                 offset += len(raw)
                 last_ts = raw[-1].get("timestamp") or last_ts
 
+                # Records of one millisecond have no fixed order among themselves:
+                # a replica, or the same index after a segment merge, can return
+                # them in another order. A page boundary inside that millisecond
+                # then repeats some records and passes over as many others, and
+                # the total still adds up. A repeated record is the sign of it:
+                # read that millisecond again from its start and leave out what
+                # was already returned.
+                if offset > len(raw) and any(
+                        m.get("timestamp") == win_max_ts and m.get("gl2_message_id")
+                        and self._msg_identity(m) in win_max_ids for m in raw):
+                    times = tie_restarts[1] if tie_restarts[0] == win_max_ts else 0
+                    tie_from = self._parse_timestamp(win_max_ts)
+                    if tie_from is None or times >= self._MAX_TIE_RESTARTS:
+                        log.warning("Records of one millisecond keep changing order "
+                                    "between two pages; some may be missing",
+                                    at=win_max_ts)
+                    else:
+                        tie_restarts = (win_max_ts, times + 1)
+                        carry_ids = (win_max_ids | carry_ids
+                                     if carry_boundary == win_max_ts else set(win_max_ids))
+                        carry_boundary = win_max_ts
+                        log.info("Records of one millisecond changed order between "
+                                 "two pages; reading that millisecond again",
+                                 at=win_max_ts, returned=len(carry_ids))
+                        current_from = max(current_from, tie_from)
+                        restart_tie = True
+                        break
+
                 # Drop boundary-overlap duplicates carried from the previous
                 # window (only messages at the exact carry timestamp), and track
                 # the ids at this window's maximum timestamp.
@@ -236,9 +268,8 @@ class GraylogSearch:
                 for msg in raw:
                     mts = msg.get("timestamp")
                     ident = self._msg_identity(msg)
-                    if carry_ids and mts == carry_boundary and ident in carry_ids:
-                        continue
-                    emit.append(msg)
+                    if not (carry_ids and mts == carry_boundary and ident in carry_ids):
+                        emit.append(msg)
                     if mts is not None:
                         if win_max_ts is None or mts > win_max_ts:
                             win_max_ts = mts
@@ -263,6 +294,9 @@ class GraylogSearch:
                 if len(raw) < eff_batch:
                     current_from = time_to  # Exit outer loop
                     break
+
+            if restart_tie:
+                continue
 
             # Hit the result-window ceiling for this window — advance the time
             # window to the last message's EXACT timestamp and carry its ids.

@@ -168,6 +168,8 @@ PROBES: dict[str, Probe] = {p.id: p for p in (
     Probe("dns_clients", DNS_QUERY, ("source_ip",), (("count", None), ("card", "vendor_dns_query")), limit=1000),
     Probe("net_outbound", TRAFFIC, ("source_ip", "destination_ip"),
           (("sum", "network_bytes_tx"), ("count", None)), limit=200),
+    # 1.71: outside addresses contacted in this window, see security/beacon.py
+    Probe("net_contacts", TRAFFIC, ("destination_ip",), (("count", None), ("card", "source_ip")), limit=5000),
     # 1.66: requests for the addresses AI servers answer on (Ollama, OpenAI-compatible, MCP)
     Probe("ai_paths", AI_PATHS, ("client_ip", "source_ip"),
           (("count", None), ("card", "uri"), ("card", "vhost"))),
@@ -175,6 +177,9 @@ PROBES: dict[str, Probe] = {p.id: p for p in (
     Probe("prompt_text", PROMPT_TEXT, ("source",), (("count", None),)),
     # 1.66: no query; decided from the other findings (security/campaign.py)
     Probe("found", "", ()),
+    # 1.71: both queries are written from the site's own names (security/decoys.py)
+    Probe("decoy_paths", "", ("client_ip", "source_ip"), (("count", None), ("card", "uri"), ("card", "vhost"))),
+    Probe("decoys", "", ()),
     # 1.59: what the Wazuh manager already judged, per host with an agent
     Probe("wazuh_agents", WAZUH_IMPORTANT, ("agent_name",), (("count", None), ("card", "rule_id")), limit=200),
 )}
@@ -312,6 +317,10 @@ DETECTORS: tuple[Detector, ...] = (
              exclude='user_name:/.*[$]/', default_enabled=False),
     Detector("dns_volume", "dns_clients", min_count=1000, severity=({"sev": "low"},), default_enabled=False),
     Detector("outbound_volume", "net_outbound", min_count=500, severity=({"sev": "low"},), default_enabled=False),
+    # 1.71. min_count = connections at a regular interval. Reads one aggregation, then the times of the few
+    # destinations that are new to the site (security/beacon.py). Programs ask for the time regularly: not NTP.
+    Detector("beaconing", "net_contacts", min_count=12, severity=({"sev": "low"},), exclude="destination_port:123",
+             default_enabled=False),
     # 1.59. Several different important rules on one host say more than one repeated
     Detector("wazuh_alert", "wazuh_agents", min_count=1, min_card=("rule_id", 1), severity=({"card": 3, "sev": "high"}, {"sev": "medium"}),
              default_enabled=False),
@@ -322,6 +331,10 @@ DETECTORS: tuple[Detector, ...] = (
     # own AI server ask for the same paths all day, so only external addresses count.
     Detector("ai_service_probe", "ai_paths", min_count=3, min_card=("uri", 2),
              severity=({"external": True, "sev": "medium"},), default_enabled=False),
+    # 1.71. Names that exist only to be touched (security/decoys.py). On by default: without any in
+    # security.decoys nothing is asked. A path from inside is the site's own people or a tool looking around.
+    Detector("decoy_path", "decoy_paths", min_count=1, severity=({"external": True, "sev": "medium"}, {"sev": "high"})),
+    Detector("decoy_used", "decoys", min_count=1, severity=({"sev": "high"},)),
     # A log line that gives orders to an AI: written by whoever caused the line, for the AI that reads it.
     Detector("log_prompt_injection", "prompt_text", min_count=1, severity=({"sev": "medium"},), default_enabled=False),
 )

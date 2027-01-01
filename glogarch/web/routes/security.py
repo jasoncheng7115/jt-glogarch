@@ -16,7 +16,7 @@ from glogarch.core.config import SecurityConfig
 from glogarch.integrations.ipam_assets import inventory, suggestions
 from glogarch.security.attack import ATTACK_VERSION, coverage_matrix, incident_techniques, techniques_for
 from glogarch.security.detectors import DETECTORS, SEVERITIES, event_span, rule_title
-from glogarch.security import blocking, fastlane, investigate as inv
+from glogarch.security import blocking, fastlane, investigate as inv, settle
 from glogarch.security.entity import current_risk, entity_view, trends
 from glogarch.security.risk import CRITICALITY, match_asset, normalize_asset, split_nameless
 from glogarch.security.threat_intel import FEEDS, matcher_for
@@ -30,6 +30,7 @@ router = APIRouter()
 
 from glogarch.security.runner import QUICK, RUN_LOCK as _run_lock, take_run_lock   # shared with the scheduled run
 _STATUSES = ("open", "acknowledged", "closed")
+_STATUS_FILTER = (*_STATUSES, "auto")      # closed by itself (security/settle.py)
 _LANGS = ("en", "zh-TW", "ja")
 _AI_FILTER = ("none", "malicious", "suspicious", "benign", "unclear")     # "none" = without an AI verdict
 # incident ids with an AI analysis in progress (one at a time per incident)
@@ -160,7 +161,7 @@ def incident_detectors(request: Request):
 def list_incidents(request: Request, status: str = "", severity: str = "", detector: str = "",
                    limit: int = 100, offset: int = 0, q: str = "", days: str = "",
                    sort: str = "", order: str = "desc", ai: str = ""):
-    if status and status not in _STATUSES:
+    if status and status not in _STATUS_FILTER:
         return JSONResponse({"error": "Unknown status"}, status_code=400)
     if ai and ai not in _AI_FILTER:
         return JSONResponse({"error": "Unknown verdict"}, status_code=400)
@@ -198,7 +199,8 @@ def csv_cell(v) -> str:
 
 EXPORT_FORMATS = ("csv", "xlsx", "ods", "json", "md")
 _EXPORT_COLS = ["id", "severity", "detection", "entity", "entity_field", "external", "first_seen_utc",
-                "last_seen_utc", "runs", "peak_count", "status", "status_by", "attack", "ai_verdict", "cases", "query"]
+                "last_seen_utc", "runs", "peak_count", "status", "status_by", "attack", "ai_verdict", "cases", "query",
+                "close_reason"]
 
 
 def _export_rows(request: Request, status: str, severity: str, detector: str, q: str, days: str,
@@ -217,7 +219,8 @@ def _export_rows(request: Request, status: str, severity: str, detector: str, q:
                     r["peak_count"], r["status"], r.get("status_by") or "",
                     " ".join(t["id"] for t in incident_techniques(r)),
                     (verdicts.get(r["id"]) or {}).get("verdict") or "",
-                    " ".join(f"#{c['id']}" for c in cases.get(r["id"], [])), r["query"]])
+                    " ".join(f"#{c['id']}" for c in cases.get(r["id"], [])), r["query"],
+                    r.get("close_reason") or ""])
     return out
 
 
@@ -343,7 +346,7 @@ def incidents_export(request: Request, format: str = "csv", status: str = "", se
     from fastapi.responses import Response
     if format not in EXPORT_FORMATS:
         return JSONResponse({"error": "Unknown export format"}, status_code=400)
-    if status and status not in _STATUSES:
+    if status and status not in _STATUS_FILTER:
         return JSONResponse({"error": "Unknown status"}, status_code=400)
     if severity and severity not in SEVERITIES:
         return JSONResponse({"error": "Unknown severity"}, status_code=400)
@@ -1511,6 +1514,7 @@ async def save_settings(request: Request):
     old = settings.security
     new.retention_days = max(7, min(int(new.retention_days or old.retention_days), 3650))
     new.reopen_hours = max(1.0, min(float(new.reopen_hours or old.reopen_hours), 720.0))
+    new.settle_days = settle.clamp_days(new.settle_days or old.settle_days)
     new.renotify_hours = max(1.0, min(float(new.renotify_hours or old.renotify_hours), 720.0))
     new.new_days = max(1, min(int(new.new_days or old.new_days), 365))
     new.sigma_max_rules = max(0, min(int(new.sigma_max_rules), 500))
@@ -1531,6 +1535,11 @@ async def save_settings(request: Request):
         new.service_accounts = normalize_accounts(new.service_accounts)
     except ValueError as e:
         return JSONResponse({"error": f"Service accounts: {e}"}, status_code=400)
+    from glogarch.security import decoys as lures
+    try:
+        new.decoys = lures.normalize(new.decoys)
+    except lures.DecoyError as e:
+        return JSONResponse({"error": f"Decoys: {e}"}, status_code=400)
     new.digest_cron = (new.digest_cron or "").strip() or old.digest_cron
     from glogarch.security.digest import digest_cron_problem
     if digest_cron_problem(new.digest_cron):
@@ -1558,9 +1567,44 @@ async def save_settings(request: Request):
            f"ai_auto={new.ai_auto}/{new.ai_auto_min_severity}/{new.ai_auto_max_per_run} "
            f"ai_investigate={new.ai_investigate}/{new.ai_investigate_rounds} "
            f"digest={new.digest_enabled}/{new.digest_cron} briefing={new.briefing_enabled}/{new.briefing_cron} "
-           f"hunt={new.hunt_enabled}/{new.hunt_cron} own_addresses={len(new.own_addresses)} "
-           f"service_accounts={len(new.service_accounts)} vulnerabilities={new.use_wazuh_vulns}")
+           f"hunt={new.hunt_enabled}/{new.hunt_cron} close_finished={new.settle_auto}/{new.settle_days}d own_addresses={len(new.own_addresses)} "
+           f"service_accounts={len(new.service_accounts)} decoys={sum(map(len, new.decoys.values()))} vulnerabilities={new.use_wazuh_vulns}")
     return {"status": "saved", "registered": registered}
+
+
+@router.post("/security/decoys/check")
+async def check_decoys(request: Request):
+    """Were these names seen in the last 30 days (a decoy must not be), and do the records arrive that
+    would show them? Reads only; the lists are the form's, saved or not."""
+    from glogarch.security import decoys as lures
+    from glogarch.security.fieldmap import FieldMap
+    from glogarch.graylog.client import GraylogClient
+    from glogarch.ratelimit.limiter import RateLimiter
+    from glogarch.security.graylog_fetch import make_fetch
+    body = await request.json() or {}
+    settings = _settings(request)
+    cfg = settings.security
+    try:
+        server = settings.get_server(cfg.server or None)
+        lists = lures.normalize(body.get("decoys"))
+    except lures.DecoyError as e:
+        return JSONResponse({"error": f"Decoys: {e}"}, status_code=400)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    if not lists:
+        return {"kinds": [], "days": lures.CHECK_DAYS}
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    try:
+        async with GraylogClient(server, RateLimiter(settings.rate_limit)) as client:
+            kinds = await asyncio.wait_for(lures.check(
+                make_fetch(client), lists, FieldMap.from_config(cfg.field_map), now - timedelta(days=lures.CHECK_DAYS),
+                now - timedelta(days=1), now, cfg.exclude_query), lures.CHECK_LIMIT)
+    except asyncio.TimeoutError:
+        return JSONResponse({"error": f"Graylog did not answer within {lures.CHECK_LIMIT} seconds"}, status_code=504)
+    except Exception as e:
+        log.warning("Decoys not checked", error=str(e))
+        return JSONResponse({"error": f"Graylog query failed: {str(e)[:300]}"}, status_code=502)
+    return {"kinds": kinds, "days": lures.CHECK_DAYS}
 
 
 # --- field map (1.35) ----------------------------------------------------------------

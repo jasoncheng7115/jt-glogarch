@@ -16,13 +16,15 @@ signed out, so an upgrade makes everybody sign in again under the check.
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import quote
 
 import httpx
 
-from glogarch.web import gl_identity
+from glogarch.web import gl_identity, two_step
 
-SESSION_AUTH_VERSION = 3   # 3: Graylog logins carry gl_boot (signed out after a restart)
+SESSION_AUTH_VERSION = 4   # 3: Graylog logins carry gl_boot; 4: sign-in time, account and second step
+SESSION_S = 8 * 3600       # from the sign-in, however often the cookie is written again
 
 
 def signed_out_by_restart(session) -> tuple[str, str]:
@@ -41,14 +43,18 @@ def signed_out_by_restart(session) -> tuple[str, str]:
 
 
 def session_is_authenticated(session) -> bool:
-    """The ONE test of a signed-in session, used by pages and the API alike."""
+    """The ONE test of a signed-in session, used by pages and the API alike (with second_step_done)."""
     if gl_identity.login_lost(session):
         return False     # restarted: the Graylog identity this login acts as is gone
-    return bool(session.get("authenticated")) and session.get("auth_v") == SESSION_AUTH_VERSION
+    return (bool(session.get("authenticated")) and session.get("auth_v") == SESSION_AUTH_VERSION
+            and time.time() - float(session.get("at") or 0) < SESSION_S)
 
 
-def mark_authenticated(session, username: str, access: str = "full", roles=None) -> None:
+def mark_authenticated(session, username: str, access: str = "full", roles=None, account: str = "") -> None:
     from glogarch import __version__
+    session["at"] = int(time.time())
+    session["account"] = account or two_step.account_key(username)
+    session.pop("second", None)
     session["authenticated"] = True
     session["ver"] = __version__        # the login page can tell an upgrade from a plain restart
     session["auth_v"] = SESSION_AUTH_VERSION
@@ -77,6 +83,14 @@ def ai_chat_allowed(roles, username: str, ai_cfg) -> bool:
     return bool(username) and str(username).strip().lower() in _names(getattr(ai_cfg, "chat_users", None))
 
 
+def second_step_done(session, db) -> bool:
+    """False for a session of an account that has two-step sign-in now, when this session never passed it:
+    it was signed in with the password alone before, perhaps by somebody else. `second` names the setup
+    the session passed, so one from before a lost phone was replaced ends too."""
+    since = db.two_step_since().get(str(session.get("account") or ""))
+    return not since or session.get("second") == since
+
+
 def session_access(session, settings) -> str:
     """'full', 'ai', or '' when an AI-chat-only login no longer qualifies (its role or name was
     taken off the list, or AI chat turned off): such a session counts as signed out at once."""
@@ -84,6 +98,29 @@ def session_access(session, settings) -> str:
         return ACCESS_FULL
     ai_cfg = getattr(settings, "ai", None)
     return ACCESS_AI if ai_chat_allowed(session.get("gl_roles"), session.get("username", ""), ai_cfg) else ""
+
+
+# --- first-run setup -----------------------------------------------------------------------------
+# The wizard writes the configuration before anybody can sign in, and its last step sets the password of
+# the local admin. Whoever may do that is kept here, not in the cookie: a signed cookie could not be taken
+# back, and one from the day of the installation would still open the wizard's last step years later.
+_SETUP_KEY = "setup"
+_setup = two_step.Box(SESSION_S)
+
+
+def open_setup(session, settings) -> None:
+    """Only for a box without a server and without an admin password."""
+    if not settings.servers and not settings.web.localadmin_password_hash and not setup_open(session, settings):
+        session[_SETUP_KEY] = _setup.put(True)
+
+
+def setup_open(session, settings) -> bool:
+    return not settings.web.localadmin_password_hash and bool(_setup.get(session.get(_SETUP_KEY)))
+
+
+def close_setup(session) -> None:
+    session.pop(_SETUP_KEY, None)
+    _setup.clear()
 
 
 # The APIs an AI-chat-only login may call: (method, path pattern, switch it also needs).

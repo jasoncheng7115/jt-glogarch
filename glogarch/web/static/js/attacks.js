@@ -17,6 +17,9 @@ function outChip(o) {
         : `<span class="text-muted fs-085">${esc(t('camp_unchecked'))}</span>`;
 }
 
+// the records of the rest of its time could not be read: nothing is concluded from it
+function outPart() { return `<span class="sec-tag">${esc(t('camp_part'))}</span>`; }
+
 function outDetails(o) {
     if (!o) return '';
     const list = (k, v) => Array.isArray(v) && v.length ? `<div class="sec-ctx"><span class="text-muted">${esc(t('sec_od_' + k))}${esc(t('sec_colon'))}</span>${v.slice(0, 5).map(x => {
@@ -32,7 +35,7 @@ function outLine(m) {
     const o = m && m.outcome;
     if (!o || !o.result) return '';
     const why = outWhy(o);
-    return `<div class="sec-ctx">${outChip(o)}${why ? ` <span>${esc(why)}</span>` : ''}</div>${outDetails(o)}`;
+    return `<div class="sec-ctx">${outChip(o)}${o.tried === 'part' ? outPart() : ''}${why ? ` <span>${esc(why)}</span>` : ''}</div>${outDetails(o)}`;
 }
 
 function outKinds(list) { return (list || []).map(k => `<span class="sec-tag">${esc(t('sec_k_' + k))}</span>`).join(''); }
@@ -120,7 +123,7 @@ function blkIcon(g) {
 
 function atkrDetail(g) {
     const li = g.incidents.map(i => `<li>${secSevBadge(i.severity)} <button type="button" class="link-btn" data-act="entIncident" data-args="[${Number(i.id)}]">#${Number(i.id)}</button>
-        <span>${esc(secDetTitle(i.detector, i.title))}</span>${i.entity !== g.address ? ` <code>${esc(i.entity)}</code>` : ''} ${i.result ? outChip(i) : ''}${secVerdictChip(i.verdict)}
+        <span>${esc(secDetTitle(i.detector, i.title))}</span>${i.entity !== g.address ? ` <code>${esc(i.entity)}</code>` : ''} ${i.result ? outChip(i) : ''}${i.part ? outPart() : ''}${secVerdictChip(i.verdict)}
         <span class="text-muted fs-08">${esc(secUtc(i.last_seen))}</span></li>`).join('');
     return `<tr class="atkr-detail"><td colspan="7">${g.outcome ? `<div class="sec-ctx-box fs-085">${outDetails(g.outcome)}</div>` : ''}<ul>${li}</ul>
         ${g.more ? `<p class="text-muted fs-085">+${esc(formatNumber(g.more))}</p>` : ''}</td></tr>`;

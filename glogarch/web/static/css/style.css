@@ -2247,8 +2247,17 @@ a.al-link-btn:hover { border-color: var(--accent); }
 /* The "acting as" line is one sentence: not a stacked flex column. */
 .al-matched { white-space: nowrap; font-size: 0.9em; }
 /* Four tabs on a phone: scroll sideways instead of wrapping a character per line. */
-@media (min-width: 769px) { #al-tabs, #ops-tabs, #ofs-tabs, #sec-tabs { flex-wrap: wrap; } #sec-tabs { column-gap: 0; } :root #sec-tabs .arch-tab { padding-left: 10px; padding-right: 10px; } }   /* no overflow here: overflow-x alone also gives a vertical scrollbar */
-#al-tabs .arch-tab, #ops-tabs .arch-tab, #ofs-tabs .arch-tab, #sec-tabs .arch-tab { white-space: nowrap; flex: 0 0 auto; }
+@media (min-width: 769px) { #al-tabs, #ops-tabs, #ofs-tabs, #pk-tabs, #sec-tabs { flex-wrap: nowrap; } #sec-tabs { column-gap: 0; } :root #sec-tabs .arch-tab { padding-left: 10px; padding-right: 10px; } }   /* no overflow here: overflow-x alone also gives a vertical scrollbar; what does not fit goes behind "More" (tabs.js) */
+.arch-tab.tab-over { display: none; }
+.tab-more .tab-dot { display: inline-block; width: 7px; height: 7px; margin: 0 0 1px 5px; border-radius: 50%; background: var(--warning); }
+:root .arch-tab.tab-more { margin-left: auto; }
+.tab-menu { position: absolute; z-index: 60; min-width: 190px; padding: 5px; border: 1px solid var(--border); border-radius: 10px;
+            background: var(--card-bg); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); }
+:root .tab-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 12px; border: none; border-radius: 7px;
+                         background: transparent; color: var(--text); font-size: 0.94em; font-weight: 500; text-align: left; white-space: nowrap; }
+:root .tab-menu button:hover, :root .tab-menu button:focus-visible { background: var(--hover-bg, rgba(127, 127, 127, 0.12)); color: var(--text); outline: none; }
+.tab-menu svg { width: 16px; height: 16px; color: var(--text-muted); }
+#al-tabs .arch-tab, #ops-tabs .arch-tab, #ofs-tabs .arch-tab, #pk-tabs .arch-tab, #sec-tabs .arch-tab { white-space: nowrap; flex: 0 0 auto; }
 
 /* Toolbar: one row, everything on the same centre line. */
 .al-toolbar { padding-top: 14px; padding-bottom: 14px; }
@@ -3242,9 +3251,11 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
 .sec-st-closed { background: var(--hover-bg); color: var(--text-muted); }
 /* filters on one line with the export menu at the end, every control one height */
 .sec-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.sec-f-q { flex: 1 1 160px; min-width: 160px; max-width: 340px; height: var(--h-control, 36px); box-sizing: border-box; }
+.sec-f-q { flex: 1 1 220px; min-width: 160px; max-width: 420px; height: var(--h-control, 36px); box-sizing: border-box; }
 .sec-total { white-space: nowrap; }
-.sec-export { position: relative; margin-left: auto; }
+/* the count and the two actions move to the next line together, never the last button alone */
+.sec-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.sec-export { position: relative; }
 .sec-export-btn { height: var(--h-control, 36px); display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
 .sec-export-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 170px; padding: 4px;
     display: flex; flex-direction: column; background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
@@ -3456,6 +3467,21 @@ button.ov-tile-link:hover { border-color: var(--accent); background: var(--card-
     background: var(--input-bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; line-height: 1.5; resize: vertical; }
 .sec-own-n { font-size: 0.84em; font-weight: 600; color: var(--text-label); font-variant-numeric: tabular-nums; }
 .sec-set-wide { grid-column: 1 / -1; }
+.sec-dk-act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.sec-dk-table td, .sec-dk-table th { white-space: nowrap; }
+.sec-dk-table td:last-child { white-space: normal; }
+.sec-dk-r { display: inline-flex; align-items: center; gap: 0.35rem; }
+.sec-dk-r svg { flex: none; }
+#sec-dk-out, #sec-dk-prop { margin: 0.6rem 0; }
+#sec-dk-prop .cd-run { margin: 0; }
+@media (max-width: 640px) {        /* kind and name on one line, the result below: three columns do not fit */
+    .sec-dk-table thead { display: none; }
+    .sec-dk-table, .sec-dk-table tbody { display: block; min-width: 0; width: 100%; }
+    .sec-dk-table tr { display: flex; flex-wrap: wrap; gap: 0.15rem 0.6rem; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); }
+    .sec-dk-table td, .sec-dk-table td:last-child { white-space: normal; overflow-wrap: anywhere; padding: 0; border: 0; }
+    .sec-dk-table td:last-child { flex-basis: 100%; }
+    .sec-dk-prop td:nth-child(2) { flex: 1 1 0; min-width: 0; }
+}
 .sec-set-checks { display: flex; flex-wrap: wrap; gap: 8px 20px; min-height: 36px; align-items: center; }
 .sec-set-btns { flex-direction: row; flex-wrap: wrap; align-items: center; align-self: start; gap: 8px; min-height: var(--h-control); margin-top: 26px; }
 .sec-set-note { font-size: 0.82em; color: var(--text-muted); }
@@ -4217,3 +4243,16 @@ a.ofs-csv { text-decoration: none; display: inline-flex; align-items: center; }
 .atkr-detail li > .sec-tag, .atkr-detail li > .sec-sev { margin-left: 0; }
 .atkr-more { margin-top: 10px; }
 @media (max-width: 640px) { #atkr-check { margin-left: 0; } }
+/* closing what is over (settle.js) */
+.stl-card { width: min(760px, 94vw); }
+.stl-g { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.stl-g > p { margin: 4px 0 0; }
+.stl-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.stl-list { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--border); display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
+.stl-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.9em; }
+.stl-list code { overflow-wrap: anywhere; min-width: 0; }
+.stl-keep { list-style: none; margin: 0; padding: 0; }
+.stl-keep li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.stl-foot { margin-top: 16px; }
+#stl-lookup { align-items: center; }
+#stl-lookup > span { flex: 1; min-width: 0; }

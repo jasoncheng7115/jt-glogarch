@@ -74,9 +74,11 @@ h3 { font-weight: 600; }
 .logout-btn > span { display: inline-flex; align-items: center; gap: 5px; }
 .logout-btn svg { width: 15px; height: 15px; }
 .logout-btn:hover { background: rgba(229, 72, 77, 0.12); }
-.sidebar.collapsed .sidebar-user { justify-content: center; width: 34px; align-self: center; }
-.sidebar.collapsed .sidebar-username { display: none; }
-.sidebar.collapsed .logout-btn { width: 100%; padding: 0; justify-content: center; border-left: 0; }
+/* narrow: the same two, one above the other, as icons */
+.sidebar.collapsed .sidebar-user { flex-direction: column; width: 34px; height: auto; align-self: center; }
+.sidebar.collapsed .sidebar-username { height: 32px; padding: 0; justify-content: center; }
+.sidebar.collapsed .sidebar-username .su-name { display: none; }
+.sidebar.collapsed .logout-btn { width: 100%; height: 32px; padding: 0; justify-content: center; border-left: 0; border-top: 1px solid var(--sidebar-line); }
 .sidebar.collapsed .logout-btn > span { font-size: 0; gap: 0; }
 .lang-switcher select, .theme-toggle { border-color: var(--sidebar-line); border-radius: var(--r-sm); }
 
@@ -533,9 +535,10 @@ button.sec-det-name { display: block; font-weight: 600; color: var(--text); }
 .modal-card .dlg-end { display: flex; justify-content: flex-end; margin-top: 15px; }
 
 @media (max-width: 768px) {
-    .sidebar-user { justify-content: center; width: 34px; align-self: center; }
-    .sidebar-username { display: none; }
-    .logout-btn { width: 100%; padding: 0; justify-content: center; border-left: 0; }
+    .sidebar-user { flex-direction: column; width: 34px; height: auto; align-self: center; }
+    .sidebar-username { height: 32px; padding: 0; justify-content: center; }
+    .sidebar-username .su-name { display: none; }
+    .logout-btn { width: 100%; height: 32px; padding: 0; justify-content: center; border-left: 0; border-top: 1px solid var(--sidebar-line); }
     .logout-btn > span { font-size: 0; gap: 0; }
     .content { padding: 14px 12px 32px; }
     .nav-links { padding: 8px 4px; }
@@ -593,3 +596,15 @@ button.sec-det-name { display: block; font-weight: 600; color: var(--text); }
 :root .pk-v-head.modal-head-x { flex-wrap: nowrap; padding-right: 0; }
 :root .pk-v-head.modal-head-x > h3 { min-width: 0; }
 :root .pk-v-head.modal-head-x > #pk-v-rev, :root .pk-v-head.modal-head-x > .modal-x { flex: none; }
+
+/* System Settings: two-step sign-in */
+.ts-mine { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.ts-mine > span { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.ts-mine .ts-is-on { color: var(--success); }
+.ts-mine .ts-is-off { color: var(--warning); }
+.ts-mine a { text-decoration: none; }
+.ts-act { text-align: right; white-space: nowrap; }
+.ts-name { overflow-wrap: anywhere; }
+a.sidebar-username { text-decoration: none; }
+a.sidebar-username:hover { background: rgba(255, 255, 255, 0.08); }
+[data-theme="light"] a.sidebar-username:hover { background: var(--hover-bg); }

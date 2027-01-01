@@ -27,6 +27,11 @@ class VerifyResult:
         self.orphan_files: list[str] = []     # File exists, no DB record
         self.errors: list[str] = []
 
+    def audit_text(self, server: str | None = None) -> str:
+        """The audit entry of a run started by a person; report/evidence.py reads it back."""
+        return (f"server={server or 'all'} checked={self.total_checked} valid={self.valid} "
+                f"corrupted={len(self.corrupted)} tampered={len(self.tampered)} missing={len(self.missing_files)}")
+
 
 class Verifier:
     """Verifies archive file integrity and DB consistency."""
@@ -137,7 +142,9 @@ class Verifier:
                     self.db.update_archive_status(archive.id, ArchiveStatus.CORRUPTED)
 
         # Step 2: Orphan check — find files on disk not in DB
-        db_paths = {a.file_path for a in archives}
+        # Every row counts, not only the ones checked above: a damaged archive and
+        # those of the other servers have a record too.
+        db_paths = self.db.known_archive_paths()
         if self.storage.base_path.exists():
             for gz_file in self.storage.base_path.rglob("*.json.gz"):
                 if str(gz_file) not in db_paths:

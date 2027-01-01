@@ -427,3 +427,20 @@ section.alt .outcard { background: var(--panel-2); }
 /* demo videos: the player fills its card at 16:9 */
 .outcard .yt { position: relative; width: 100%; aspect-ratio: 16 / 9; margin-top: 4px; border-radius: 10px; overflow: hidden; background: #0f0d1a; }
 .outcard .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* sponsorship: shown in Traditional Chinese only (the payment page is in Chinese only); in the top bar where
+   there is room for it, beside the page's buttons otherwise */
+.zh-only, .btn.zh-only { display: none; }
+html[lang="zh-TW"] .zh-only { display: block; }
+html[lang="zh-TW"] .btn.zh-only { display: inline-flex; }
+.btn.sp { background: #c25400; border-color: #c25400; color: #fff; }
+.btn.sp:hover { background: #a84a00; border-color: #a84a00; }
+.btn.sp svg { width: 16px; height: 16px; }
+.btn.sp-nav, .btn.sp-hero { background: #fff3e6; border-color: #f2bd85; color: #a84a00; }
+.btn.sp-nav:hover, .btn.sp-hero:hover { background: #ffe6cc; border-color: #e9a65f; }
+.btn.sp-nav svg, .btn.sp-hero svg { width: 16px; height: 16px; color: #e57000; }
+.btn.sp-nav { flex: none; gap: 6px; padding: 6px 10px; font-size: 13.5px; line-height: 1.3; white-space: nowrap; }
+@media (max-width: 1100px) { html[lang="zh-TW"] .btn.sp-nav { display: none; } }
+@media (min-width: 1101px) { html[lang="zh-TW"] .btn.sp-hero { display: none; } }
+section#sponsor .wrap { text-align: center; }
+section#sponsor p { max-width: 640px; margin: 0 auto 18px; }
+section#sponsor p.sp-note { margin: 16px auto 0; font-size: 13px; color: var(--muted); }

@@ -304,10 +304,14 @@ class FieldMap:
                               (("count", None), ("card", self.dns_name))),
             "net_outbound": mk(P["net_outbound"], self.q_traffic, (self.net_src, self.net_dst),
                                (("sum", self.net_bytes), ("count", None))),
+            "net_contacts": mk(P["net_contacts"], self.q_traffic, (self.net_dst,), (("count", None), ("card", self.net_src))),
             "ai_paths": mk(P["ai_paths"], ai_paths_query(self.uri), self.waf_peer,
                            (("count", None), ("card", self.uri), ("card", self.vhost))),
             "prompt_text": mk(P["prompt_text"], P["prompt_text"].query, (h,), (("count", None),)),
             "found": P["found"],
+            "decoy_paths": mk(P["decoy_paths"], "", self.waf_peer,
+                              (("count", None), ("card", self.uri), ("card", self.vhost))),
+            "decoys": P["decoys"],
             "wazuh_agents": mk(P["wazuh_agents"], self.q_wazuh, (self.agent,), (("count", None), ("card", "rule_id"))),
         }
 

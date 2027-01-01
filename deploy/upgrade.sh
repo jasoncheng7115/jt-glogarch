@@ -88,6 +88,8 @@ echo ""
 echo "[1/5] Backing up database..."
 mkdir -p /var/backups/jt-glogarch
 chown jt-glogarch:jt-glogarch /var/backups/jt-glogarch
+# The backups hold conversations, incidents and the secrets of two-step sign-in: for the service account and its group only.
+chmod o-rwx /var/backups/jt-glogarch || echo "  (could not close /var/backups/jt-glogarch to other accounts)"
 # Keep stderr visible: a genuine backup failure (disk full, permissions) must
 # NOT be silently swallowed — that backup is the safety net for this upgrade.
 # Only the "command not present in the old version" case is an acceptable skip.
@@ -117,7 +119,8 @@ else
     if [ -f "$_db" ]; then
         _out="/var/backups/jt-glogarch/$(basename "$_db" .db)-$(date -u +%Y%m%dT%H%M%SZ).db"
         if python3 - "$_db" "$_out" <<'PYBACKUP'
-import sqlite3, sys
+import os, sqlite3, sys
+os.umask(0o027)
 src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 dst = sqlite3.connect(sys.argv[2])
 src.backup(dst)
@@ -142,6 +145,7 @@ PYBACKUP
         echo "  (skip: no database at $_db yet)"
     fi
 fi
+find /var/backups/jt-glogarch -maxdepth 1 -type f -name '*.db' -perm /007 -exec chmod o-rwx {} + || echo "  (could not close the earlier backups to other accounts)"
 
 # 2. Pull latest
 echo ""

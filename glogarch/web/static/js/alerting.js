@@ -149,6 +149,7 @@ async function alInit() {
     const tab = sp.get('tab');
     if (tab) alTab(tab);
     const r = await fetchJSON(`${API}/alerting/servers`);
+    if (!Array.isArray(r.items)) { stopWaiting(AL_WAITING, unreadText(r)); return; }
     _al.servers = r.items || [];
     _al.loginUser = r.login_user || '';
     _al.server = sp.get('server') || r.default || (_al.servers[0] || {}).name || '';
@@ -205,6 +206,11 @@ function alSetLoading(on) {
     }, 1000);
 }
 
+function alStopChips() {
+    ['al-presets', 'al-tags'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
+}
+
+const AL_WAITING = ['al-who', 'al-defs-table', 'al-notifs-table', 'al-health'];
 async function alLoad() {
     const tbody = document.querySelector('#al-defs-table tbody');
     alSetLoading(true);
@@ -217,6 +223,8 @@ async function alLoad() {
     if (d.need_signin) {
         _al.data = null;
         alRenderWho(d.error);
+        alStopChips();
+        stopWaiting(AL_WAITING, esc(t('al_need_signin')));
         if (tbody) tbody.innerHTML = `<tr><td class="u143" colspan="6">${esc(t('al_need_signin'))}</td></tr>`;
         alOpenSignin(d.error);
         return;
@@ -224,7 +232,9 @@ async function alLoad() {
     if (d.error) {
         _al.data = null;
         alRenderWho();
+        alStopChips();
         if (tbody) tbody.innerHTML = `<tr><td class="u141" colspan="6">${esc(d.error)}</td></tr>`;
+        stopWaiting(AL_WAITING, unreadText(d));
         return;
     }
     _al.data = d;

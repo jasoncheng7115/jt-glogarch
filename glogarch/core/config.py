@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from glogarch.utils import yamlio
 
@@ -286,6 +286,9 @@ class WebConfig(BaseModel):
     # `*` permission always may. ["*"] admits every Graylog account (not
     # recommended).
     allowed_graylog_roles: list[str] = Field(default_factory=lambda: ["Admin"])
+    # Two-step sign-in (1.69): an account turns it on for itself; True makes every
+    # account set it up at its next sign-in.
+    two_step_required: bool = False
 
 
 class SecurityConfig(BaseModel):
@@ -306,6 +309,10 @@ class SecurityConfig(BaseModel):
     notify_min_severity: str = "high"  # low | medium | high | off
     renotify_hours: float = 24.0     # an ongoing incident is mentioned again after N hours
     retention_days: int = 180
+    # Close what is over by itself (added 1.68, security/settle.py), OFF by default: with a reason each, and only
+    # after it was quiet this many days.
+    settle_auto: bool = False
+    settle_days: int = 7
     exclude_query: str = ""          # Lucene, applied to every detector
     internal_domains: list[str] = Field(default_factory=list)   # host names under these (and single-label names) are internal (1.39)
     # The site's own public addresses or networks (1.41): not external in incidents, and named to the AI
@@ -313,6 +320,19 @@ class SecurityConfig(BaseModel):
     own_addresses: list[str] = Field(default_factory=list)
     # accounts used by programs, not people (1.58, detection service_interactive); `*` = any text
     service_accounts: list[str] = Field(default_factory=list)
+    # Names that exist only to be touched (1.71, security/decoys.py): account, address, path, file, text -> names.
+    # None at first; without any the two decoy detections ask Graylog nothing.
+    decoys: dict[str, list[str]] = Field(default_factory=dict)
+
+    @field_validator("decoys", mode="before")
+    @classmethod
+    def _decoys_as_text(cls, v):
+        """`account: 10023` or `account: [10023]` in a hand-edited file is a name, not a reason not to start."""
+        if not isinstance(v, dict):
+            return {}
+        return {str(k): [str(x) for x in (r if isinstance(r, (list, tuple)) else [r]) if x is not None]
+                for k, r in v.items() if r is not None}
+
     # keep which hosts have high or critical vulnerabilities, read from Wazuh's events (1.59, security/vulns.py)
     use_wazuh_vulns: bool = False
     # Per detector: {"enabled": bool, "min_count": int, "exclude": str}
