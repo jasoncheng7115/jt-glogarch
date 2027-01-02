@@ -210,8 +210,8 @@ def header(nav_html, home_link=False):
   <a class="brand" id="home-brand" href="index.html"><img src="favicon.svg" alt="">jt-glogarch</a>
   {home}
   <nav class="links">{nav_html}</nav>
-  {sponsor_btn("nav")}
   <a class="gh-btn" href="{GH}" target="_blank" rel="noopener" aria-label="GitHub">{GH_ICON}<span>GitHub</span></a>
+  {sponsor_btn("nav")}
   <div class="lang">
     <button type="button" class="lang-btn" id="lang-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu" aria-label="Language">
       {GLOBE}<span id="lang-cur">EN</span>{CARET}

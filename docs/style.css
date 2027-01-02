@@ -20,10 +20,9 @@ header.top .wrap { display: flex; align-items: center; gap: 18px; height: 60px; 
 header.top .wrap { max-width: 1320px; }
 nav.links { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 nav.links::-webkit-scrollbar { display: none; }
-/* the links in the middle of the bar (logo and name stay left, language right); auto margins, unlike justify-content:
-   center, never cut off the first links when a narrow screen scrolls the row */
+/* the links at the right end of the bar, next to the buttons (logo and name stay left); an auto margin, unlike
+   justify-content: flex-end, never cuts off the first links when a narrow screen scrolls the row */
 nav.links > a:first-child { margin-left: auto; }
-nav.links > a:last-child { margin-right: auto; }
 nav.links a { color: var(--text); font-size: 14px; font-weight: 500; padding: 6px 9px; border-radius: 8px; }
 nav.links a:hover { color: var(--blue); background: #f0effe; text-decoration: none; }
 @media (max-width: 1360px) { nav.links a { padding: 6px 7px; font-size: 13.5px; } }
